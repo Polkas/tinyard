@@ -9,6 +9,9 @@
 <p align="center"><strong>Clinical trial tables, backed by auditable
 results.</strong></p>
 
+[![R CMD check](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
+[![Test coverage](https://github.com/Polkas/tinyard/actions/workflows/coverage.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/coverage.yaml)
+
 Clinical trial summaries from ADaM-style data, with unrounded numeric ARD
 available for independent quality control. The analysis uses base R;
 `tinytable` renders the tables, and the native RTF exporter needs no

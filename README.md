@@ -10,7 +10,7 @@
 results.</strong></p>
 
 [![R CMD check](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
-[![Test coverage](https://github.com/Polkas/tinyard/actions/workflows/coverage.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/coverage.yaml)
+[![codecov](https://codecov.io/gh/Polkas/tinyard/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Polkas/tinyard)
 
 Clinical trial summaries from ADaM-style data, with unrounded numeric ARD
 available for independent quality control. The analysis uses base R;

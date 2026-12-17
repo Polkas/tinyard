@@ -1,0 +1,107 @@
+---
+title: "Export clinical tables to RTF"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Export clinical tables to RTF}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+`as_rtf()` writes Rich Text Format in base R from the display table and its
+metadata; it does not recompute statistics or call external programs.
+
+```{r}
+library(tinyard)
+
+saf <- adsl[adsl$SAFFL == "Y", ]
+tab <- analyze_summary(saf,
+  by = "TRT01A",
+  include = c("AGE", "SEX", "BMIBL"),
+  label = c(
+    AGE = "Age (years)", SEX = "Sex",
+    BMIBL = "BMI (kg/m\u00b2)"
+  )
+) |>
+  tbl_from_analysis() |>
+  add_title(c(
+    "Table 14.1.2",
+    "Demographic and Baseline Characteristics",
+    "Safety Population"
+  )) |>
+  add_footnote(c(
+    "Percentages are based on the number of subjects in each arm.",
+    "Source: ADSL."
+  ))
+
+path <- tempfile(fileext = ".rtf")
+as_rtf(tab,
+  file = path, orientation = "portrait", font_size = 10,
+  col_widths = c(2.5, 1.5, 1.5, 1.5)
+)
+rtf <- paste(readLines(path, encoding = "UTF-8"), collapse = "\n")
+unlink(path)
+```
+
+- **Page.** US Letter with 0.75-inch margins; landscape (default) or
+  portrait. Usable width is 9.5 in landscape and 7 in portrait.
+- **Font.** Arial; `font_size` is in points (0.5 to 72).
+- **Columns.** `col_widths` gives one width in inches per displayed column,
+  left to right. A total wider than the usable width is scaled down
+  proportionally; `NULL` splits the width evenly.
+- **Text.** Backslashes and braces are escaped, tabs and line breaks become
+  `\tab` and `\line`, and non-ASCII characters become signed UTF-16 `\uN?`
+  values, with characters beyond the BMP written as surrogate pairs.
+- **Rules.** One rule above the top header row and one below the last body
+  row; none between header and body.
+- **Headers.** Header rows (spanners and column labels) carry `\trhdr`, so
+  readers that honour it repeat them on each page.
+- **Keeping.** Every row has `\trkeep`, which stops that row splitting across
+  pages. Keeping a variable's label with its level rows is a separate hint
+  (`\trkeepfollow` plus `\keepn`), which readers may ignore, particularly for
+  blocks taller than a page.
+- **Decimals.** By default, numeric statistic and p-value cells align on
+  their first decimal point through a per-column decimal tab stop
+  (`\tqdec`); `decimal = FALSE` keeps the column alignments, e.g.
+  `as_rtf(tab, decimal = FALSE)`.
+- **Titles.** Titles are centred paragraphs in the page header, so they
+  repeat on every page.
+- **Footnotes.** Footnotes follow the table as separate paragraphs.
+
+Header rows carry `\trhdr` and non-ASCII text is escaped:
+
+```{r}
+c(
+  repeated_header = grepl("\\trhdr", rtf, fixed = TRUE),
+  escaped_unicode = grepl("\\u178?", rtf, fixed = TRUE)
+)
+```
+
+Tables longer than a page continue on the next one with the titles and
+column headers repeated, as in this adverse event summary:
+
+```{r}
+teae <- adae[adae$TRTEMFL == "Y", ]
+ae <- analyze_ae(teae,
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf
+) |>
+  tbl_from_analysis() |>
+  add_title(c(
+    "Table 14.3.1",
+    "Treatment-Emergent Adverse Events by System Organ Class",
+    "and Preferred Term, Safety Population"
+  )) |>
+  add_footnote(c(
+    paste(
+      "Subjects are counted once per system organ class",
+      "and once per preferred term."
+    ),
+    "Source: ADAE, ADSL."
+  ))
+path <- tempfile(fileext = ".rtf")
+as_rtf(ae, file = path, font_size = 10)
+unlink(path)
+```
+
+Readers differ in how they paginate RTF, so open the file in your
+recipients' reader and check the print layout.

@@ -1,0 +1,148 @@
+---
+title: "Clinical tables and ARD"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Clinical tables and ARD}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Build clinical tables from the synthetic ADaM datasets shipped with tinyard
+(`?adam`), inspect the unrounded Analysis Results Data (ARD), and save both.
+The [safety tables guide](safety-tables.html) covers ADAE and ADLB.
+
+## Demographics from ADSL
+
+```{r}
+library(tinyard)
+
+itt <- adsl[adsl$ITTFL == "Y", ]
+demographics <- analyze_summary(itt,
+  by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
+  label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
+  overall = TRUE, p = TRUE
+)
+tab <- tbl_from_analysis(demographics) |>
+  add_title("Demographics")
+
+tab
+```
+
+This is the demographics table in the README gallery. The example uses
+actual treatment and explicitly selects the ITT population. You can set
+display labels with `label`; otherwise the builder uses each variable's
+`label` attribute when present.
+
+Arm headers count all eligible records. Each variable's percentages and
+statistics use its non-missing values, and missing values get their own
+row: one subject has no baseline BMI.
+
+```{r}
+head(demographics$ard)
+```
+
+Use the analysis object's `$ard` for QC or plots. The table has its own
+`$ard` for the selected results, `$table_body` for the display rows, and
+`$meta` for titles, headers, and footnotes. Display changes do not recompute
+statistics. For a one-off table with on-demand calculations, use
+`tbl_summary()` and verbs such as `add_p()` instead.
+
+## Vital signs from ADVS
+
+Select one parameter and visit before calling `analyze_summary()`. This leaves
+one record per safety subject, so the column Ns count subjects rather than
+all vital-sign measurements. Use the `BASE`, `AVAL`, and `CHG` already
+derived in ADVS.
+
+```{r}
+sbp8 <- advs[advs$PARAMCD == "SYSBP" & advs$AVISIT == "Week 8" &
+  advs$SAFFL == "Y", ]
+vitals_analysis <- analyze_summary(sbp8,
+  by = "TRT01A", include = c("BASE", "AVAL", "CHG"),
+  label = c(BASE = "Baseline", AVAL = "Week 8", CHG = "Change from baseline")
+)
+vitals <- tbl_from_analysis(vitals_analysis, statistic = "{mean} ({sd})") |>
+  add_title("Systolic blood pressure (mmHg)")
+vitals
+```
+
+## Cognitive scores from ADQS
+
+For this example, group the ITT subjects by **planned** treatment (`TRT01P`).
+Keep missing week 8 scores as records: the headers show the ITT counts,
+while the change estimates and Welch confidence intervals use only observed
+changes. This is an unadjusted observed-case example, not a missing-data
+strategy for an efficacy analysis.
+
+```{r}
+qs8 <- adqs[adqs$PARAMCD == "ADASCOG" & adqs$AVISIT == "Week 8" &
+  adqs$ITTFL == "Y", ]
+cognition_analysis <- analyze_summary(qs8,
+  by = "TRT01P", include = "CHG", label = c(CHG = "Change from baseline"),
+  difference = TRUE, reference = "Placebo"
+)
+cognition <- tbl_from_analysis(cognition_analysis) |>
+  add_title("ADAS-Cog 11 total score at week 8")
+cognition
+
+subset(cognition_analysis$ard, context == "difference" & stat_name == "estimate",
+  select = c(group_level, stat_value))
+```
+
+## Treatment duration from ADEX
+
+Here ADEX already supplies one treatment-duration record per safety
+subject. If your ADEX contains multiple dosing records per subject, derive
+the subject-level duration first. Treatment duration is not necessarily
+the follow-up time for an event-rate analysis.
+
+```{r}
+duration <- adex[adex$PARAMCD == "TRTDUR" & adex$SAFFL == "Y", ]
+exposure_analysis <- analyze_summary(duration,
+  by = "TRT01A", include = "AVAL", label = c(AVAL = "Treatment duration (days)"),
+  overall = TRUE
+)
+exposure <- tbl_from_analysis(exposure_analysis,
+  statistic = list(AVAL = c("Median (Q1, Q3)" = "{median} ({q25}, {q75})",
+    Range = "{min}, {max}"))
+) |>
+  add_title("Treatment exposure")
+exposure
+```
+
+## Save tables and ARD
+
+The HTML example adds the teal header used in the README before saving.
+RTF and the numeric CSV are written separately. Save the full analysis as
+RDS to build another view later; the CSV contains only the numeric ARD
+and its row identifiers and labels. Replace `tempdir()` with your output
+directory to keep the files.
+
+```{r}
+out <- tempdir()
+display <- as_tinytable(tab) |>
+  tinytable::style_tt(i = 0, background = "#134e4a", color = "#ffffff")
+invisible(tinytable::save_tt(display,
+  file.path(out, "demographics.html"), overwrite = TRUE))
+as_rtf(exposure, file.path(out, "exposure.rtf"))
+utils::write.csv(cognition_analysis$ard, file.path(out, "cognition-ard.csv"),
+  row.names = FALSE)
+path <- file.path(out, "demographics-analysis.rds")
+saveRDS(demographics, path)
+tbl_from_analysis(readRDS(path), include = "AGE", statistic = "{median}", p = FALSE)
+```
+
+## Next steps
+
+- [The tinyard object model](object-model.html): see how composed parts,
+  copy-returning verbs, and renderer adapters fit together.
+- [Numeric ARD and quality control](ard-qc.html): reconcile counts,
+  denominators, and percentages against an independent calculation.
+- [Hypothesis tests and p-values](hypothesis-tests.html): choose tests,
+  pass options, and compare unrounded results with base R.
+- [Adverse events and laboratory shifts](safety-tables.html): define the
+  subject population, deduplicate events, and select post-baseline values.
+- [Customize and export with tinytable](tinytable-export.html): edit display
+  metadata, style the rendered table, and save it.
+- [Export clinical tables to RTF](rtf-export.html): specify page and column
+  layout and check the result in the intended reader.

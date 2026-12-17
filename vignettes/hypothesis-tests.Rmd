@@ -1,0 +1,140 @@
+---
+title: "Hypothesis tests and p-values"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Hypothesis tests and p-values}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+`analyze_summary(p = TRUE)` computes one p-value per variable for reuse.
+For on-demand testing on a grouped `tbl_summary()`, use `add_p()`. Both
+use the same test engine. The
+continuous default is Welch's t-test for two arms and Welch's one-way ANOVA
+(`oneway.test`) for more; the categorical default is Fisher's exact test. The
+examples use the synthetic `adsl` safety population (`SAFFL == "Y"`, three
+arms). Row subsetting drops the `label` attributes, so they are passed back.
+
+```{r}
+library(tinyard)
+saf <- adsl[adsl$SAFFL == "Y", ]
+vars <- c("AGE", "BMIBL", "AGEGR1", "SEX")
+labels <- lapply(adsl[vars], attr, "label")
+tested_analysis <- analyze_summary(saf, by = "TRT01A", include = vars,
+  label = labels, p = TRUE)
+tested3 <- tbl_from_analysis(tested_analysis)
+subset(tested3$table_body, row_type == "label", select = c(label, p.value))
+tested3$meta$footnotes
+```
+
+Each test drops subjects missing the arm or that variable, so `BMIBL` is
+tested on 87 of the 88 safety subjects. An arm shown with no subjects does not
+count as a group. Two-sample tests need exactly two arms, so the next examples
+use Placebo versus High Dose:
+
+```{r}
+two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
+tab2 <- tbl_summary(two, by = "TRT01A", include = vars, label = labels)
+tested2 <- add_p(tab2)
+tested2$meta$footnotes
+```
+
+## Choosing a test and its options
+
+IDs are `"t.test"` (Welch), `"student"` (pooled variance), `"wilcox.test"`,
+`"kruskal.test"` (Kruskal-Wallis), `"oneway.test"` (Welch one-way ANOVA),
+`"mantelhaen.test"` (Cochran-Mantel-Haenszel, with a `strata` column option),
+`"chisq.test"` and `"fisher.test"`: one ID for all variables, or a named
+selection such as `c(AGE = "student")`. Pass options with a per-variable list:
+
+```{r}
+custom <- add_p(tab2, test = list(
+  AGE = list(method = "wilcox.test", exact = FALSE, correct = FALSE),
+  BMIBL = "student",
+  SEX = list(method = "chisq.test", correct = FALSE)
+))
+cmh <- add_p(tab2, test = list(
+  SEX = list(method = "mantelhaen.test", strata = "SITEID")
+))
+kw <- analyze_summary(saf, by = "TRT01A", include = vars, label = labels,
+  p = TRUE, test = c(AGE = "kruskal.test")) |> tbl_from_analysis()
+bad <- list(AGEGR1 = list(method = "fisher.test", alternative = "less"))
+tryCatch(add_p(tab2, test = bad), error = conditionMessage)
+```
+
+Unknown options, `paired = TRUE`, and a `var.equal` that contradicts the ID are
+errors. Contingency tables put response levels in rows and arms in columns, so
+for 2 x 2 Fisher the odds ratio is F-vs-M odds in Placebo relative to High
+Dose. `alternative` and `or` are rejected unless the table is 2 x 2 after
+dropping missing values and unused levels, as `AGEGR1` (3 x 2) shows. A failed
+test stops the whole call. The CMH test stratifies by site, dropping records
+missing the stratum.
+
+## Checking unrounded p-values in the ARD
+
+`pvalue_fun` in `tbl_from_analysis()` or `add_p()` changes only the display.
+The ARD keeps unrounded values, which
+match base R to within `1e-10`:
+
+```{r}
+ard <- function(x, v, s) {
+  i <- x$ard$variable == v & x$ard$context == "test" & x$ard$stat_name == s
+  stopifnot(sum(i) == 1L)
+  x$ard$stat_value[i]
+}
+near <- function(a, b) abs(a - b) < 1e-10
+counts <- function(d, v) table(d[[v]], d$TRT01A) # drops NAs
+welch3 <- oneway.test(AGE ~ TRT01A, saf)
+welch <- t.test(AGE ~ TRT01A, two)
+pooled <- t.test(BMIBL ~ TRT01A, two, var.equal = TRUE)
+ranks <- wilcox.test(AGE ~ TRT01A, two, exact = FALSE, correct = FALSE)
+pearson <- chisq.test(counts(two, "SEX"), correct = FALSE)
+mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
+empty <- saf[saf$TRT01A != "Xanomeline Low Dose", ] # Low Dose arm kept, empty
+kept <- add_p(tbl_summary(empty, by = "TRT01A", include = "AGE"))
+stopifnot(
+  near(ard(tested3, "AGE", "p.value"), welch3$p.value),
+  near(ard(tested3, "AGE", "statistic"), welch3$statistic),
+  near(ard(tested3, "AGE", "parameter_2"), welch3$parameter[2]),
+  near(
+    ard(tested3, "AGEGR1", "p.value"),
+    fisher.test(counts(saf, "AGEGR1"))$p.value
+  ),
+  near(ard(kw, "AGE", "p.value"), kruskal.test(AGE ~ TRT01A, saf)$p.value),
+  near(ard(tested2, "AGE", "p.value"), welch$p.value),
+  near(ard(tested2, "AGE", "parameter"), welch$parameter),
+  near(ard(kept, "AGE", "p.value"), welch$p.value),
+  near(ard(tested2, "SEX", "p.value"), fisher.test(counts(two, "SEX"))$p.value),
+  is.na(ard(tested2, "SEX", "statistic")), # Fisher returns no statistic
+  near(ard(custom, "AGE", "p.value"), ranks$p.value),
+  near(ard(custom, "BMIBL", "p.value"), pooled$p.value),
+  near(ard(custom, "SEX", "statistic"), pearson$statistic),
+  near(ard(cmh, "SEX", "p.value"), mh$p.value),
+  near(ard(cmh, "SEX", "statistic"), mh$statistic)
+)
+```
+
+`NA` means no statistic was returned, not zero; no estimates or intervals are
+stored. Base R warnings (e.g. sparse Pearson tables) are signalled, not stored.
+
+## Treatment differences with confidence intervals
+
+`analyze_summary(difference = TRUE)` precomputes the results for one column
+per arm against a reference arm. `add_difference()` computes those results
+on demand for a direct summary table. Both give the mean
+difference with a Welch interval from `t.test()` for continuous variables, and
+the risk difference in percentage points with a Wald interval for categorical
+levels, using the table's denominators. The ARD keeps the unrounded estimate
+and limits. These intervals are descriptive, not confirmatory:
+
+```{r}
+contrast_analysis <- analyze_summary(saf, by = "TRT01A", include = vars,
+  label = labels, difference = TRUE, reference = "Placebo")
+diffs <- tbl_from_analysis(contrast_analysis)
+diffs$table_body[c("label", "diff_2", "diff_3")]
+d <- subset(contrast_analysis$ard, variable == "AGE" & context == "difference" &
+  group_level == "Xanomeline High Dose vs Placebo" &
+  stat_name %in% c("conf.low", "conf.high"))
+ci <- t.test(AGE ~ relevel(TRT01A, "Xanomeline High Dose"), two)$conf.int
+stopifnot(abs(d$stat_value[match(c("conf.low", "conf.high"), d$stat_name)] - ci) < 1e-10)
+```

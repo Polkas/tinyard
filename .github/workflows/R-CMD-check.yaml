@@ -1,0 +1,70 @@
+name: R CMD check
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.config.os }} (R ${{ matrix.config.r }})
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: ubuntu-latest, r: release, require-docx: 'true'}
+          - {os: ubuntu-latest, r: devel, http-user-agent: release}
+          - {os: macos-latest, r: release}
+          - {os: windows-latest, r: release}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+      - uses: r-lib/actions/check-r-package@v2
+        env:
+          TINYARD_REQUIRE_DOCX: ${{ matrix.config.require-docx }}
+        with:
+          args: '"--no-manual"'
+          error-on: '"warning"'
+
+  minimum-r:
+    name: Ubuntu (R 4.1.0, core tests)
+    runs-on: ubuntu-22.04
+    env:
+      _R_CHECK_FORCE_SUGGESTS_: 'false'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.1.0'
+          use-public-rspm: false
+      - name: Install core and test dependencies
+        # Source CRAN avoids relying on binaries for 4.1.0. data.table
+        # is needed by tinytable::rbind2() in the ecosystem tests.
+        # Leave renderer and vignette dependency trees to the full jobs.
+        run: |
+          stopifnot(getRversion() == "4.1.0")
+          packages <- c("tinytable", "tinytest", "data.table")
+          install.packages(packages, type = "source", Ncpus = 2L)
+          stopifnot(all(vapply(packages, requireNamespace, logical(1), quietly = TRUE)))
+        shell: Rscript {0}
+      - name: Build and check the package without vignettes
+        run: |
+          R CMD build --no-build-vignettes .
+          R CMD check --no-manual --ignore-vignettes tinyard_*.tar.gz

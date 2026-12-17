@@ -1,0 +1,37 @@
+Package: tinyard
+Type: Package
+Title: Clinical Trial Tables with Auditable Analysis Results
+Version: 0.3.3
+Authors@R: person("Maciej", "Nasinski",
+    email = "nasinski.maciej@gmail.com", role = c("aut", "cre"),
+    comment = c(ORCID = "0000-0001-5236-8040"))
+Description: Builds clinical trial summary tables from data organized to the
+    Clinical Data Interchange Standards Consortium (CDISC) Analysis Data
+    Model (ADaM) <https://www.cdisc.org/standards/foundational/adam>. Every
+    table retains unrounded statistics, hypothesis tests, and treatment
+    differences as flat numeric Analysis Results Data (ARD) for independent
+    quality control before formatting display rows. Tables render through
+    'tinytable' to 'HTML', 'LaTeX', 'Typst', and 'Word', or export natively
+    to Rich Text Format (RTF) with repeating headers, page titles, and
+    footnotes. Built on base R with a single non-base dependency.
+License: GPL-3
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports:
+    methods,
+    stats,
+    tinytable,
+    utils
+Suggests:
+    data.table (>= 1.15.2),
+    flextable,
+    gridify,
+    knitr,
+    modelsummary,
+    pandoc,
+    rmarkdown,
+    tinytest
+VignetteBuilder: knitr
+LazyData: true
+NeedsCompilation: no
+Config/roxygen2/version: 8.1.1

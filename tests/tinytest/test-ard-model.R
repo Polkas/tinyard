@@ -1,0 +1,121 @@
+library(tinyard)
+
+d <- expand.grid(model = -2:2, arm = c("A", "B"), block = 1:6)
+d$score <- 1.24 + 0.63 * d$model - 0.83 * (d$arm == "B") +
+  0.12 * d$model * (d$arm == "B") + sin(seq_len(nrow(d)))
+d$event <- as.integer(d$block <= 2L + (d$arm == "B") +
+  (d$model > 0) - (d$model == -2))
+d[["dose : mg"]] <- d$model^2 + d$block / 4
+d$copy <- d$model
+d$model[3L] <- NA
+
+linear <- stats::lm(score ~ model * arm + `dose : mg` + copy, d,
+  subset = block < 6, na.action = stats::na.exclude, weights = block
+)
+logistic <- stats::glm(event ~ model + arm + copy, family = stats::binomial(),
+  data = d, subset = block < 6, na.action = stats::na.exclude
+)
+
+# Reject out-of-scope fits.
+expect_error(ard_model(list(linear)), "fitted")
+expect_error(ard_model(stats::aov(score ~ arm, d)), "fitted")
+expect_error(ard_model(stats::lm(cbind(score, event) ~ arm, d)), "fitted")
+expect_error(ard_model(stats::glm(event ~ arm, data = d)), "binomial family and logit link")
+probit <- stats::glm(event ~ arm, family = stats::binomial("probit"), data = d)
+expect_error(ard_model(probit), "binomial family and logit link")
+weighted <- stats::glm(event ~ arm, family = stats::binomial(),
+  data = d, weights = block
+)
+expect_error(ard_model(weighted), "unit prior weights")
+grouped <- stats::glm(cbind(event, 2L - event) ~ arm,
+  family = stats::binomial(), data = d
+)
+expect_error(ard_model(grouped), "unit prior weights")
+unconverged <- logistic
+unconverged$converged <- FALSE
+expect_error(ard_model(unconverged), "converged")
+expect_error(ard_model(stats::lm(score ~ model, d[1:2, ])), "residual degrees")
+expect_error(ard_model(linear, conf.level = 1), "conf.level")
+
+check_ard <- function(ard, fit, context, ci, level, n) {
+  expect_identical(names(ard), names(ard_continuous(d, variables = "score")))
+  expect_identical(class(ard), "data.frame")
+  expect_identical(typeof(ard$stat_value), "double")
+  expect_true(all(vapply(ard[setdiff(names(ard), "stat_value")],
+    is.character, logical(1)
+  )))
+  expect_true(all(is.na(ard$group_var) & is.na(ard$group_level)))
+  key <- c(
+    "group_var", "group_level", "strata_var", "strata_level",
+    "variable", "context", "stat_name"
+  )
+  expect_identical(anyDuplicated(ard[key]), 0L)
+
+  co <- ard[ard$context == context, ]
+  cf <- stats::coef(fit)
+  se <- sqrt(diag(stats::vcov(fit)))
+  p <- stats::coef(summary(fit))[, 4L]
+  terms <- names(cf)
+  expect_identical(unique(co$variable), terms)
+  expect_identical(co$variable, co$variable_label)
+  expected <- cbind(
+    estimate = cf, std.error = se[terms], p.value = p[terms],
+    conf.low = ci[terms, 1L], conf.high = ci[terms, 2L], conf.level = level
+  )
+  expect_identical(nrow(co), length(expected))
+  expect_identical(unique(co$stat_name), colnames(expected))
+  for (stat in colnames(expected)) {
+    rows <- co[co$stat_name == stat, ]
+    i <- match(terms, rows$variable)
+    expect_equal(rows$stat_value[i], unname(expected[, stat]), tolerance = 1e-10)
+  }
+  # Aliased terms keep explicit missing rows; the confidence level is still
+  # recorded.
+  aliased <- co[co$variable %in% names(cf)[is.na(cf)], ]
+  expect_true(all(is.na(aliased$stat_value[aliased$stat_name != "conf.level"])))
+  expect_true(all(aliased$stat_value[aliased$stat_name == "conf.level"] == level))
+
+  gof <- subset(ard, context == "model:gof")
+  expect_true(all(gof$variable == "model"))
+  expect_identical(gof$stat_name, c("nobs", "AIC", "BIC", "logLik"))
+  expect_true(all(is.finite(gof$stat_value)))
+  expect_equal(gof$stat_value, c(
+    stats::nobs(fit), stats::AIC(fit), stats::BIC(fit),
+    as.numeric(stats::logLik(fit))
+  ), tolerance = 1e-10)
+  expect_identical(gof$stat_value[gof$stat_name == "nobs"], n)
+  expect_equal(nrow(ard), nrow(co) + nrow(gof))
+}
+
+level <- 0.9
+expect_identical(names(stats::coef(linear))[is.na(stats::coef(linear))], "copy")
+expect_identical(names(stats::coef(logistic))[is.na(stats::coef(logistic))], "copy")
+# Count the fitted subset after NA exclusion, not the input data.
+check_ard(ard_model(linear, conf.level = level), linear,
+  "model:coefficient:response:student-t",
+  stats::confint(linear, level = level), level, n = 49
+)
+
+# Compare to unexponentiated estimates and a normal interval using the
+# fitted covariance, not to the GLM profiling used by stats::confint().
+wald95 <- function(fit) {
+  stats::coef(fit) + sqrt(diag(stats::vcov(fit))) %o% stats::qnorm(c(0.025, 0.975))
+}
+check_ard(ard_model(logistic), logistic,
+  "model:coefficient:log-odds:wald-normal", wald95(logistic), 0.95, n = 49
+)
+
+# A logical response defined inline keeps the fit's own finite statistics.
+itt <- subset(adsl, ITTFL == "Y")
+inline <- stats::glm(I(AGE > 75) ~ TRT01A + SEX,
+  family = stats::binomial(), data = itt
+)
+check_ard(ard_model(inline), inline,
+  "model:coefficient:log-odds:wald-normal", wald95(inline), 0.95,
+  n = as.double(nrow(itt))
+)
+
+# Distinct design columns can have the same raw coefficient name. Fail
+# rather than guess which column a result belongs to.
+ambiguous <- stats::lm(score ~ arm + armB, transform(d, armB = model))
+expect_error(ard_model(ambiguous), "unique, nonempty coefficient names")

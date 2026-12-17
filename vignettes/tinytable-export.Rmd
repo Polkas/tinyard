@@ -1,0 +1,151 @@
+---
+title: "Customize and export with tinytable"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Customize and export with tinytable}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Set clinical headers and footnotes on the `tinyard` table, then use
+`tinytable` to style and export the display without changing the numeric
+Analysis Results Data (ARD).
+
+## Customize the display
+
+```{r}
+library(tinyard)
+
+itt <- adsl[adsl$ITTFL == "Y", ]
+analysis <- analyze_summary(itt,
+  by = "TRT01A", include = c("SEX", "BMIBL"),
+  label = c(SEX = "Sex", BMIBL = "BMI (kg/m2)")
+)
+tab <- tbl_from_analysis(analysis, missing = "ifany") |>
+  modify_header(
+    label = "Characteristic",
+    stat_1 = "Placebo\n(N = {N})",
+    stat_2 = "Low Dose\n(N = {N})",
+    stat_3 = "High Dose\n(N = {N})"
+  ) |>
+  add_title(c(
+    "Table 14.1.1",
+    "Demographic and Baseline Characteristics",
+    "Intent-to-Treat Population"
+  )) |>
+  add_footnote(c("BMI = body mass index.", "Source: ADSL."))
+```
+
+`as_tinytable()` returns a native `tinytable` object, uses the titles as its
+caption, and carries over the footnotes. It bolds the characteristic labels
+and indents the levels and missing row. Use upstream functions to shade the
+header row (`i = 0`) and span the two Xanomeline columns (`j = 3:4`).
+
+```{r}
+display <- as_tinytable(tab) |>
+  tinytable::style_tt(i = 0, j = 1:4, background = "#E8F0F7") |>
+  tinytable::group_tt(j = list("Xanomeline" = 3:4))
+
+display
+```
+
+## Export
+
+`tinytable::save_tt()` picks the format from the file extension. Write to
+temporary files, then inspect the Markdown to see what survives.
+
+```{r}
+html <- tempfile(fileext = ".html")
+md <- tempfile(fileext = ".md")
+invisible(tinytable::save_tt(display, html))
+invisible(tinytable::save_tt(display, md))
+cat(readLines(md), sep = "\n")
+unlink(c(html, md))
+```
+
+HTML keeps the header line breaks, shading, bold labels, and indentation.
+Markdown is a Pandoc grid table: the caption, spanner, bold label, and
+footnote survive, but header line breaks become spaces, shading is dropped,
+and indentation shrinks to a leading space that renderers ignore. Check the
+layout in the renderer you plan to use.
+
+DOCX export converts that Markdown with the optional `pandoc` R package and
+the Pandoc executable, so it inherits the same flattening. This chunk runs
+only when both are available.
+
+```{r, include = FALSE}
+has_docx <- rmarkdown::pandoc_available() &&
+  nzchar(system.file(package = "pandoc"))
+```
+
+```{r, eval = has_docx}
+docx <- tempfile(fileext = ".docx")
+invisible(tinytable::save_tt(display, docx))
+file.exists(docx)
+unlink(docx)
+```
+
+## Combine with modelsummary
+
+The optional `modelsummary` package also returns native `tinytable`
+objects, so a model table joins a `tinyard` table with
+`tinytable::rbind2()`. Three models give the model table the same four
+columns as the summary; bind by position, and keep the model names as a
+header row.
+
+```{r, eval = requireNamespace("modelsummary", quietly = TRUE)}
+baseline <- tbl_from_analysis(analysis, include = "BMIBL")
+fits <- list(
+  Unadjusted = lm(BMIBL ~ TRT01A, itt),
+  Age = lm(BMIBL ~ TRT01A + AGE, itt),
+  "Age and sex" = lm(BMIBL ~ TRT01A + AGE + SEX, itt)
+)
+models <- modelsummary::modelsummary(
+  fits,
+  output = "tinytable", statistic = "conf.int",
+  coef_omit = "Intercept|AGE|SEX", gof_map = "nobs",
+  coef_rename = c(
+    "TRT01AXanomeline Low Dose" = "Low Dose vs Placebo",
+    "TRT01AXanomeline High Dose" = "High Dose vs Placebo"
+  ),
+  notes = "Difference in mean BMI; 95% confidence intervals in brackets."
+)
+```
+
+`rbind2()` keeps the first table's caption, joins both tables' notes, and
+drops the styles of both inputs. Restyle the combined table with the row
+types from `$table_body`, and flatten the arm headers for Markdown.
+
+```{r, eval = requireNamespace("modelsummary", quietly = TRUE)}
+rows <- baseline$table_body$row_type
+baseline_tt <- as_tinytable(baseline, caption = "Baseline BMI, ITT")
+combined <- tinytable::rbind2(baseline_tt, models,
+  use_names = FALSE,
+  headers = TRUE
+) |>
+  tinytable::style_tt(i = c(0, length(rows) + 1), bold = TRUE) |>
+  tinytable::style_tt(i = which(rows == "label"), j = 1, bold = TRUE) |>
+  tinytable::style_tt(j = 2:4, align = "c") |>
+  tinytable::format_tt(i = 0, j = 1:4, linebreak = "\n") |>
+  tinytable::format_tt(
+    i = 0, j = 1:4, output = "markdown",
+    fn = function(x) gsub("\n", " ", x)
+  )
+
+combined
+```
+
+`tinyard` escapes Markdown syntax in its own cells; after `rbind2()` that
+escaping is gone, so check labels that contain characters such as `*` or `_`
+in Markdown and DOCX output.
+
+The combined table is display-only. If you also need numeric results from a
+fitted model for QC, use `ard_model()` on the fit, not on the rendered table:
+
+```{r}
+fit_ard <- ard_model(lm(BMIBL ~ TRT01A + AGE, itt))
+head(fit_ard)
+```
+
+`ard_model()` uses base R only. It does not fit the model or choose the
+analysis population, covariates, or treatment contrast.

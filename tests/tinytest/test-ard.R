@@ -1,0 +1,861 @@
+key <- c(
+  "group_var", "group_level", "strata_var", "strata_level",
+  "variable", "context", "stat_name"
+)
+get_value <- function(x, arm, stat, context, variable = unique(x$variable)) {
+  x$stat_value[x$group_level == arm & x$stat_name == stat &
+    x$context %in% context & x$variable %in% variable]
+}
+expect_schema <- function(x) {
+  expect_identical(names(x), c(
+    "group_var", "group_level", "strata_var", "strata_level", "variable",
+    "variable_label", "context", "stat_name",
+    "stat_label", "stat_value", "fmt_fn"
+  ))
+  expect_identical(
+    unname(vapply(x, typeof, "")),
+    c(rep("character", 9L), "double", "character")
+  )
+  expect_identical(
+    sort(names(attributes(x))),
+    c("class", "names", "row.names")
+  )
+  expect_identical(anyDuplicated(x[key]), 0L)
+  expect_false(anyNA(x[c("variable", "context", "stat_name")]))
+}
+expect_same_contexts <- function(reference, candidate, identity) {
+  joined <- merge(reference[c(identity, "context")],
+    candidate[c(identity, "context")],
+    by = identity
+  )
+  expect_identical(nrow(joined), nrow(candidate))
+  expect_identical(joined$context.x, joined$context.y)
+}
+# Independent decoder for the documented context grammar.
+decode <- function(context, prefix) {
+  bytes <- charToRaw(enc2utf8(sub(prefix, "", context, fixed = TRUE)))
+  parts <- character()
+  while (length(bytes)) {
+    if (rawToChar(bytes[1L]) == "-") {
+      parts <- c(parts, NA)
+      bytes <- bytes[-1L]
+    } else {
+      colon <- which(bytes == charToRaw(":"))[[1L]]
+      size <- as.integer(rawToChar(bytes[seq_len(colon - 1L)]))
+      text <- rawToChar(bytes[colon + seq_len(size)])
+      Encoding(text) <- "UTF-8"
+      parts <- c(parts, text)
+      bytes <- bytes[-seq_len(colon + size)]
+    }
+  }
+  parts
+}
+
+# Continuous summaries ----------------------------------------------------
+demog <- data.frame(
+  arm = factor(c("A", "A", "A", "A", "A", "B", NA, "C"),
+    levels = c("B", "A", "C", "Unused")
+  ),
+  age = c(1, 2, 8, 10, NA, NA, 99, 7),
+  response = factor(
+    c(
+      "(Missing)", "(Missing) [NA]", NA, "x", "x", "x", "x",
+      "x"
+    ),
+    levels = c("x", "(Missing)", "(Missing) [NA]", "absent")
+  )
+)
+cont <- ard_continuous(demog, "arm", "age")
+expect_schema(cont)
+expect_true(all(is.na(cont$strata_var) & is.na(cont$strata_level)))
+expect_identical(unique(cont$group_level), levels(demog$arm))
+expect_identical(unique(cont$context), "variable")
+expect_identical(
+  unique(cont$fmt_fn[cont$stat_name %in% c("N", "n")]),
+  "integer"
+)
+obs <- c(1, 2, 8, 10)
+q <- unname(quantile(obs, c(0.25, 0.5, 0.75), type = 2))
+expect_equal(cont$stat_value[cont$group_level == "A"],
+  c(
+    5, 4, 1, 20, mean(obs), sd(obs), t.test(obs)$conf.int,
+    q[2], q[1], q[3],
+    IQR(obs, type = 2), min(obs), max(obs),
+    100 * sd(obs) / mean(obs), exp(mean(log(obs)))
+  ),
+  tolerance = 1e-12
+)
+stat_names <- c(
+  "N", "n", "n_miss", "p_miss", "mean", "sd", "mean_ci_low",
+  "mean_ci_high", "median", "q25", "q75", "iqr", "min", "max",
+  "cv", "geo_mean"
+)
+# Every arm reports the same statistics, labels, and formats in one order.
+k <- length(stat_names)
+n_arm <- nlevels(demog$arm)
+expect_identical(cont$stat_name, rep(stat_names, n_arm))
+cv_geo <- match(c("cv", "geo_mean"), cont$stat_name)
+expect_identical(cont$stat_label[cv_geo], c("CV (%)", "Geometric mean"))
+expect_identical(cont$fmt_fn[cv_geo], c("percent", "decimal"))
+expect_identical(cont$stat_label, rep(cont$stat_label[seq_len(k)], n_arm))
+expect_identical(cont$fmt_fn, rep(cont$fmt_fn[seq_len(k)], n_arm))
+# Base-R parity for every statistic and every quantile type, with
+# record order irrelevant.
+set.seed(20261217)
+pk <- data.frame(
+  arm = sample(c("A", "B", "C"), 60, TRUE),
+  conc = c(stats::rlnorm(55, 2, 0.6), NA, NA, NaN, NA, NA)
+)
+for (type in 1:9) {
+  pk_ard <- ard_continuous(pk, "arm", "conc", quantile_type = type)
+  expect_identical(
+    ard_continuous(pk[60:1, ], "arm", "conc", type)$stat_name,
+    pk_ard$stat_name
+  )
+  for (arm in c("A", "B", "C")) {
+    all_x <- pk$conc[pk$arm == arm]
+    x <- all_x[!is.na(all_x)]
+    qs <- unname(quantile(x, c(0.5, 0.25, 0.75), type = type))
+    reference <- c(
+      length(all_x), length(x), sum(is.na(all_x)),
+      100 * mean(is.na(all_x)), mean(x), sd(x),
+      t.test(x)$conf.int, qs,
+      IQR(x, type = type), min(x), max(x),
+      100 * sd(x) / mean(x), exp(mean(log(x)))
+    )
+    expect_equal(pk_ard$stat_value[pk_ard$group_level == arm], reference,
+      tolerance = 1e-10
+    )
+    expect_equal(
+      ard_continuous(
+        pk[60:1, ], "arm", "conc",
+        type
+      )$stat_value[pk_ard$group_level == arm],
+      reference,
+      tolerance = 1e-10
+    )
+  }
+}
+# CV and geometric mean edge cases: undefined is NA, never 0 or NaN.
+edge <- data.frame(
+  g = c(
+    "zero_mean", "zero_mean", "nonpos", "nonpos", "one", "neg", "neg",
+    "none"
+  ),
+  x = c(-1, 1, 0, 4, 5, -2, -4, NA)
+)
+edge_ard <- ard_continuous(edge, "g", "x")
+edge_value <- function(group, stat) {
+  get_value(
+    edge_ard, group, stat,
+    "variable"
+  )
+}
+expect_identical(edge_value("zero_mean", "cv"), NA_real_)
+expect_identical(edge_value("zero_mean", "geo_mean"), NA_real_)
+expect_identical(edge_value("nonpos", "geo_mean"), NA_real_)
+expect_equal(edge_value("nonpos", "cv"), 100 * sd(c(0, 4)) / 2)
+expect_identical(edge_value("one", "cv"), NA_real_)
+expect_equal(edge_value("one", "geo_mean"), 5)
+expect_equal(edge_value("neg", "cv"), 100 * sd(c(-2, -4)) / -3)
+expect_identical(edge_value("neg", "geo_mean"), NA_real_)
+expect_identical(edge_value("none", "cv"), NA_real_)
+expect_identical(edge_value("none", "geo_mean"), NA_real_)
+expect_identical(edge_value("none", "n"), 0)
+# All-missing, single observation, and empty groups: NA is undefined, 0 is a
+# count.
+expect_identical(get_value(cont, "B", "mean", "variable"), NA_real_)
+expect_identical(get_value(cont, "B", "p_miss", "variable"), 100)
+expect_identical(get_value(cont, "C", "mean", "variable"), 7)
+expect_identical(get_value(cont, "C", "sd", "variable"), NA_real_)
+expect_identical(get_value(cont, "C", "mean_ci_low", "variable"), NA_real_)
+expect_identical(get_value(cont, "C", "mean_ci_high", "variable"), NA_real_)
+expect_identical(get_value(cont, "C", "iqr", "variable"), 0)
+expect_identical(get_value(cont, "Unused", "N", "variable"), 0)
+expect_identical(get_value(cont, "Unused", "p_miss", "variable"), NA_real_)
+expect_identical(get_value(cont, "Unused", "min", "variable"), NA_real_)
+# Zero standard error and essentially constant data have no t interval.
+ci <- c("mean_ci_low", "mean_ci_high")
+for (y in list(c(0, 0), c(1, 1), 1e12 + c(0, 2^-10))) {
+  flat <- ard_continuous(data.frame(y = y), variables = "y")
+  expect_identical(flat$stat_value[flat$stat_name %in% ci], rep(NA_real_, 2))
+  if (all(y == 0)) {
+    expect_identical(get_value(flat, "Overall", "mean", "variable"), 0)
+    expect_identical(get_value(flat, "Overall", "sd", "variable"), 0)
+  }
+}
+centered <- c(-1, 0, 1)
+centered_ard <- ard_continuous(data.frame(y = centered), variables = "y")
+expect_true(all(abs(centered_ard$stat_value[centered_ard$stat_name %in% ci] -
+  stats::t.test(centered)$conf.int) <= 1e-10))
+
+# Missing responses count toward N; records without an arm do not.
+counts <- c("N", "n", "n_miss", "p_miss")
+for (invalid in c(Inf, -Inf)) {
+  measurements <- data.frame(
+    arm = c("A", "A", "A", "A", NA),
+    height = c(1, 3, NA, NaN, invalid)
+  )
+  eligible_ard <- ard_continuous(measurements, "arm", "height")
+  expect_identical(eligible_ard$stat_value[eligible_ard$stat_name %in% counts],
+    c(4, 2, 2, 50)
+  )
+  expect_identical(
+    get_value(eligible_ard, "A", "mean", "variable"), 2
+  )
+  expect_error(ard_continuous(measurements, variables = "height"),
+    "`height` must be finite.*use NA"
+  )
+  measurements$arm[5L] <- "B"
+  expect_error(ard_continuous(measurements, "arm", "height"),
+    "`height` must be finite.*use NA"
+  )
+}
+# Values that print identically would merge as text keys; reject them.
+expect_error(
+  ard_continuous(data.frame(g = c(0.1 + 0.2, 0.3), y = 1:2), "g", "y"),
+  "print identically"
+)
+overall <- ard_continuous(demog, variables = "age")
+expect_identical(overall$group_var[[1L]], NA_character_)
+expect_identical(get_value(overall, "Overall", "N", "variable"), 8)
+expect_schema(ard_continuous(demog[FALSE, ], "arm", character()))
+expect_identical(
+  nrow(ard_continuous(demog[FALSE, ], "arm", "age")),
+  n_arm * k
+)
+expect_error(ard_continuous(demog, "arm", "age", 2.5), "quantile_type")
+expect_error(ard_continuous(demog, "arm", "response"), "must be numeric")
+expect_error(ard_continuous(demog, "nope", "age"), "`by`")
+expect_error(ard_continuous(demog, "arm", "nope"), "`variables`")
+# Character groups sort in the C locale, so record order does not matter.
+chr <- data.frame(g = c("b", "a", "B", "a"), x = c(4, 1, 2, 3))
+chr_ard <- ard_continuous(chr, "g", "x")
+expect_identical(unique(chr_ard$group_level), c("B", "a", "b"))
+expect_identical(ard_continuous(chr[4:1, ], "g", "x"), chr_ard)
+
+# Categorical summaries ---------------------------------------------------
+for (denom in c("column", "row", "all")) {
+  cat_ard <- ard_categorical(demog, "arm", "response", denom,
+    include_na = TRUE
+  )
+  expect_schema(cat_ard)
+  missing_key <- "(Missing) [NA] [NA]"
+  response <- as.character(demog$response)
+  response[is.na(response)] <- missing_key
+  reference <- table(
+    factor(response,
+      levels = c(levels(demog$response), missing_key)
+    ),
+    demog$arm
+  )
+  expect_identical(unique(cat_ard$context), rownames(reference))
+  for (category in rownames(reference)) {
+    for (arm in colnames(reference)) {
+      n <- unname(reference[category, arm])
+      N <- switch(denom,
+        column = sum(reference[, arm]),
+        row = sum(reference[category, ]),
+        all = sum(reference)
+      )
+      expect_equal(get_value(cat_ard, arm, "n", category), n)
+      expect_equal(get_value(cat_ard, arm, "N", category), N)
+      expect_equal(
+        get_value(cat_ard, arm, "p", category),
+        if (N) 100 * n / N else NA_real_
+      )
+    }
+  }
+}
+plain <- ard_categorical(demog, "arm", "response")
+expect_identical(unique(plain$context), levels(demog$response))
+expect_identical(get_value(plain, "A", "N", "x"), 4)
+expect_identical(get_value(plain, "A", "p", "absent"), 0)
+expect_identical(get_value(plain, "Unused", "p", "absent"), NA_real_)
+expect_identical(plain$stat_name[1:3], c("n", "p", "N"))
+expect_identical(plain$group_level[seq(1, 12, by = 3)], levels(demog$arm))
+excluded_missing <- data.frame(
+  arm = factor(c("A", NA), levels = c("A", "U")),
+  response = c("yes", NA)
+)
+for (denom in c("column", "row", "all")) {
+  result <- ard_categorical(excluded_missing, "arm", "response", denom,
+    include_na = TRUE
+  )
+  expect_identical(unique(result$context), "yes")
+  expect_identical(get_value(result, "A", "p", "yes"), 100)
+}
+typed <- data.frame(
+  num = c(10, 2, 2, NA), lgl = c(TRUE, TRUE, NA, TRUE),
+  chr = c("b", "B", "a", "b")
+)
+expect_identical(
+  unique(ard_categorical(typed, variables = "num")$context),
+  c("2", "10")
+)
+lgl <- ard_categorical(typed, variables = "lgl")
+expect_identical(unique(lgl$context), c("FALSE", "TRUE"))
+expect_identical(get_value(lgl, "Overall", "n", "FALSE"), 0)
+chr_levels <- ard_categorical(typed[4:1, ], variables = "chr")$context
+expect_identical(
+  unique(chr_levels),
+  c("B", "a", "b")
+)
+expect_schema(ard_categorical(data.frame(x = character()), variables = "x"))
+expect_error(
+  ard_categorical(demog, "arm", "response", include_na = NA),
+  "include_na"
+)
+expect_error(
+  ard_categorical(setNames(demog[c(1, 1)], c("a", "a")), "a", "a"),
+  "unique column"
+)
+
+# Stratified categorical summaries and supplied record denominators ----------
+stratified_data <- data.frame(
+  arm = factor(
+    c("A", "A", "B", "B", "A", NA),
+    levels = c("B", "A", "C")
+  ),
+  site = factor(
+    c("North", "South", "North", "North", NA, "North"),
+    levels = c("North", "South", "Unused")
+  ),
+  response = factor(
+    c("yes", "no", "no", NA, "yes", "yes"),
+    levels = c("yes", "no", "absent")
+  )
+)
+stratified <- ard_categorical(
+  stratified_data, by = "arm", variables = "response",
+  include_na = TRUE, strata = "site"
+)
+expect_schema(stratified)
+expect_identical(unique(stratified$strata_var), "site")
+expect_identical(unique(stratified$strata_level), c("North", "South", NA))
+expect_false(any(stratified$strata_level == "Unused", na.rm = TRUE))
+strat_value <- function(x, arm, stratum, stat, context) {
+  stratum_match <- if (is.na(stratum)) {
+    is.na(x$strata_level)
+  } else {
+    !is.na(x$strata_level) & x$strata_level == stratum
+  }
+  use <- x$group_level == arm & stratum_match &
+    x$stat_name == stat & x$context == context
+  x$stat_value[use]
+}
+expect_identical(strat_value(stratified, "A", "North", "n", "yes"), 1)
+expect_identical(strat_value(stratified, "B", "North", "n", "no"), 1)
+expect_identical(
+  strat_value(stratified, "B", "North", "n", "(Missing)"),
+  1
+)
+expect_identical(strat_value(stratified, "B", "South", "n", "yes"), 0)
+expect_identical(strat_value(stratified, "B", "South", "N", "yes"), 0)
+expect_identical(strat_value(stratified, "B", "South", "p", "yes"), NA_real_)
+expect_identical(strat_value(stratified, "C", "North", "n", "yes"), 0)
+expect_identical(strat_value(stratified, "A", NA, "n", "yes"), 1)
+expect_identical(strat_value(stratified, "A", NA, "N", "yes"), 1)
+expect_identical(
+  strat_value(stratified, "A", "North", "N", "yes"),
+  1
+)
+expect_identical(
+  ard_categorical(
+    stratified_data[nrow(stratified_data):1L, ],
+    by = "arm", variables = "response", include_na = TRUE, strata = "site"
+  ),
+  stratified
+)
+expect_schema(ard_categorical(
+  stratified_data[FALSE, ], by = "arm", variables = "response",
+  strata = "site"
+))
+row_stratified <- ard_categorical(
+  stratified_data, "arm", "response", denom = "row",
+  include_na = TRUE, strata = "site"
+)
+expect_identical(strat_value(row_stratified, "A", "North", "N", "yes"), 1)
+expect_identical(strat_value(row_stratified, "B", "North", "N", "yes"), 1)
+all_stratified <- ard_categorical(
+  stratified_data, "arm", "response", denom = "all",
+  include_na = TRUE, strata = "site"
+)
+expect_identical(strat_value(all_stratified, "B", "North", "N", "yes"), 3)
+
+# External denominators are matched exactly on the complete cell key, and
+# represent record counts rather than deduplicated subjects.
+denominator_cells <- unique(stratified[c(
+  "group_var", "group_level", "strata_var", "strata_level", "variable"
+)])
+denominator_cells$N <- 10
+supplied <- ard_categorical(
+  stratified_data, by = "arm", variables = "response",
+  include_na = TRUE, strata = "site", denominators = denominator_cells
+)
+expect_true(all(supplied$stat_value[supplied$stat_name == "N"] == 10))
+expect_identical(
+  strat_value(supplied, "B", "South", "p", "yes"),
+  0
+)
+zero_cell <- denominator_cells[which(
+  denominator_cells$group_level == "B" &
+    denominator_cells$strata_level == "South"
+), , drop = FALSE]
+zero_cell$N <- 0
+zero_denoms <- rbind(
+  denominator_cells[-which(
+    denominator_cells$group_level == "B" &
+      denominator_cells$strata_level == "South"
+  ), ],
+  zero_cell
+)
+zero_result <- ard_categorical(
+  stratified_data, "arm", "response", include_na = TRUE,
+  strata = "site", denominators = zero_denoms
+)
+expect_identical(strat_value(zero_result, "B", "South", "N", "yes"), 0)
+expect_identical(strat_value(zero_result, "B", "South", "p", "yes"), NA_real_)
+expect_error(
+  ard_categorical(
+    stratified_data, "arm", "response", strata = "site",
+    denominators = denominator_cells[-1L, ]
+  ),
+  "keys must exactly match"
+)
+expect_error(
+  ard_categorical(
+    stratified_data, "arm", "response", strata = "site",
+    denominators = rbind(denominator_cells, denominator_cells[1L, ])
+  ),
+  "one row per matching cell key"
+)
+extra_denominator <- denominator_cells[1L, ]
+extra_denominator$group_level <- "Not observed"
+expect_error(
+  ard_categorical(
+    stratified_data, "arm", "response", strata = "site",
+    denominators = rbind(denominator_cells, extra_denominator)
+  ),
+  "keys must exactly match"
+)
+expect_error(
+  ard_categorical(
+    stratified_data, "arm", "response", strata = "site",
+    denominators = transform(denominator_cells, N = 0)
+  ),
+  "cannot be smaller"
+)
+expect_error(
+  ard_categorical(
+    stratified_data, "arm", "response", strata = "site", denom = "row",
+    denominators = denominator_cells
+  ),
+  "must be \"column\""
+)
+expect_error(
+  ard_categorical(stratified_data, "arm", "response",
+    strata = "arm"
+  ),
+  "different columns"
+)
+logical_strata <- ard_categorical(
+  data.frame(site = c(FALSE, FALSE), response = c("yes", "no")),
+  variables = "response", strata = "site"
+)
+expect_identical(unique(logical_strata$strata_level), "FALSE")
+
+# Adverse events ----------------------------------------------------------
+population <- data.frame(
+  id = c("b1", "a1", "a2", "a3", "a1", "b2", "b3"),
+  arm = factor(c("B", "A", "A", "A", "A", "B", "B"),
+    levels = c("B", "A", "Unused")
+  )
+)
+events <- data.frame(
+  id = c("a1", "a1", "a1", "a2", "b1", "b1", "b2", "a3", "b3"),
+  soc = factor(c("a / b", "a / b", "a / b", "a", "a", "a", "a / b", NA, "a"),
+    levels = c("a", "a / b", "Unused SOC")
+  ),
+  pt = factor(c("c", "c", "e", "b / c", "c", "c", NA, "c", "c"),
+    levels = c("e", "c", "b / c", "Unassigned PT")
+  )
+)
+built <- analyze_ae(events, "arm", "id", "soc", "pt", population, "levels")
+ae <- built$ard
+expect_identical(ae, ard_ae(events, "arm", "id", "soc", "pt", population))
+expect_schema(ae)
+rows <- built$rows
+expect_identical(
+  rows$row_type,
+  c("any", "soc", "pt", "pt", "soc", "pt", "pt", "soc")
+)
+expect_identical(rows$label, c(
+  "Any adverse event", "a", "c", "b / c",
+  "a / b", "e", "c", "Unused SOC"
+))
+expect_identical(unique(ae$context), rows$context)
+expect_identical(
+  rows$parent_context[rows$row_type == "pt"],
+  rows$context[c(2L, 2L, 5L, 5L)]
+)
+expect_identical(unique(ae$stat_label), c("Subjects", "%", "Population N"))
+expect_identical(built$groups, list(
+  levels = levels(population$arm),
+  n = c(3L, 3L, 0L)
+))
+for (i in which(rows$row_type != "any")) {
+  parts <- decode(rows$context[[i]], paste0("ae:", rows$row_type[[i]], ":"))
+  expect_identical(parts, as.vector(na.omit(c(rows$soc[[i]], rows$pt[[i]]))))
+}
+# Independent recount: deduplicate subject/term pairs, join arms by subject.
+arms <- unique(population)
+for (i in seq_len(nrow(rows))) {
+  row <- rows[i, ]
+  hit <- switch(row$row_type,
+    any = rep(TRUE, nrow(events)),
+    soc = events$soc %in% row$soc,
+    pt = events$soc %in% row$soc & events$pt %in% row$pt
+  )
+  ids <- unique(events$id[hit])
+  for (arm in levels(population$arm)) {
+    eligible <- arms$id[arms$arm == arm]
+    n <- length(intersect(eligible, ids))
+    N <- length(eligible)
+    expect_equal(get_value(ae, arm, "n", row$context, row$variable), n)
+    expect_equal(get_value(ae, arm, "N", row$context, row$variable), N)
+    expect_equal(
+      get_value(ae, arm, "p", row$context, row$variable),
+      if (N) 100 * n / N else NA_real_
+    )
+  }
+}
+# A record with a missing SOC counts toward any event only.
+soc_rows <- rows$context[rows$row_type == "soc"]
+expect_identical(get_value(ae, "A", "n", "ae:any"), 3)
+expect_identical(sum(get_value(ae, "A", "n", soc_rows)), 2)
+events_chr <- transform(events, soc = as.character(soc), pt = as.character(pt))
+identity <- c("variable", "row_type", "soc", "pt")
+for (i in list(rev(seq_len(nrow(events_chr))), c(3L, 5L, 7L), integer())) {
+  rekeyed <- analyze_ae(
+    events_chr[i, ], "arm", "id", "soc", "pt",
+    population[nrow(population):1L, ], "levels"
+  )
+  expect_schema(rekeyed$ard)
+  expect_same_contexts(rows, rekeyed$rows, identity)
+  expect_identical(rekeyed$ard, ard_ae(
+    events_chr[rev(i), ], "arm", "id",
+    "soc", "pt", population
+  ))
+}
+# Maximum grade: each subject counts once per term, under its highest grade;
+# a missing grade ranks below every observed grade.
+events_g <- transform(events, grade = factor(
+  c("3", NA, "1", "2", "1", "2", NA, "1", NA),
+  levels = c("1", "2", "3", "4")
+))
+graded <- analyze_ae(
+  events_g, "arm", "id", "soc", "pt", population, "levels",
+  "grade"
+)
+expect_schema(graded$ard)
+g_rows <- graded$rows
+grade_levels <- c("1", "2", "3", "4", NA)
+terms <- g_rows[g_rows$row_type != "grade", ]
+row.names(terms) <- NULL
+expect_identical(terms, rows)
+expect_identical(
+  g_rows$row_type,
+  as.vector(rbind(rows$row_type, matrix("grade", 5L, 8L)))
+)
+expect_identical(
+  g_rows$grade[g_rows$row_type == "grade"],
+  rep(grade_levels, 8L)
+)
+expect_identical(
+  g_rows$label[g_rows$row_type == "grade"],
+  rep(c(grade_levels[1:4], "(Missing)"), 8L)
+)
+for (i in which(g_rows$row_type == "grade")) {
+  row <- g_rows[i, ]
+  parent <- g_rows[g_rows$context == row$parent_context, ]
+  expect_identical(parent$row_type, rows$row_type[match(
+    parent$context,
+    rows$context
+  )])
+  expect_identical(decode(row$context, paste0(
+    row$parent_context,
+    ":grade:"
+  )), row$grade)
+  hit <- switch(parent$row_type,
+    any = rep(TRUE, nrow(events_g)),
+    soc = events_g$soc %in% parent$soc,
+    pt = events_g$soc %in% parent$soc &
+      events_g$pt %in% parent$pt
+  )
+  rank <- replace(as.integer(events_g$grade), is.na(events_g$grade), 0L)
+  top <- tapply(rank[hit], events_g$id[hit], max)
+  want <- if (is.na(row$grade)) 0L else match(row$grade, grade_levels)
+  ids <- names(top)[top == want]
+  for (arm in levels(population$arm)) {
+    eligible <- arms$id[arms$arm == arm]
+    n <- length(intersect(eligible, ids))
+    expect_equal(get_value(graded$ard, arm, "n", row$context, "grade"), n)
+    expect_equal(
+      get_value(graded$ard, arm, "N", row$context, "grade"),
+      length(eligible)
+    )
+  }
+}
+# Grade rows reconcile to their term; ungraded results are unchanged.
+for (arm in levels(population$arm)) {
+  per_term <- tapply(
+    get_value(graded$ard, arm, "n", g_rows$context, "grade"),
+    rep(rows$context, each = 5L), sum
+  )
+  expect_equal(
+    as.vector(per_term[rows$context]),
+    get_value(ae, arm, "n", rows$context)
+  )
+}
+ungraded <- graded$ard[graded$ard$variable != "grade", ]
+row.names(ungraded) <- NULL
+expect_identical(ungraded, ae)
+expect_identical(analyze_ae(
+  events_g[9:1, ], "arm", "id", "soc", "pt",
+  population, "levels", "grade"
+), graded)
+expect_identical(ard_ae(events_g, "arm", "id", "soc", "pt", population,
+  grade = "grade"
+), graded$ard)
+# Numeric grades sort ascending; no missing grade means no missing row.
+numeric_g <- analyze_ae(
+  transform(events_g, grade = c(
+    10, 9, 1, 2, 1, 2, 1, 1,
+    1
+  )),
+  "arm", "id", "soc", "pt", population, "levels", "grade"
+)
+expect_identical(unique(na.omit(numeric_g$rows$grade)), c(
+  "1", "2", "9",
+  "10"
+))
+expect_identical(get_value(numeric_g$ard, "A", "n", "ae:any:grade:2:10"), 1)
+expect_error(ard_ae(events_g, "arm", "id", "soc", "pt", population,
+  grade = "nope"
+), "`grade`")
+# Frequency order: descending total subjects, ties in level order.
+reversed <- transform(events, soc = factor(soc, rev(levels(soc))))
+by_levels <- analyze_ae(reversed, "arm", "id", "soc", "pt", population, "levels")
+by_frequency <- analyze_ae(
+  reversed, "arm", "id", "soc", "pt", population,
+  "frequency"
+)
+expect_identical(
+  by_levels$rows$label[c(2L, 3L, 6L)],
+  c("Unused SOC", "a / b", "a")
+)
+expect_identical(
+  by_frequency$rows$label,
+  c(
+    "Any adverse event", "a", "c", "b / c", "a / b", "e", "c",
+    "Unused SOC"
+  )
+)
+merged <- merge(by_levels$ard, by_frequency$ard, by = key)
+expect_identical(nrow(merged), nrow(ae))
+expect_identical(merged$stat_value.x, merged$stat_value.y)
+expect_error(
+  ard_ae(events, "arm", "id", "soc", "pt", population, "size"),
+  "should be one of"
+)
+no_events <- ard_ae(events[FALSE, ], "arm", "id", "soc", "pt", population)
+expect_identical(
+  unique(no_events$context),
+  c("ae:any", sprintf(
+    "ae:soc:%d:%s", c(1L, 5L, 10L),
+    levels(events$soc)
+  ))
+)
+expect_identical(get_value(no_events, "A", "p", "ae:any"), 0)
+events$arm <- "B"
+expect_error(ard_ae(events, "arm", "id", "soc", "pt", population), "agree")
+conflicting <- rbind(population, data.frame(id = "a1", arm = "B"))
+expect_error(
+  ard_ae(events, "arm", "id", "soc", "pt", conflicting),
+  "unambiguous"
+)
+events$id[1L] <- "unassigned"
+expect_error(
+  ard_ae(events, "arm", "id", "soc", "pt", population),
+  "present in `population`"
+)
+pooled <- ard_ae(events_chr,
+  subject = "id", soc = "soc", pt = "pt",
+  population = population
+)
+expect_identical(unique(pooled$group_level), "Overall")
+expect_identical(get_value(pooled, "Overall", "N", "ae:any"), 6)
+
+# Laboratory shifts -------------------------------------------------------
+labs <- data.frame(
+  id = c("a1", "a1", "a1", "a2", "a3", "b1", "b1", "b2"),
+  lab = factor(c(rep("Creatinine", 7L), "ALT"),
+    levels = c("ALT", "Creatinine", "Unobserved")
+  ),
+  base = c(-1, -1, NA, NA, 0, 1, 1, 2),
+  post = c(0, 0, 2, 1, NA, 2, 2, -1)
+)
+categories <- c("Low", "(Missing)", "High")
+shift <- function(data = labs, post_rule = NULL, pop = population,
+                  breaks = c(-1, 0, 1, 2), labels = categories) {
+  analyze_lab_shift(
+    data, pop, "arm", "id", "lab", "base", "post", breaks, labels,
+    post_rule
+  )
+}
+expect_error(shift(), "multiple observed post-baseline")
+expect_error(shift(post_rule = function(x) mean(x)), "select one observed")
+expect_error(shift(post_rule = "m"), "post_rule")
+expect_error(shift(post_rule = "max", breaks = c(0, 1, 2, 3)), "within")
+expect_error(shift(post_rule = "max", breaks = c(-1, 0, 0, 2)), "increasing")
+expect_error(shift(post_rule = "max", labels = c("a", "", "b")), "non-empty")
+conflicting_baseline <- labs
+conflicting_baseline$base[2L] <- 1
+expect_error(
+  shift(conflicting_baseline, "max"),
+  "Conflicting observed baseline"
+)
+
+lab <- shift(post_rule = "max")
+lab_ard <- lab$ard
+lab_rows <- lab$rows
+expect_schema(lab_ard)
+expect_identical(lab_ard, ard_lab_shift(
+  labs, population, "arm", "id", "lab",
+  "base", "post", c(-1, 0, 1, 2),
+  categories, "max"
+))
+expect_identical(unique(lab_rows$variable), levels(labs$lab))
+expect_identical(unique(lab_ard$context), lab_rows$context)
+expect_identical(nrow(lab_rows), 48L)
+expect_identical(
+  lab_rows$baseline[1:16],
+  rep(c(categories, NA_character_), each = 4L)
+)
+expect_identical(
+  lab_rows$post_baseline[1:16],
+  rep(c(categories, NA_character_), 4L)
+)
+expect_identical(lab_rows$label[16L], "(Missing) [NA] -> (Missing) [NA]")
+for (i in seq_len(nrow(lab_rows))) {
+  expect_identical(
+    decode(lab_rows$context[[i]], "shift:"),
+    unlist(lab_rows[i, c(
+      "variable", "baseline",
+      "post_baseline"
+    )], use.names = FALSE)
+  )
+}
+identity <- c("variable", "baseline", "post_baseline")
+labs_chr <- transform(labs, lab = as.character(lab))
+for (i in list(rev(seq_len(nrow(labs_chr))), 1:7)) {
+  rekeyed <- shift(labs_chr[i, ], "max")
+  expect_schema(rekeyed$ard)
+  expect_same_contexts(lab_rows, rekeyed$rows, identity)
+}
+extra <- "(Missing) [NA]"
+expanded <- shift(labs_chr, "max",
+  breaks = c(-1, 0, 1, 2, 3),
+  labels = c(categories, extra)
+)$rows
+expect_identical(anyDuplicated(expanded$context), 0L)
+expect_same_contexts(
+  lab_rows, expanded[!expanded$baseline %in% extra &
+    !expanded$post_baseline %in% extra, ],
+  identity
+)
+ambiguous <- shift(labs_chr[8L, ], "max",
+  breaks = c(-1, 0, 1, 2, 3),
+  labels = c("a -> b", "a", "b -> c", "c")
+)$rows
+expect_identical(sum(ambiguous$label == "a -> b -> c"), 2L)
+expect_identical(anyDuplicated(ambiguous$context), 0L)
+
+# Independent subject-level values, graded by comparisons rather than cut(),
+# then cross-tabulated for every arm and parameter.
+manual <- data.frame(
+  id = c("a1", "a2", "a3", "b1", "b2"),
+  lab = c(rep("Creatinine", 4L), "ALT"),
+  baseline = c(-1, NA, 0, 1, 2),
+  post = c(2, 1, NA, 2, -1)
+)
+grade <- function(x) {
+  ifelse(is.na(x), "missing", ifelse(x <= 0, "Low",
+    ifelse(x <= 1, "(Missing)", "High")
+  ))
+}
+grades <- c(categories, "missing")
+for (parameter in levels(labs$lab)) {
+  for (arm in levels(population$arm)) {
+    ids <- arms$id[arms$arm == arm]
+    subset <- manual[manual$lab == parameter, ]
+    i <- match(ids, subset$id)
+    ref <- table(
+      factor(grade(subset$baseline[i]), levels = grades),
+      factor(grade(subset$post[i]), levels = grades)
+    )
+    contexts <- lab_rows$context[lab_rows$variable == parameter]
+    n <- as.numeric(t(ref))
+    expect_equal(sum(n), length(ids))
+    expect_equal(get_value(lab_ard, arm, "n", contexts, parameter), n)
+    expect_equal(
+      get_value(lab_ard, arm, "N", contexts, parameter),
+      rep(length(ids), 16L)
+    )
+    expect_equal(
+      get_value(lab_ard, arm, "p", contexts, parameter),
+      if (length(ids)) 100 * n / length(ids) else rep(NA_real_, 16L)
+    )
+  }
+}
+first_context <- lab_rows$context[lab_rows$variable == "Creatinine" &
+  lab_rows$baseline %in% "Low" &
+  lab_rows$post_baseline %in% "Low"]
+expect_identical(get_value(
+  shift(post_rule = "first")$ard, "A", "n",
+  first_context
+), 1)
+expect_identical(get_value(lab_ard, "A", "n", first_context), 0)
+
+no_labs <- labs[FALSE, ]
+no_labs$lab <- character()
+lab_empty <- shift(no_labs)
+expect_schema(lab_empty$ard)
+expect_identical(nrow(lab_empty$ard), 0L)
+expect_identical(nrow(lab_empty$rows), 0L)
+
+# Display builders read the ARD by context and its safety denominators.
+tab <- tbl_ae(reversed, "arm", "id", "soc", "pt", population,
+  sort = "frequency"
+)
+expect_identical(tab$ard, by_frequency$ard)
+expect_identical(tab$table_body$label, by_frequency$rows$label)
+expect_identical(unname(tab$meta$Ns), c(3L, 3L, 0L))
+expect_identical(tab$table_body$row_type[1:3], c("label", "label", "level"))
+expect_identical(tab$table_body$stat_2[[1L]], "3 (100.0%)")
+lab_tab <- tbl_lab_shift(
+  labs, population, "arm", "id", "lab", "base",
+  "post", c(-1, 0, 1, 2), categories, "max"
+)
+expect_identical(lab_tab$ard, lab_ard)
+expect_identical(sum(lab_tab$table_body$row_type == "label"), 3L)
+expect_identical(lab_tab$table_body$stat_1[lab_tab$table_body$row_type ==
+  "label"], rep("", 3L))
+
+# Shipped ADaM example data keep ADaM names, labels, and one row per subject.
+expect_true(all(c("USUBJID", "TRT01A", "SAFFL", "AGE") %in% names(adsl)))
+expect_false(anyDuplicated(adsl$USUBJID) > 0)
+expect_identical(attr(adsl$AGE, "label"), "Age")
+expect_true(all(adae$USUBJID %in% adsl$USUBJID[adsl$SAFFL == "Y"]))
+expect_true(all(c("PARAMCD", "AVAL", "BNRIND", "ANRIND") %in% names(adlb)))

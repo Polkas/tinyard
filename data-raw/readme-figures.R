@@ -1,0 +1,134 @@
+library(tinyard)
+
+chrome <- Sys.getenv("CHROME", unset = "google-chrome")
+if (!nzchar(Sys.which(chrome)) || !nzchar(Sys.which("ffmpeg"))) {
+  stop("Set CHROME to a Chrome or Chromium executable and put ffmpeg on PATH.")
+}
+figures <- "man/figures"
+stopifnot(file.exists(file.path(figures, "tinyard-logo.svg")))
+scratch <- tempdir()
+assets <- system.file(c("tinytable.js", "tinytable.css"),
+  package = "tinytable", mustWork = TRUE
+)
+stopifnot(all(file.copy(assets, scratch)))
+
+run <- function(command, args) {
+  log <- system2(command, args, stdout = TRUE, stderr = TRUE)
+  if (!is.null(attr(log, "status"))) {
+    stop(command, " failed:\n", paste(log, collapse = "\n"), call. = FALSE)
+  }
+}
+
+demographics <- analyze_summary(adsl[adsl$ITTFL == "Y", ],
+  by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
+  label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
+  overall = TRUE, p = TRUE
+) |>
+  tbl_from_analysis() |>
+  add_title("Demographics") |>
+  modify_header(label = "Characteristic")
+
+saf <- adsl[adsl$SAFFL == "Y", ]
+safety <- analyze_ae(adae[adae$TRTEMFL == "Y", ],
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf
+) |>
+  tbl_from_analysis() |>
+  add_title("Treatment-emergent adverse events") |>
+  modify_header(label = "System organ class / preferred term") |>
+  add_footnote("n (%) of subjects in the safety population.")
+
+shifts <- analyze_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
+  population = saf, by = "TRT01A", subject = "USUBJID", parameter = "PARAMCD",
+  baseline = "BASE", post_baseline = "AVAL", breaks = c(-Inf, 34, Inf),
+  categories = c("<= ULN", "> ULN"), post_rule = "max"
+) |>
+  tbl_from_analysis() |>
+  add_title("ALT shifts from baseline") |>
+  modify_header(label = "Baseline to highest post-baseline category") |>
+  add_footnote("ULN = upper limit of normal (34 U/L in this example).")
+
+render <- function(tab, number, domain, population, ink, tint, padding,
+                   highlight = NULL) {
+  tab <- modify_header(tab,
+    stat_1 = "Placebo\n(N = {N})", stat_2 = "Xanomeline Low\n(N = {N})",
+    stat_3 = "Xanomeline High\n(N = {N})"
+  )
+  rows <- tab$table_body
+  display <- as_tinytable(tab) |>
+    tinytable::style_tt(i = 0, background = ink, color = "#ffffff") |>
+    tinytable::style_tt(i = which(rows$row_type == "label"), background = tint)
+  if (!is.null(highlight)) {
+    i <- match(highlight, rows$label)
+    if (is.na(i)) stop("Missing gallery row: ", highlight)
+    display <- tinytable::style_tt(display, i = i, background = "#fff1d2")
+  }
+
+  html <- tinytable::save_tt(display, "html")
+  html <- gsub('https://[^" ]*/(tinytable\\.(js|css))', "\\1", html)
+  css <- '
+    body { margin: 0; padding: 18px 26px; color: #17324d; background: var(--tint);
+           min-height: 100vh; box-sizing: border-box; display: flex;
+           flex-direction: column;
+           font: 14px/1.26 system-ui, sans-serif; }
+    header { display: flex; justify-content: space-between; align-items: center;
+             margin: 0 2px 12px; color: var(--ink); }
+    header b { font-size: 19px; letter-spacing: -.03em; }
+    header span { font-size: 11px; font-weight: 700; letter-spacing: .10em; }
+    .container { background: white; border: 1px solid #d5dfe8;
+                 border-radius: 12px; padding: 13px 18px;
+                 box-shadow: 0 5px 15px #17324d14; }
+    table.tinytable { width: 100% !important; font-variant-numeric: tabular-nums;
+      --tt-cell-padding: var(--pad) 8px; --tt-table-margin: 0;
+      --tt-font-size-caption: 23px; --tt-caption-align: left;
+      --tt-caption-padding: 0 0 11px; --tt-line-color: var(--ink);
+      --tt-font-size-footnote: 12px; }
+    .tinytable caption { color: var(--ink); font-weight: 750; }
+    .tinytable tbody td + td, .tinytable thead th + th { white-space: nowrap; }
+    footer { display: flex; justify-content: space-between; margin: auto 2px 0;
+             padding-top: 12px; font-size: 12px; color: #41576d; }
+  '
+  html <- sub("</head>", paste0("<style>", css, "</style></head>"), html, fixed = TRUE)
+  html <- sub("<body>", sprintf(paste0(
+    '<body style="--ink:%s; --tint:%s; --pad:%dpx">',
+    '<header><b>tinyard</b><span>%s &nbsp; / &nbsp; %02d OF 03</span></header>'
+  ), ink, tint, padding, domain, number), html, fixed = TRUE)
+  html <- sub("</body>", sprintf(paste0(
+    "<footer><span>Synthetic ADaM data</span><span>%s</span></footer></body>"
+  ), population), html, fixed = TRUE)
+  path <- file.path(scratch, sprintf("frame-%d.html", number))
+  png <- sub("\\.html$", ".png", path)
+  writeLines(html, path)
+
+  run(chrome, c("--headless", "--disable-background-networking",
+    shQuote(paste0("--user-data-dir=", file.path(scratch, "chrome"))),
+    "--window-size=840,540", "--force-device-scale-factor=2",
+    shQuote(paste0("--screenshot=", png)),
+    shQuote(paste0("file://", utils::URLencode(path)))
+  ))
+  png
+}
+
+demographics_png <- render(demographics, 1L, "ADSL / DEMOGRAPHICS",
+  "Intent-to-treat population", "#134e4a", "#e7f6f2", padding = 10L)
+safety_png <- render(safety, 2L, "ADAE / ADVERSE EVENTS",
+  "Safety population", "#243e67", "#ecf2fb", padding = 2L)
+invisible(render(shifts, 3L, "ADLB / LABORATORY SHIFTS",
+  "Safety population", "#563b72", "#f3edf8", padding = 6L,
+  highlight = "<= ULN -> > ULN"
+))
+
+gif <- file.path(scratch, "readme-gallery.gif")
+run("ffmpeg", c("-nostdin", "-loglevel", "error", "-y",
+  "-framerate", "1/4", "-i", shQuote(file.path(scratch, "frame-%d.png")),
+  "-filter_complex",
+  shQuote("[0:v]scale=840:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"),
+  "-loop", "0", "-final_delay", "400", shQuote(gif)
+))
+dest <- file.path(figures, c(
+  "readme-demographics.png", "readme-safety.png", "readme-gallery.gif"
+))
+stopifnot(all(file.copy(c(demographics_png, safety_png, gif),
+  dest, overwrite = TRUE
+)))
+message("Generated ", paste(dest, collapse = ", "))

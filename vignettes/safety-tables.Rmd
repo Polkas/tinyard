@@ -1,0 +1,252 @@
+---
+title: "Adverse events and laboratory shifts"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Adverse events and laboratory shifts}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+These examples use the synthetic ADaM datasets shipped with `tinyard`
+(`?adam`). Both tables take arms and denominators from the `population`
+argument, here the ADSL safety population, never from ADAE or ADLB: each
+header `N` and percentage denominator counts unique safety subjects in the
+arm, including subjects with no records. `shown_n()` reads displayed counts
+by row so they can be checked against independent base-R recounts.
+
+```{r}
+library(tinyard)
+
+saf <- adsl[adsl$SAFFL == "Y", ]
+arm_n <- function(ids) as.vector(table(saf$TRT01A[saf$USUBJID %in% ids]))
+shown_n <- function(tab) {
+  body <- tab$table_body
+  stats <- body[grep("^stat_", names(body))]
+  n <- sapply(stats, function(x) as.numeric(sub(" .*", "", x)))
+  rownames(n) <- body$label
+  n
+}
+```
+
+## Adverse event incidence
+
+Supply records already restricted to treatment-emergent events
+(`TRTEMFL == "Y"`). A subject counts once per SOC and once per PT within
+that SOC, however many records they have. The first row counts subjects
+with any record. Records with a missing SOC count only toward that row, and
+a missing PT counts only toward its SOC, so resolve coding gaps first.
+
+```{r}
+teae <- adae[adae$TRTEMFL == "Y", ]
+ae_analysis <- analyze_ae(teae,
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf
+)
+ae <- tbl_from_analysis(ae_analysis)
+as_tinytable(ae)
+```
+
+Recount every row from independently deduplicated subjects, and check that
+each `N` is the ADSL safety count, not the number of subjects in ADAE:
+
+```{r}
+n <- shown_n(ae)
+stopifnot(n["Any adverse event", ] == arm_n(teae$USUBJID))
+for (term in unique(c(teae$AEBODSYS, teae$AEDECOD))) {
+  ids <- teae$USUBJID[teae$AEBODSYS == term | teae$AEDECOD == term]
+  stopifnot(n[term, ] == arm_n(ids))
+}
+N <- subset(ae$ard, stat_name == "N")
+stopifnot(N$stat_value == table(saf$TRT01A)[N$group_level])
+```
+
+### Maximum grade
+
+With `grade`, each row is followed by one row per grade level (factor level
+order, or ascending numbers) counting each subject once, under the highest
+grade among their records for that row. A `(Missing)` row appears when some
+grade is missing; it ranks below every observed grade. Grade rows sum to
+their parent row.
+
+```{r}
+graded <- analyze_ae(teae,
+  by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", population = saf,
+  grade = "AESEV"
+) |> tbl_from_analysis()
+as_tinytable(graded)
+```
+
+A base-R recount of each subject's maximum severity over all events agrees
+with the three rows under "Any adverse event":
+
+```{r}
+top <- tapply(as.integer(teae$AESEV), teae$USUBJID, max)
+arm <- saf$TRT01A[match(names(top), saf$USUBJID)]
+expected <- table(arm, grade = factor(top, 1:3))
+stopifnot(shown_n(graded)[2:4, ] == t(expected))
+```
+
+## Laboratory shifts
+
+By default the baseline and post-baseline columns hold categories, such as
+the ADaM reference range indicators `BNRIND` and `ANRIND`, listed in order
+in `categories`. Blank strings are missing. Restrict to post-baseline
+visits; `post_rule = "max"` then picks each subject's last listed (here
+highest) observed category, without using visits. The rule comes from the
+analysis plan.
+
+```{r}
+lb <- adlb[adlb$AVISITN > 0, ]
+cats <- c("LOW", "NORMAL", "HIGH")
+shift <- analyze_lab_shift(
+  lb,
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  parameter = "PARAMCD", baseline = "BNRIND", post_baseline = "ANRIND",
+  categories = cats, post_rule = "max"
+) |> tbl_from_analysis()
+as_tinytable(shift)
+```
+
+Recount each parameter in base R. Each safety subject has exactly one
+transition per parameter; a subject without records for it would count as
+missing to missing.
+
+```{r}
+recount <- function(lab, param) {
+  x <- lab[lab$PARAMCD == param, ]
+  y <- x[x$ANRIND != "", ]
+  from <- tapply(x$BNRIND, x$USUBJID, unique)[saf$USUBJID]
+  to <- cats[tapply(match(y$ANRIND, cats), y$USUBJID, max)[saf$USUBJID]]
+  miss <- function(v) {
+    factor(ifelse(is.na(v) | v == "", "(Missing)", v), c(cats, "(Missing)"))
+  }
+  table(to = miss(to), from = miss(from), arm = saf$TRT01A)
+}
+n <- shown_n(shift)
+for (param in c("ALT", "AST")) {
+  rows <- shift$table_body$variable == param &
+    shift$table_body$row_type == "level"
+  stopifnot(
+    n[rows, ] == matrix(recount(lb, param), ncol = 3),
+    colSums(n[rows, ]) == table(saf$TRT01A)
+  )
+}
+```
+
+Dropping one subject's ALT records moves that subject to the missing to
+missing transition, whose context encodes both missing categories as `-`:
+
+```{r}
+gap <- lb[!(lb$USUBJID == saf$USUBJID[1] & lb$PARAMCD == "ALT"), ]
+res <- ard_lab_shift(
+  gap, saf,
+  by = "TRT01A", subject = "USUBJID", parameter = "PARAMCD",
+  baseline = "BNRIND", post_baseline = "ANRIND", categories = cats,
+  post_rule = "max"
+)
+subset(res, context == "shift:3:ALT--" & stat_name == "n",
+  select = c(group_level, stat_value)
+)
+```
+
+### Numeric breaks
+
+Supply `breaks` to categorize numeric results such as `BASE` and `AVAL`
+instead. Intervals are right-closed, so a value equal to an endpoint falls
+in the lower category. ALT's upper limit of normal is 34 U/L, so pooling
+LOW and NORMAL reproduces the categorical shift:
+
+```{r}
+alt <- lb[lb$PARAMCD == "ALT", ]
+uln <- analyze_lab_shift(
+  alt,
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  parameter = "PARAMCD", baseline = "BASE", post_baseline = "AVAL",
+  breaks = c(-Inf, 34, Inf), categories = c("<= ULN", "> ULN"),
+  post_rule = "max"
+) |> tbl_from_analysis()
+num <- shown_n(uln)
+cat_alt <- n[shift$table_body$variable == "ALT", ]
+up <- c("LOW -> HIGH", "NORMAL -> HIGH")
+stopifnot(
+  num["<= ULN -> > ULN", ] == colSums(cat_alt[up, ]),
+  num["> ULN -> > ULN", ] == cat_alt["HIGH -> HIGH", ]
+)
+```
+
+## Save and reuse a safety analysis
+
+For a one-off table, `tbl_ae()` and `tbl_lab_shift()` accept the same
+arguments as their analysis counterparts. To reuse results, save the
+analysis you already computed above. It contains flat
+numeric `$ard`, safety row definitions, row and arm order, and safety
+population counts. It does not retain the input records or population data
+frame. Save the whole artifact, not just `$ard`, to rebuild the table
+without the inputs.
+
+```{r}
+path <- tempfile(fileext = ".rds")
+saveRDS(ae_analysis, path)
+saved <- readRDS(path)
+unlink(path)
+
+saved_ae <- tbl_from_analysis(saved)
+as_tinytable(saved_ae)
+
+# QC the saved any-event counts against an independent subject recount.
+any_ae <- subset(saved$ard, context == "ae:any" & stat_name == "n")
+expected <- table(saf$TRT01A[saf$USUBJID %in% teae$USUBJID])
+stopifnot(any_ae$stat_value == expected[any_ae$group_level])
+
+# Plot the same unrounded incidence percentages shown in the table.
+incidence <- subset(saved$ard, context == "ae:any" & stat_name == "p")
+barplot(incidence$stat_value, names.arg = incidence$group_level,
+  ylim = c(0, 100), ylab = "Subjects with any adverse event (%)"
+)
+```
+
+For safety artifacts, call `tbl_from_analysis(artifact)` without
+summary-only rendering arguments (`include`, `label`, `statistic`,
+`digits`, `missing`, `overall`, `p`, `pvalue_fun`, `n`, `difference`, or
+`difference_digits`). Display verbs such as
+`modify_header()`, `modify_spanning_header()`, `add_title()`, and
+`add_footnote()` still work on the rebuilt table. For a grouped AE table
+with at least two arms, `add_difference(saved_ae, reference = "Placebo")`
+uses the stored aggregate counts and denominators, not subject records.
+It does not apply to lab shifts. Precomputed contrasts are available only
+for saved summary analyses, not safety artifacts. Stratified summaries
+remain outside the saved-analysis refactor.
+
+## Save the README safety tables
+
+The README gallery uses `ae` (incidence by system organ class and preferred
+term) and `uln` (ALT shifts using numeric breaks). Add the titles and notes
+before rendering, then apply HTML styles with `tinytable`. The highlighted
+row in the ALT table shows shifts from at or below the upper limit of normal
+to above it.
+
+```{r}
+events <- ae |>
+  add_title("Treatment-emergent adverse events") |>
+  modify_header(label = "System organ class / preferred term") |>
+  add_footnote("n (%) of subjects in the safety population.")
+
+shifts <- uln |>
+  add_title("ALT shifts from baseline") |>
+  modify_header(label = "Baseline to highest post-baseline category") |>
+  add_footnote("ULN = upper limit of normal (34 U/L in this example).")
+
+events_html <- as_tinytable(events) |>
+  tinytable::style_tt(i = 0, background = "#243e67", color = "#ffffff")
+highlight <- which(shifts$table_body$label == "<= ULN -> > ULN")
+shifts_html <- as_tinytable(shifts) |>
+  tinytable::style_tt(i = 0, background = "#563b72", color = "#ffffff") |>
+  tinytable::style_tt(i = highlight, background = "#fff1d2")
+
+out <- tempdir()
+invisible(tinytable::save_tt(events_html,
+  file.path(out, "adverse-events.html"), overwrite = TRUE))
+invisible(tinytable::save_tt(shifts_html,
+  file.path(out, "alt-shifts.html"), overwrite = TRUE))
+```

@@ -1,0 +1,215 @@
+#' Render a clinical table
+#'
+#' Convert a clinical table to a native \pkg{tinytable} object, export it to
+#' Rich Text Format, or, when \pkg{flextable} is installed, convert it to a
+#' \pkg{flextable} object.
+#'
+#' @param x A \code{\linkS4class{tinyard}} object.
+#' @param ... Additional arguments passed to \code{\link[tinytable]{tt}}.
+#'   \code{caption} defaults to the table titles, one per line. Supplied
+#'   \code{notes} follow the table's footnotes. \code{escape} defaults to
+#'   \code{TRUE}; row names are not displayed. The \pkg{flextable} method
+#'   takes no further arguments.
+#' @param file Optional path for the RTF file. If \code{NULL}, return the
+#'   document text.
+#' @param orientation Page orientation, either landscape or portrait.
+#' @param font_size Font size in points, from 0.5 to 72.
+#' @param col_widths Optional positive numeric column widths in inches, one
+#'   per displayed column. \code{NULL} chooses widths automatically.
+#'   Widths exceeding the printable page width are scaled to fit. Each cell
+#'   has 0.075 inch padding on each side.
+#' @param decimal If \code{TRUE}, align numeric body cells on the decimal
+#'   point with one decimal tab stop per column; if \code{FALSE}, keep the
+#'   column alignments.
+#' @details \code{as_tinytable()} maps the display to public \pkg{tinytable} styles:
+#' headers and spanning headers are bold, label rows are bold, and level and
+#' missing rows are indented. Columns use the table's alignments. Titles become
+#' the caption, and footnotes become table notes. The numeric results and
+#' display rows are not modified. Use \code{\link[tinytable]{save_tt}} to export
+#' to other supported formats.
+#'
+#' Header line breaks are kept in HTML, LaTeX, and Typst; title line breaks are
+#' kept in HTML only. Markdown and DOCX, which \pkg{tinytable} builds from the
+#' same Markdown grid table, join lines with spaces, indent with non-breaking
+#' spaces, and, when \code{escape = TRUE}, backslash-escape Markdown syntax.
+#' They do not carry column alignment. DOCX preserves spanning header labels
+#' and merged cells, but the Markdown-to-Word conversion does not preserve
+#' bold formatting on spanning headers.
+#'
+#' To write a Word document, pass a \code{.docx} file path to
+#' \code{\link[tinytable]{save_tt}}. This requires the optional R package
+#' \pkg{pandoc} and a Pandoc executable it can find (for example, on
+#' \env{PATH}). Neither is needed to create a \pkg{tinytable} object.
+#'
+#' \code{as_flextable()} is a method for
+#' \code{\link[flextable]{as_flextable}}, available once \pkg{flextable} is
+#' loaded; \pkg{tinyard} does not import it. It applies the same styles as
+#' \code{as_tinytable()}, with a rule under spanned columns only. Titles become
+#' the caption, and footnotes become footer lines. Use it to reach
+#' \pkg{flextable} outputs or page layouts built on them, such as
+#' \pkg{gridify}.
+#'
+#' \code{as_rtf()} writes native Rich Text Format (RTF 1.9) on US Letter
+#' paper with 0.75 inch margins. Titles, if any, are centred paragraphs
+#' in the page header, so they repeat on every page. The table has a rule
+#' above the column headers, a rule below them, and a rule after the last
+#' row, with no vertical lines.
+#' Spanning headers are underlined. Header rows are marked to repeat on
+#' each page (\verb{\trhdr}). Rows are not split across pages
+#' (\verb{\trkeep}), and readers are asked to keep each variable's label
+#' with its level and missing rows, and the last rows with the footnotes,
+#' which follow the table. A right-aligned "Page X of Y" footer uses RTF
+#' page fields; readers that do not update fields show placeholder
+#' numbers.
+#'
+#' With \code{decimal = TRUE}, body cells outside the label column that
+#' start with a number, optionally after \code{<} or \code{>} (for example
+#' \code{"12 (13.9\%)"}, \code{"40.5 (10.6)"}, \code{"<0.001"}, or
+#' \code{"0.023[1]"}), are left-aligned with a decimal tab stop
+#' (\verb{\tqdec\tx}) and start with a tab. Readers align each cell on its
+#' first decimal point, or its end if it has none. The tab position is
+#' estimated from the font size so that the longest text before the point
+#' fits and the widest aligned text is centred within the cell. Blank cells,
+#' dashes, and headers keep the column alignment. All text is escaped, and
+#' non-ASCII characters are written as
+#' Unicode escapes. Text must be valid UTF-8.
+#' @returns \code{as_tinytable()} returns a native \pkg{tinytable} object.
+#' \code{as_flextable()} returns a \pkg{flextable} object.
+#' \code{as_rtf()} returns a character string if \code{file} is \code{NULL}, or
+#' the output path invisibly otherwise.
+#' @examples
+#' itt <- adsl[adsl$ITTFL == "Y", ]
+#' tab <- analyze_summary(itt,
+#'   by = "TRT01A",
+#'   include = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
+#'   label = c(
+#'     AGE = "Age (years)", AGEGR1 = "Age group",
+#'     SEX = "Sex", RACE = "Race",
+#'     BMIBL = "BMI (kg/m\u00b2)"
+#'   ),
+#'   overall = TRUE, p = TRUE
+#' ) |>
+#'   tbl_from_analysis() |>
+#'   add_title(c(
+#'     "Table 14.1.1",
+#'     "Demographic and Baseline Characteristics",
+#'     "Intent-to-Treat Population"
+#'   )) |>
+#'   add_footnote("Source: ADSL.")
+#'
+#' as_tinytable(tab)
+#'
+#' # Landscape RTF: label column 2.5 in, five 1.4 in columns (9.5 in usable)
+#' path <- tempfile(fileext = ".rtf")
+#' as_rtf(tab, file = path, col_widths = c(2.5, rep(1.4, 5)))
+#' unlink(path)
+#'
+#' if (requireNamespace("flextable", quietly = TRUE)) {
+#'   flextable::as_flextable(tab)
+#' }
+#'
+#' # Return the document text, keeping column alignments
+#' rtf <- as_rtf(tab,
+#'   orientation = "portrait", font_size = 8,
+#'   decimal = FALSE
+#' )
+#' @rdname render
+#' @order 1
+#' @export
+as_tinytable <- function(x, ...) {
+  display <- .tlg_display(x)
+  body <- display$body
+  columns <- names(body)
+  # tinytable requires a body row; keep header-only displays renderable.
+  if (!nrow(body)) {
+    body[1L, ] <- ""
+  }
+  names(body) <- gsub("\r\n?", "\n", display$headers)
+
+  args <- list(...)
+  if (!is.null(args[["rownames"]]) && !isFALSE(args[["rownames"]])) {
+    stop("`as_tinytable()` does not display row names.", call. = FALSE)
+  }
+  args$rownames <- FALSE
+  if (is.null(args[["caption"]]) && length(display$titles)) {
+    args$caption <- paste(display$titles, collapse = "\n")
+  }
+  if (is.null(args[["escape"]])) {
+    args$escape <- TRUE
+  }
+  args$notes <- c(as.list(unname(display$footnotes)), as.list(args[["notes"]]))
+  out <- do.call(tinytable::tt, c(list(body), args))
+
+  label <- match("label", columns)
+  labels <- which(display$row_type == "label")
+  nested <- which(display$row_type %in% c("level", "missing"))
+  out <- tinytable::style_tt(
+    out,
+    j = seq_along(columns),
+    align = paste(display$alignments, collapse = "")
+  )
+  out <- tinytable::style_tt(out, i = 0, bold = TRUE)
+  if (length(display$spanners)) {
+    spans <- lapply(display$spanners, match, table = columns)
+    out <- tinytable::group_tt(out, j = spans)
+    out <- tinytable::style_tt(out, i = "groupj", bold = TRUE)
+  }
+  if (length(labels)) {
+    out <- tinytable::style_tt(out, i = labels, j = label, bold = TRUE)
+  }
+  if (length(nested)) {
+    out <- tinytable::style_tt(out, i = nested, j = label, indent = 1)
+  }
+
+  # Naming `j` keeps tinytable from also passing notes to the linebreak
+  # formatter, which drops them from Markdown output.
+  out <- tinytable::format_tt(out,
+    i = 0, j = seq_along(columns),
+    linebreak = "\n"
+  )
+  out <- tinytable::format_tt(out,
+    i = "caption", linebreak = "\n",
+    output = "html"
+  )
+  # tinytable neither escapes Markdown nor breaks lines in it, and its
+  # Markdown grid table is also the Pandoc source for DOCX. Pandoc drops
+  # leading spaces, so indent with non-breaking spaces instead. Each `fn`
+  # formats the original cell text, so the indent call must also escape.
+  escape <- isTRUE(args[["escape"]])
+  markdown <- function(text) {
+    if (escape) {
+      text <- .tlg_escape_markdown(text)
+    }
+    gsub("\n", " ", text, fixed = TRUE)
+  }
+  out <- tinytable::format_tt(out, output = "markdown", fn = markdown)
+  if (length(nested)) {
+    out <- tinytable::format_tt(
+      out,
+      i = nested, j = label, output = "markdown",
+      fn = function(text) paste0(strrep("\u00a0", 4L), markdown(text))
+    )
+  }
+  out
+}
+
+# Backslash escapes for Pandoc Markdown, kept minimal so that console output
+# stays readable: `<`, `&`, `_`, and `-` are escaped only where Pandoc would
+# parse them, and block markers only at the start of a cell.
+#' Escape Markdown punctuation that Pandoc would interpret.
+#' @noRd
+.tlg_escape_markdown <- function(text) {
+  text <- gsub("([][\\\\`*|~^$@])", "\\\\\\1", text, perl = TRUE)
+  text <- gsub("(<(?=[[:alpha:]/!?])|&(?=#?[[:alnum:]]+;)|-(?=-))",
+    "\\\\\\1", text,
+    perl = TRUE
+  )
+  text <- gsub("(?<![[:alnum:]])_|_(?![[:alnum:]])", "\\\\_", text,
+    perl = TRUE
+  )
+  text <- sub("^([#>]|[-+](?=\\s|$))", "\\\\\\1", text, perl = TRUE)
+  sub("^(\\(?(?:[[:digit:]]+|[[:alpha:]]|[ivxlcdmIVXLCDM]+))([.)])(?=\\s|$)",
+    "\\1\\\\\\2", text,
+    perl = TRUE
+  )
+}

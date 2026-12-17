@@ -1,0 +1,82 @@
+---
+title: "Page layouts with gridify"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Page layouts with gridify}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  eval = requireNamespace("flextable", quietly = TRUE) &&
+    requireNamespace("gridify", quietly = TRUE),
+  fig.width = 11, fig.height = 8.5, out.width = "100%"
+)
+```
+
+The pharmaverse package `gridify` places a table on a page with headers,
+titles, notes, and footers. It accepts `flextable` objects, and `tinyard`
+provides a `flextable::as_flextable()` method. Render the saved analysis to a
+table, then convert it for the page layout. Both packages are optional; `tinyard` never
+imports them.
+
+```{r}
+library(tinyard)
+library(gridify)
+
+saf <- adsl[adsl$SAFFL == "Y", ]
+tab <- analyze_summary(saf,
+  by = "TRT01A",
+  include = c("AGE", "AGEGR1", "SEX", "BMIBL"),
+  label = c(
+    AGE = "Age (years)", AGEGR1 = "Age group",
+    SEX = "Sex", BMIBL = "BMI (kg/m\u00b2)"
+  ),
+  overall = TRUE, p = TRUE
+) |>
+  tbl_from_analysis() |>
+  modify_spanning_header(Xanomeline = c("stat_2", "stat_3"))
+```
+
+`as_flextable()` keeps the bold labels, indented levels, spanner, and
+footnotes. Titles and page furniture belong to the layout, so they are set as
+`gridify` cells.
+
+```{r}
+page <- gridify(flextable::as_flextable(tab),
+  layout = pharma_layout_letter()
+) |>
+  set_cell("header_left_1", "TINYARD01") |>
+  set_cell("output_num", "Table 14.1.1") |>
+  set_cell("title_1", "Demographic and Baseline Characteristics") |>
+  set_cell("by_line", "Safety Population") |>
+  set_cell("footer_left", "Source: ADSL")
+page
+```
+
+Use `export_to()` to write the page to PDF, PNG, JPEG, or TIFF. A list of
+`gridify` objects with one PDF path gives a multi-page document. PDF pages
+default to A4, so set US Letter to match `pharma_layout_letter()`.
+
+```{r}
+teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+ae <- analyze_ae(teae,
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf, sort = "frequency"
+) |> tbl_from_analysis()
+ae_page <- gridify(flextable::as_flextable(ae),
+  layout = pharma_layout_letter()
+) |>
+  set_cell("output_num", "Table 14.3.1") |>
+  set_cell("title_1", "Treatment-Emergent Adverse Events") |>
+  set_cell("footer_left", "Source: ADAE")
+
+path <- tempfile(fileext = ".pdf")
+export_to(list(page, ae_page), path, width = 11, height = 8.5)
+file.exists(path)
+unlink(path)
+```
+
+Long tables are not split across pages by `gridify`; split the table first
+or use `as_rtf()`, which repeats headers on every page.

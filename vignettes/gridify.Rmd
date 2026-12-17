@@ -15,6 +15,14 @@ knitr::opts_chunk$set(
 )
 ```
 
+```{r, include = FALSE}
+# Use R's generic sans family so the PDF device needs no system font.
+old_defaults <- flextable::set_flextable_defaults(
+  font.family = "sans", cs.family = "sans",
+  eastasia.family = "sans", hansi.family = "sans"
+)
+```
+
 The pharmaverse package `gridify` places a table on a page with headers,
 titles, notes, and footers. It accepts `flextable` objects, and `tinyard`
 provides a `flextable::as_flextable()` method. Render the saved analysis to a
@@ -42,11 +50,13 @@ tab <- analyze_summary(saf,
 `as_flextable()` keeps the bold labels, indented levels, spanner, and
 footnotes. Titles and page furniture belong to the layout, so they are set as
 `gridify` cells.
+This vignette sets `flextable::set_flextable_defaults(font.family = "sans")`
+(and the other family fields) so PDF export uses R's generic `sans` font and
+does not depend on system fonts.
 
 ```{r}
-page <- gridify(flextable::as_flextable(tab),
-  layout = pharma_layout_letter()
-) |>
+ft <- flextable::as_flextable(tab)
+page <- gridify(ft, layout = pharma_layout_letter()) |>
   set_cell("header_left_1", "TINYARD01") |>
   set_cell("output_num", "Table 14.1.1") |>
   set_cell("title_1", "Demographic and Baseline Characteristics") |>
@@ -65,9 +75,8 @@ ae <- analyze_ae(teae,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf, sort = "frequency"
 ) |> tbl_from_analysis()
-ae_page <- gridify(flextable::as_flextable(ae),
-  layout = pharma_layout_letter()
-) |>
+ae_ft <- flextable::as_flextable(ae)
+ae_page <- gridify(ae_ft, layout = pharma_layout_letter()) |>
   set_cell("output_num", "Table 14.3.1") |>
   set_cell("title_1", "Treatment-Emergent Adverse Events") |>
   set_cell("footer_left", "Source: ADAE")
@@ -80,3 +89,7 @@ unlink(path)
 
 Long tables are not split across pages by `gridify`; split the table first
 or use `as_rtf()`, which repeats headers on every page.
+
+```{r, include = FALSE}
+do.call(flextable::set_flextable_defaults, old_defaults)
+```

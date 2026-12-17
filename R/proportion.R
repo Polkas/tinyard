@@ -74,8 +74,9 @@ binom_interval <- function(successes, trials, conf.level = 0.95,
     denom <- 1 + z^2 / nn
     center <- (p + z^2 / (2 * nn)) / denom
     half <- z * sqrt(p * (1 - p) / nn + z^2 / (4 * nn^2)) / denom
-    lower[usable] <- pmax(0, center - half)
-    upper[usable] <- pmin(1, center + half)
+    # Exact endpoints at 0 and N; floating error can leave tiny residues.
+    lower[usable] <- ifelse(p == 0, 0, pmax(0, center - half))
+    upper[usable] <- ifelse(p == 1, 1, pmin(1, center + half))
   } else if (method == "exact" && any(usable)) {
     indices <- which(usable)
     intervals <- lapply(indices, function(i) {

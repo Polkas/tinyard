@@ -375,14 +375,21 @@ expect_error(
   run_test(transform(zero, score = 0), "arm", "score"),
   "No finite p-value"
 )
-# All-tied ranks give W but no p-value.
-expect_error(
-  suppressWarnings(run_test(
-    transform(zero, score = 0), "arm",
-    "score", "wilcox.test"
-  )),
-  "No finite p-value"
-)
+# All-tied ranks: older R gives no p-value, newer R returns one; follow stats.
+tied <- transform(zero, score = 0)
+tied_ref <- suppressWarnings(stats::wilcox.test(score ~ arm, data = tied))
+if (is.finite(tied_ref$p.value)) {
+  expect_equal(
+    suppressWarnings(run_test(tied, "arm", "score", "wilcox.test"))$p.value,
+    tied_ref$p.value,
+    tolerance = 1e-10
+  )
+} else {
+  expect_error(
+    suppressWarnings(run_test(tied, "arm", "score", "wilcox.test")),
+    "No finite p-value"
+  )
+}
 expect_error(run_test(
   transform(zero, score = score > 3), "arm", "score",
   "wilcox.test"

@@ -1,4 +1,4 @@
-# tinyard 0.3.3.9000
+# tinyard 0.3.4
 
 * Ensure Wilson confidence intervals return exact 0 and 1 bounds when all
   observations are failures or successes.

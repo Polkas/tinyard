@@ -14,8 +14,10 @@ selection. Raw data and ARDs from other engines are errors.}
 every non-integer statistic. Counts are integers and p-values keep the
 default bounded p-value display of \code{\link[=tbl_from_ard]{tbl_from_ard()}}.}
 
-\item{column_labels}{Optional character vector of headers named by arm
-(the display column IDs); unnamed arms keep their label.}
+\item{column_labels}{Optional character vector of headers named by
+treatment arm level (for example \code{c(Placebo = "PBO")}) or by display
+column ID (\code{"result_1"}, \code{"result_2"}, ... in arm order, the IDs used
+by \code{\link[=modify_header]{modify_header()}}); arms not named keep their level as header.}
 }
 \value{
 A \code{tinyard} table whose \code{ard} holds the displayed results at
@@ -47,18 +49,23 @@ overall F test stays in the ARD (\code{context == "ancova:test"}).
 The result equals the corresponding \code{\link[=tbl_from_ard]{tbl_from_ard()}} call with a
 \code{cells} map followed by \code{\link[=add_footnote]{add_footnote()}}; use that call, or the table
 verbs, for another layout.
+
+Headers do not include \code{"(N = x)"} by design: the analysis-set \code{n} can
+differ by visit and is shown in the \code{n} rows instead. To add a count,
+use \code{\link[=modify_header]{modify_header()}} with the display column IDs, for example
+\code{modify_header(result_1 = "Placebo\\n(N = 79)")}.
 }
 \examples{
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
-ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo") |>
   tbl_ancova()
 
 # Descriptive rows, and one fit per visit.
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "CHG", "TRT01P", covariates = "BASE",
+by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", visit = "AVISIT",
   describe = c(Baseline = "BASE"))
 tbl_ancova(by_visit, digits = 1)$table_body

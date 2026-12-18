@@ -14,19 +14,20 @@ Description: Builds clinical trial summary tables from data organized to the
     Model (ADaM) <https://www.cdisc.org/standards/foundational/adam>. Every
     table retains statistics at full precision, hypothesis tests, and
     treatment differences as flat numeric Analysis Results Data (ARD) for
-    independent quality control before formatting display rows. Tables
-    render through 'tinytable' to 'HTML', 'LaTeX', 'Typst', and 'Word', or
-    export directly to Rich Text Format (RTF) with repeating headers, page
-    titles, and footnotes. Built on base R with a single non-base dependency.
+    independent quality control before formatting display rows. Tables are
+    built on and render through 'tinytable' <doi:10.32614/CRAN.package.tinytable>
+    to 'HTML', 'LaTeX', 'Typst', and 'Word', or export directly to Rich Text
+    Format (RTF) with repeating headers, page titles, and footnotes.
 License: GPL-3
 URL: https://polkas.github.io/tinyard/, https://github.com/Polkas/tinyard
 BugReports: https://github.com/Polkas/tinyard/issues
 Encoding: UTF-8
+Language: en-GB
 Depends: R (>= 4.1.0)
 Imports:
     methods,
     stats,
-    tinytable,
+    tinytable (>= 0.19.0),
     utils
 Suggests:
     data.table (>= 1.15.2),

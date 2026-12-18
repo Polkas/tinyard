@@ -217,6 +217,6 @@ expect_true(has_text(render(
 
 # In knitr documents, tables are embedded as markup rather than echoed text.
 if (requireNamespace("knitr", quietly = TRUE)) {
-  embedded <- knitr::knit_print(tbl_summary(ard_summary(adsl, include = "AGE")))
+  embedded <- knitr::knit_print(tbl_summary(ard_summary(adsl, variables = "AGE")))
   expect_inherits(embedded, "knit_asis")
 }

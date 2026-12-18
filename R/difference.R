@@ -148,7 +148,7 @@
 #' Calculate contrasts from target descriptors, counts, and continuous observations.
 #' @noRd
 .tlg_difference_ard <- function(ard, targets, by, groups, data, reference,
-                                conf.level, method = "wald") {
+                                conf.level, method = "newcombe") {
   if (!.tlg_numeric_vector(conf.level) || length(conf.level) != 1L ||
     !is.finite(conf.level) || conf.level <= 0 || conf.level >= 1) {
     stop("`conf.level` must be one number between 0 and 1.", call. = FALSE)
@@ -158,6 +158,12 @@
     stop("Treatment differences require at least two treatment groups.",
       call. = FALSE
     )
+  }
+  if (any(grepl(" vs ", arms, fixed = TRUE))) {
+    stop(sprintf(
+      "Treatment group labels must not contain \" vs \" when `difference = TRUE`; comparison labels would be ambiguous: %s.",
+      paste(arms[grepl(" vs ", arms, fixed = TRUE)], collapse = ", ")
+    ), call. = FALSE)
   }
   if (is.null(reference)) reference <- arms[[1L]]
   if (!.tlg_scalar_text(reference) || !reference %in% arms) {
@@ -268,10 +274,15 @@
     interval_method <- column$method
     # Older saved artifacts did not record the interval method.
     if (is.null(interval_method)) interval_method <- "wald"
+    if (!.tlg_numeric_vector(conf) || length(conf) != 1L ||
+      !is.finite(conf) || conf <= 0 || conf >= 1) {
+      .ard_stop(paste(
+        "Invalid stored conf.level for difference column `%s`: it must be",
+        "one number strictly between 0 and 1."
+      ), id)
+    }
     if (!.tlg_scalar_text(column$group_var) ||
       !.tlg_scalar_text(column$comparison) ||
-      !.tlg_numeric_vector(conf) || length(conf) != 1L ||
-      !is.finite(conf) || conf <= 0 || conf >= 1 ||
       !.tlg_scalar_text(interval_method) ||
       !interval_method %in% c("wald", "newcombe")) {
       .ard_stop("Invalid metadata for difference column `%s`.", id)
@@ -301,10 +312,19 @@
         rep("decimal", 3L), digits
       )
     }, character(1))
+    # A non-estimable cell ("NE") shows only the missing estimate.
+    shown <- rows[rows$stat_name %in% .tlg_diff_stats, , drop = FALSE]
+    target <- rep(seq_len(n), each = length(.tlg_diff_stats))
+    estimable <- !is.na(values[1L, ])[target]
+    keep <- shown$stat_name == "estimate" | estimable
+    map <- if (n) {
+      cbind(row = targets$row[target][keep],
+        shown[keep, .ard_key_columns, drop = FALSE])
+    }
     level <- sprintf("%s%%", format(100 * conf))
     heading <- sprintf("Difference (%s CI)\n%s", level, column$comparison)
     x <- .tlg_add_column(x, id, cells, heading, "c",
-      after = length(meta$headers), rows, meta
+      after = length(meta$headers), rows, meta, map
     )
     meta <- x@meta
   }

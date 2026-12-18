@@ -15,7 +15,9 @@ estimates and confidence limits. P-values keep the default bounded display of
 \code{\link[=tbl_from_ard]{tbl_from_ard()}}.}
 
 \item{column_labels}{Optional character vector of headers named by the
-display column IDs \code{"estimate"}, \code{"ci"}, and \code{"p.value"}.}
+column keys \code{"estimate"}, \code{"ci"}, and \code{"p.value"}, or by their display
+column IDs \code{"result_1"}, \code{"result_2"}, and \code{"result_3"} (the IDs used by
+\code{\link[=modify_header]{modify_header()}}). Columns not named keep their default header.}
 }
 \value{
 A \code{tinyard} table whose \code{ard} holds the displayed results at
@@ -30,7 +32,7 @@ nothing: coefficients are shown on the scale stored in the ARD.
 \details{
 Term labels are the coefficient names stored in the ARD design
 rows, including the intercept; use \code{\link[=modify_header]{modify_header()}} or
-\code{\link[=tbl_from_ard]{tbl_from_ard()}} to relabel or select terms. Aliased terms show \code{"-"}.
+\code{\link[=tbl_from_ard]{tbl_from_ard()}} to relabel or select terms. Aliased terms show \code{"NE"}.
 The CI header uses the stored confidence level. Linear models
 (\code{"model:coefficient:response:student-t"}) show coefficients on the
 response scale with Student t intervals. Logistic models
@@ -40,6 +42,13 @@ estimate header and a footnote say so.
 
 The result equals the corresponding \code{\link[=tbl_from_ard]{tbl_from_ard()}} call with a
 \code{cells} map followed by \code{\link[=add_footnote]{add_footnote()}}.
+
+Headers do not include \code{"(N = x)"} by design: coefficients describe
+one fit, not treatment-arm columns, and the ARD stores no column
+population. To show the number of observations, add it with
+\code{\link[=modify_header]{modify_header()}}, for example
+\code{modify_header(result_1 = "Estimate\\n(N = 254)")}, or with
+\code{\link[=add_footnote]{add_footnote()}}.
 }
 \examples{
 fit <- stats::lm(BMIBL ~ TRT01P + AGE + SEX,

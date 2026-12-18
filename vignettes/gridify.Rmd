@@ -37,7 +37,7 @@ library(gridify)
 saf <- adsl[adsl$SAFFL == "Y", ]
 tab <- ard_summary(saf,
   by = "TRT01A",
-  include = c("AGE", "AGEGR1", "SEX", "BMIBL"),
+  variables = c("AGE", "AGEGR1", "SEX", "BMIBL"),
   label = c(
     AGE = "Age (years)", AGEGR1 = "Age group",
     SEX = "Sex", BMIBL = "BMI (kg/m\u00b2)"
@@ -73,8 +73,8 @@ default to A4, so set US Letter to match `pharma_layout_letter()`.
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
 ae <- ard_ae(teae,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf, sort = "frequency"
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", sort = "frequency"
 ) |> tbl_ae()
 ae_ft <- flextable::as_flextable(ae)
 ae_page <- gridify(ae_ft, layout = pharma_layout_letter()) |>

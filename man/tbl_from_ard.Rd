@@ -67,13 +67,19 @@ specified group, stratum, variable and context in every result column.
 With \code{cells}, each populated display cell uses its exact group key and
 the row selectors or explicit cell overrides. Every requested key must
 exist; a typo or missing result is an error. Structural blanks are
-explicit, and stored missing values display as \code{"-"}. \code{NA} in a key
+explicit, and stored missing values display as \code{"NE"} (not estimable). \code{NA} in a key
 selector is an exact missing key component; only \code{NA} in \code{template} or
 \code{digits} means inherit from the row. Use \verb{\{\{} and \verb{\}\}} for literal braces.
 Supported \code{fmt_fn} values are \code{"integer"}, \code{"decimal"}, \code{"percent"},
 and \code{"pvalue"}. Percent values are already on a 0 to 100 scale; add
-\verb{\%} in the template if desired. By default p-values use the display
-bounds of \code{\link[=tbl_summary]{tbl_summary()}}; explicit \code{digits} instead gives fixed decimals.
+\verb{\%} in the template if desired. P-values (\code{fmt_fn = "pvalue"}) use
+three decimals by default; explicit \code{digits} (\eqn{d}) changes the
+precision but keeps the display bounds, so values below \eqn{10^{-d}}
+show as \code{"<0.001"} (for \eqn{d = 3}) and values above
+\eqn{1 - 10^{-d}} as \code{">0.999"}; a p-value never displays as 0 or 1.
+Rounding to three decimals can show 0.0495 as \code{"0.050"}; set
+\code{digits = 4} on that row or cell for \code{"0.0495"}. The ARD keeps the
+unrounded p-value.
 
 The table supports display verbs and all existing renderers, but not
 verbs that compute results or interpolate population counts (\code{{N}})

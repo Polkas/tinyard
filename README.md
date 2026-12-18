@@ -25,15 +25,26 @@ message of encouragement, not a formal endorsement or shared maintenance.
 
 ![Three styled tables: demographics, treatment-emergent adverse events, and ALT shifts.](man/figures/readme-gallery.gif)
 
-Build and save these tables using the [demographics vignette](vignettes/clinical-tables.Rmd#demographics-from-adsl)
-and [safety vignette](vignettes/safety-tables.Rmd#save-the-readme-safety-tables).
-The [gallery script](data-raw/readme-figures.R) reproduces the PNGs and GIF.
+Build and save these tables using the [demographics vignette](https://polkas.github.io/tinyard/articles/clinical-tables.html#demographics-from-adsl)
+and [safety vignette](https://polkas.github.io/tinyard/articles/safety-tables.html#save-the-readme-safety-tables).
+The [gallery script](https://github.com/Polkas/tinyard/blob/main/data-raw/readme-figures.R) reproduces the PNGs and GIF.
 
 </details>
 
-## Install from source
+## Installation
 
-Requires R 4.1 or later. Install `tinytable` with `install.packages("tinytable")`.
+Requires R 4.1 or later. Install the released version from CRAN:
+
+```r
+install.packages("tinyard")
+```
+
+or the development version from GitHub:
+
+```r
+# install.packages("remotes")
+remotes::install_github("Polkas/tinyard")
+```
 
 ## Quick start
 
@@ -49,11 +60,14 @@ itt <- adsl[adsl$ITTFL == "Y", ]
 
 # Compute the unrounded ARD for QC.
 demographics_ard <- ard_summary(itt,
-  by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
+  by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 )
-head(demographics_ard)
+# Statistics only; layout rows carry group order, N, and labels.
+head(subset(demographics_ard,
+  !startsWith(context, "design") & stat_name != "order"
+))
 
 # Format the same results as a clinical table.
 demographics_table <- demographics_ard |>
@@ -61,6 +75,12 @@ demographics_table <- demographics_ard |>
   add_title("Demographics")
 demographics_table
 ```
+
+The ARD also holds layout (design) rows, with `context` starting with
+`"design"` or `stat_name == "order"`, that record group order, denominators,
+and labels so a saved ARD can rebuild the table. A table's `$ard` keeps only
+the displayed statistics, without these layout rows, so filter them out
+before comparing it with the full ARD.
 
 ![Styled demographics table with overall and treatment-arm summaries for age, sex, and BMI, plus p-values.](man/figures/readme-demographics.png)
 
@@ -77,7 +97,7 @@ tinytable::save_tt(as_tinytable(demographics_table), html_path, overwrite = TRUE
 message("Saved:\n  ", rtf_path, "\n  ", html_path)
 ```
 
-[Style and save the demographics table](vignettes/clinical-tables.Rmd#save-tables-and-ard).
+[Style and save the demographics table](https://polkas.github.io/tinyard/articles/clinical-tables.html#save-tables-and-ard).
 
 Add display text with `add_title()`, `add_footnote()`, `modify_header()`,
 and `modify_spanning_header()`; combine tables with `tbl_stack()`.
@@ -109,7 +129,7 @@ It contains aggregate results only, no input records.
 library(tinyard)
 
 ard <- ard_summary(adsl[adsl$ITTFL == "Y", ],
-  by = "TRT01A", include = c("AGE", "SEX"),
+  by = "TRT01A", variables = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
   overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
   reference = "Placebo"
@@ -121,7 +141,7 @@ unlink(path)
 
 tbl_summary(saved)
 tbl_summary(saved, difference_digits = 2)
-tbl_summary(saved, include = "AGE",
+tbl_summary(saved, variables = "AGE",
   statistic = "{median} ({min}, {max})", digits = 1,
   overall = FALSE, p = FALSE, n = FALSE, difference = FALSE,
   missing = "no"
@@ -149,7 +169,7 @@ In `tbl_summary()`, `overall`, `p`, `n`, and `difference` default to `NULL`
 results that were not computed. `difference_digits` changes only the
 display precision of contrasts, never the ARD. Aggregates can still disclose
 sensitive information, especially in small groups; review them before
-sharing. See the [ARD and QC guide](vignettes/ard-qc.Rmd) for details.
+sharing. See the [ARD and QC guide](https://polkas.github.io/tinyard/articles/ard-qc.html) for details.
 
 ## Render your own results
 
@@ -201,7 +221,7 @@ The layout controls what is displayed, not what is calculated: the table
 keeps the matched results at full precision in its `ard` for QC, and supports
 the same display verbs and RTF export as other tables. A requested key that
 does not exist is an error, never a silently blank cell. The
-[custom analyses guide](vignettes/custom-analyses.Rmd) extends this example
+[custom analyses guide](https://polkas.github.io/tinyard/articles/custom-analyses.html) extends this example
 with treatment differences and p-values in one table (using `cells` and
 structural blanks), independent QC with `compare_ard()`, and common pitfalls.
 
@@ -215,34 +235,34 @@ population for denominators.
 ```r
 saf <- adsl[adsl$SAFFL == "Y", ]
 ard_ae(adae[adae$TRTEMFL == "Y", ],
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf,
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD",
   difference = TRUE, reference = "Placebo"
 ) |>
   tbl_ae()
 ```
 
-See the [safety tables guide](vignettes/safety-tables.Rmd) for laboratory
+See the [safety tables guide](https://polkas.github.io/tinyard/articles/safety-tables.html) for laboratory
 shifts, plots from the same counts, and independent checks.
 
 ![Treatment-emergent adverse event table with arm denominators, bold system organ classes, and nested preferred terms.](man/figures/readme-safety.png)
 
-[Style and save the adverse event and ALT shift tables](vignettes/safety-tables.Rmd#save-the-readme-safety-tables).
+[Style and save the adverse event and ALT shift tables](https://polkas.github.io/tinyard/articles/safety-tables.html#save-the-readme-safety-tables).
 
 ## More ADaM examples
 
 The shipped data are synthetic and share subject IDs and treatment
-assignments. The [Clinical tables and ARD vignette](vignettes/clinical-tables.Rmd)
+assignments. The [Clinical tables and ARD vignette](https://polkas.github.io/tinyard/articles/clinical-tables.html)
 shows which records to select and how to export the results.
 
 | Dataset | Worked example |
 |---|---|
-| ADSL | [Demographics by treatment arm](vignettes/clinical-tables.Rmd#demographics-from-adsl) |
-| ADAE | [Treatment-emergent adverse event incidence](vignettes/safety-tables.Rmd#adverse-event-incidence) |
-| ADLB | [Baseline-to-post-baseline laboratory shifts](vignettes/safety-tables.Rmd#laboratory-shifts) |
-| ADVS | [Blood pressure and change from baseline](vignettes/clinical-tables.Rmd#vital-signs-from-advs) |
-| ADQS | [Cognitive score change and ANCOVA from analysis flags](vignettes/clinical-tables.Rmd#cognitive-scores-from-adqs) |
-| ADEX | [Treatment duration and RTF export](vignettes/clinical-tables.Rmd#treatment-duration-from-adex) |
+| ADSL | [Demographics by treatment arm](https://polkas.github.io/tinyard/articles/clinical-tables.html#demographics-from-adsl) |
+| ADAE | [Treatment-emergent adverse event incidence](https://polkas.github.io/tinyard/articles/safety-tables.html#adverse-event-incidence) |
+| ADLB | [Baseline-to-post-baseline laboratory shifts](https://polkas.github.io/tinyard/articles/safety-tables.html#laboratory-shifts) |
+| ADVS | [Blood pressure and change from baseline](https://polkas.github.io/tinyard/articles/clinical-tables.html#vital-signs-from-advs) |
+| ADQS | [Cognitive score change and ANCOVA from analysis flags](https://polkas.github.io/tinyard/articles/clinical-tables.html#cognitive-scores-from-adqs) |
+| ADEX | [Treatment duration and RTF export](https://polkas.github.io/tinyard/articles/clinical-tables.html#treatment-duration-from-adex) |
 
 ## ARD and rendering
 
@@ -260,7 +280,7 @@ as `modelsummary`. `as_rtf()` writes native RTF with no extra package. With
 
 ## Learn more
 
-Start with the [clinical tables overview](vignettes/clinical-tables.Rmd). The
+Start with the [clinical tables overview](https://polkas.github.io/tinyard/articles/clinical-tables.html). The
 installed guides are:
 
 - `clinical-tables`: quick start and the parts of a result.
@@ -274,7 +294,7 @@ installed guides are:
 - `gridify`: paged outputs with `flextable` and `gridify`.
 
 After installing a package archive built with vignettes (see the
-[build instructions](CONTRIBUTING.md)), run:
+[build instructions](https://github.com/Polkas/tinyard/blob/main/CONTRIBUTING.md)), run:
 
 ```r
 vignette("clinical-tables", package = "tinyard")
@@ -283,5 +303,5 @@ vignette(package = "tinyard")  # List all installed vignettes
 browseVignettes("tinyard")     # Browse them as HTML
 ```
 
-[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
-[S4 object model](inst/UML/UML_graph.md)
+[Contributing](https://github.com/Polkas/tinyard/blob/main/CONTRIBUTING.md) · [Code of conduct](https://github.com/Polkas/tinyard/blob/main/CODE_OF_CONDUCT.md) ·
+[S4 object model](https://github.com/Polkas/tinyard/blob/main/inst/UML/UML_graph.md)

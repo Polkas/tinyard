@@ -49,7 +49,7 @@ expect_identical(unname(tab$meta$headers), c("Outcome", "Active", "Control"))
 ids <- names(tab$meta$headers)[-1L]
 expect_identical(tab$table_body$label, rows$label)
 expect_identical(tab$table_body$row_type, rows$row_type)
-expect_identical(tab$table_body[[ids[1L]]], c("", "0 (-%)", "7", "0"))
+expect_identical(tab$table_body[[ids[1L]]], c("", "0 (NE%)", "7", "0"))
 expect_identical(tab$table_body[[ids[2L]]], c("", "2 (33.33%)", "5", "4"))
 # Selection drops unrelated results, but neither reorders nor rounds the ARD.
 expect_identical(as.list(tab$ard), as.list(subset(shuffled, stat_name != "N")))
@@ -61,7 +61,7 @@ defaults <- tbl_from_ard(ard, rows[2L, !names(rows) %in% c("digits", "row_type")
 expect_identical(unname(defaults$meta$headers), c("Characteristic", "C", "A", "B"))
 expect_identical(defaults$table_body$row_type, "level")
 expect_identical(unname(unlist(defaults$table_body[names(defaults$meta$headers)[-1L]])),
-  c("9 (81.8%)", "2 (33.3%)", "0 (-%)")
+  c("9 (81.8%)", "2 (33.3%)", "0 (NE%)")
 )
 
 # Having a p row for A or C does not satisfy a missing p row for B.
@@ -138,7 +138,8 @@ p_table <- tbl_from_ard(test_ard, p_rows, by = "arm",
 expect_identical(p_table$table_body[[names(p_table$meta$headers)[2L]]],
   c("<0.001", "0.00005")
 )
-expect_identical(p_table$ard, test_ard)
+# The table ARD keeps source order and drops source row names.
+expect_identical(p_table$ard, `rownames<-`(test_ard, NULL))
 
 # Explicit display cells combine arm estimates, a contrast, and a global test
 # without changing the full result keys or numeric precision in the ARD.
@@ -211,7 +212,7 @@ expect_identical(unname(combined$meta$headers), c(
   "Characteristic", "Active", "Placebo", "Active vs Placebo", "P-value"
 ))
 expect_identical(combined$table_body[[combined_ids[1L]]], c("0.00", "", ""))
-expect_identical(combined$table_body[[combined_ids[2L]]], c("-", "", ""))
+expect_identical(combined$table_body[[combined_ids[2L]]], c("NE", "", ""))
 expect_identical(combined$table_body[[combined_ids[3L]]],
   c("", "-1.23 (-2.22, -0.12)", ""))
 expect_identical(combined$table_body[[combined_ids[4L]]],
@@ -225,7 +226,8 @@ expect_true(methods::is(as_tinytable(combined), "tinytable"))
 expect_true(grepl("0.0123", paste(as_rtf(combined), collapse = ""), fixed = TRUE))
 # The display is assembled in row order, while selected ARD records retain
 # source order, key values, and unrounded numeric values.
-expect_identical(combined$ard, combined_ard[c(1L, 2L, 4L, 5L, 6L, 7L), ])
+expect_identical(combined$ard,
+  `rownames<-`(combined_ard[c(1L, 2L, 4L, 5L, 6L, 7L), ], NULL))
 
 # Every nonblank coordinate requires every placeholder under its exact key.
 missing_cell_stat <- combined_ard[-6L, ]

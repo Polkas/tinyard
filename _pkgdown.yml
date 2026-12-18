@@ -1,0 +1,60 @@
+url: https://polkas.github.io/tinyard/
+
+template:
+  bootstrap: 5
+
+reference:
+  - title: Package
+    contents:
+      - tinyard-package
+  - title: Compute ARD
+    desc: >
+      Compute unrounded Analysis Results Data (ARD) from analysis data.
+    contents:
+      - starts_with("ard_")
+      - binom_interval
+  - title: Display
+    desc: >
+      Format an ARD as a clinical table without recomputing results.
+    contents:
+      - starts_with("tbl_")
+      - -tbl_stack
+  - title: Modify and combine tables
+    contents:
+      - starts_with("add_")
+      - starts_with("modify_")
+      - tbl_stack
+  - title: Render and export
+    contents:
+      - starts_with("as_")
+  - title: Quality control and ARD input/output
+    desc: >
+      Reconcile, trace, combine, read, and write ARD.
+    contents:
+      - matches("^(compare|trace|bind)_ard$|^(read|write)_ard")
+  - title: Data
+    contents:
+      - adam
+  - title: Classes
+    contents:
+      - tinyard-class
+
+articles:
+  - title: Get started
+    navbar: ~
+    contents:
+      - clinical-tables
+      - object-model
+  - title: Analyses
+    navbar: Analyses
+    contents:
+      - safety-tables
+      - hypothesis-tests
+      - custom-analyses
+      - ard-qc
+  - title: Rendering and export
+    navbar: Rendering and export
+    contents:
+      - tinytable-export
+      - rtf-export
+      - gridify

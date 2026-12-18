@@ -42,13 +42,19 @@
 #'   With `cells`, each populated display cell uses its exact group key and
 #'   the row selectors or explicit cell overrides. Every requested key must
 #'   exist; a typo or missing result is an error. Structural blanks are
-#'   explicit, and stored missing values display as `"-"`. `NA` in a key
+#'   explicit, and stored missing values display as `"NE"` (not estimable). `NA` in a key
 #'   selector is an exact missing key component; only `NA` in `template` or
 #'   `digits` means inherit from the row. Use `{{` and `}}` for literal braces.
 #'   Supported `fmt_fn` values are `"integer"`, `"decimal"`, `"percent"`,
 #'   and `"pvalue"`. Percent values are already on a 0 to 100 scale; add
-#'   `%` in the template if desired. By default p-values use the display
-#'   bounds of [tbl_summary()]; explicit `digits` instead gives fixed decimals.
+#'   `%` in the template if desired. P-values (`fmt_fn = "pvalue"`) use
+#'   three decimals by default; explicit `digits` (\eqn{d}) changes the
+#'   precision but keeps the display bounds, so values below \eqn{10^{-d}}
+#'   show as `"<0.001"` (for \eqn{d = 3}) and values above
+#'   \eqn{1 - 10^{-d}} as `">0.999"`; a p-value never displays as 0 or 1.
+#'   Rounding to three decimals can show 0.0495 as `"0.050"`; set
+#'   `digits = 4` on that row or cell for `"0.0495"`. The ARD keeps the
+#'   unrounded p-value.
 #'
 #'   The table supports display verbs and all existing renderers, but not
 #'   verbs that compute results or interpolate population counts (`{N}`)
@@ -165,7 +171,10 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
     spanners = list(), footnotes = character())
   state <- list(kind = "custom")
   if (!is.null(cells)) state$cell_map <- plan$cells
-  .new_tinyard(body, ard[matched$used, , drop = FALSE], meta, state)
+  state$ard_cells <- matched$map
+  results <- ard[matched$used, , drop = FALSE]
+  rownames(results) <- NULL
+  .new_tinyard(body, results, meta, state)
 }
 
 #' Normalize the display row specification and its defaults.
@@ -373,7 +382,10 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
     out[cells$row[use]] <- values[use]
     out
   })
-  list(cells = display, used = sort(unique(matched)))
+  map <- .tlg_cell_map(row,
+    paste0("result_", match(cells$column[cell_id], plan$columns$levels)),
+    required)
+  list(cells = display, used = sort(unique(matched)), map = map)
 }
 
 #' Resolve full result keys once, then assemble the display cells.
@@ -408,29 +420,29 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
       .tlg_fill_template(templates[[r]], value)
     }, character(1))
   })
-  list(cells = cells, used = sort(unique(matched)))
+  map <- .tlg_cell_map(row[i], paste0("result_", j), required)
+  list(cells = cells, used = sort(unique(matched)), map = map)
 }
 
 #' Format selected statistics without changing their numeric ARD values.
 #' @noRd
 .tlg_custom_values <- function(ard, digits) {
+  .tlg_check_fmt_fn(ard)
   formats <- ard$fmt_fn
   value <- ard$stat_value
-  unknown <- !formats %in% c(names(.tlg_digits), "pvalue")
-  if (any(unknown)) {
-    k <- which(unknown)[[1L]]
-    .ard_stop("Unsupported `fmt_fn` `%s` for statistic `%s`.", formats[k], ard$stat_name[k])
-  }
   p <- formats == "pvalue"
   if (any(p & (value < 0 | value > 1), na.rm = TRUE)) {
     .ard_stop("`pvalue` results must be between 0 and 1 or missing.")
   }
-  bounded <- p & is.na(digits) & !is.na(value)
+  bounded <- p & !is.na(value)
+  p_digits <- ifelse(is.na(digits), 3, digits)
   formats[p] <- "decimal"
   defaults <- is.na(digits) | formats == "integer"
   digits[defaults] <- .tlg_digits[formats[defaults]]
   text <- .tlg_format_fixed(value, digits)
-  text[bounded] <- vapply(value[bounded], .tlg_pvalue, character(1))
-  text[is.na(value)] <- "-"
+  # Explicit digits change the precision of p-values, never their bounds.
+  text[bounded] <- mapply(.tlg_pvalue, value[bounded], p_digits[bounded],
+    USE.NAMES = FALSE)
+  text[is.na(value)] <- .tlg_missing
   text
 }

@@ -37,9 +37,10 @@ layouts. Combine them with \code{\link{tbl_stack}}.
 \details{
 Each display row must refer to a variable in the ARD unless it
   is a heading (a \code{label} row with no nonempty cells outside
-  \code{label}). This is a variable-level check, not a cell-by-cell
-  mapping. Summary tables also validate the variable state used to place
-  treatment differences.
+  \code{label}). Tables built by tinyard also record which ARD results
+  each displayed cell shows; every nonempty result cell must map to
+  results kept in \code{ard}. Summary tables also validate the variable
+  state used to place treatment differences.
 }
 \section{Slots}{
 
@@ -59,7 +60,8 @@ results have missing values in both stratum fields.}
 \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns}.}
 
 \item{\code{state}}{Internal state used by table verbs; not part of the
-public \code{$} interface.}
+public \code{$} interface. Read its cell map with
+\code{\link{trace_ard}()}.}
 }}
 
 \section{Methods}{
@@ -76,7 +78,7 @@ public \code{$} interface.}
 }
 
 \examples{
-tab <- ard_summary(adsl, by = "TRT01A", include = "AGE") |> tbl_summary()
+tab <- ard_summary(adsl, by = "TRT01A", variables = "AGE") |> tbl_summary()
 names(tab$meta)
 head(tab$ard)
 # The $ interface is read-only: verbs return a new, validated object.

@@ -53,13 +53,21 @@ flowchart LR
 
 | Compute | Display | Display column IDs |
 |---|---|---|
-| `ard_summary(data, by, include, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, include, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
-| `ard_ae(data, by, subject, soc, pt, population, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
+| `ard_summary(data, by, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
+| `ard_ae(data, population, by, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
 | `ard_lab_shift(data, population, by, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
-| `ard_ancova(data, response, by, covariates, reference, visit, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
+| `ard_ancova(data, by, response, covariates, reference, visit, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
 | `ard_model(model, conf.level)` | `tbl_model(ard, digits, column_labels)` | `result_j` |
-| `ard_person_time(events, population, by, subject, follow_up, follow_up_unit, rate_multiplier, rate_unit, conf.level)` | `tbl_person_time(ard, digits, column_labels)` | `result_j` |
+| `ard_person_time(data, population, by, subject, follow_up, follow_up_unit, rate_multiplier, rate_unit, conf.level)` | `tbl_person_time(ard, digits, column_labels)` | `result_j` |
 | `ard_continuous()`, `ard_categorical()`, or any flat ARD | `tbl_from_ard(ard, rows, by, column_labels, stub_label, cells)` | `result_j` |
+
+Data producers share one argument order: `data`, then `population` when a
+subject-level denominator data set is needed, then `by`, then column-name
+arguments (`variables`, `subject`, `response`, ...). `by` defaults to
+`NULL` except in `ard_ancova()`, where treatment is the modelled effect.
+Fixed-layout `column_labels` accept either column keys (arm/group levels,
+or `estimate`, `ci`, `p.value`) or the display column IDs `result_j` used
+by `modify_header()`.
 
 A `tbl_*()` function accepts only an ARD from its own `ard_*()` function;
 raw data or another analysis's ARD is an error naming the right producer.
@@ -118,6 +126,7 @@ classDiagram
         +kind: summary | ae | lab_shift | custom | stack
         +summary: include, labels, continuous
         +custom: optional cell_map
+        +ard_cells: display cell to ARD keys, read by trace_ard()
     }
     class tinytable {
         upstream S4 class

@@ -26,6 +26,37 @@
   result
 }
 
+# A main-effect coefficient of a factor, character, or logical variable is
+# named by pasting the variable and its level ("TRT01PPlacebo"); label it
+# "TRT01P: Placebo". Other coefficients (intercept, numeric terms,
+# interactions, transformed terms) keep their names.
+#' Readable labels for coefficient names, from the fit's factor levels.
+#' @noRd
+.ard_model_labels <- function(model, terms) {
+  labels <- terms
+  assign <- model$assign
+  term_labels <- attr(stats::terms(model), "term.labels")
+  classes <- attr(stats::terms(model), "dataClasses")
+  levels <- model$xlevels
+  if (is.null(assign) || length(assign) != length(stats::coef(model))) {
+    return(labels)
+  }
+  source <- c("", term_labels)[assign + 1L][match(terms, names(stats::coef(model)))]
+  for (i in seq_along(terms)) {
+    variable <- source[[i]]
+    if (is.na(variable) || !nzchar(variable)) next
+    choices <- levels[[variable]]
+    if (identical(unname(classes[variable]), "logical")) {
+      choices <- c("FALSE", "TRUE")
+    }
+    level <- substring(terms[[i]], nchar(variable) + 1L)
+    if (startsWith(terms[[i]], variable) && level %in% choices) {
+      labels[[i]] <- paste0(variable, ": ", level)
+    }
+  }
+  labels
+}
+
 #' Record base-R fit statistics without backend likelihood reconstruction.
 #' @noRd
 .ard_model_gof <- function(model) {
@@ -79,7 +110,11 @@
 #'   Layout rows with \code{context = "design:variable"} and
 #'   \code{stat_name = "order"} give the display order (fit order) and
 #'   label of each term, so \code{\link{tbl_model}()} lists terms without
-#'   relying on row order.
+#'   relying on row order. Labels (\code{variable_label} and the layout
+#'   labels) name a factor, character, or logical main-effect level as
+#'   \code{"variable: level"}, for example \code{"TRT01P: Xanomeline Low
+#'   Dose"} for the coefficient \code{"TRT01PXanomeline Low Dose"}; other
+#'   terms are labelled by their coefficient name.
 #'   The result key is local to this one fit; it does not identify fits
 #'   across calls.
 #' @examples
@@ -136,15 +171,17 @@ ard_model <- function(model, conf.level = 0.95) {
   } else {
     "model:coefficient:response:student-t"
   }
-  term <- rep(rownames(co), each = ncol(values))
+  terms <- rownames(co)
+  labels <- .ard_model_labels(model, terms)
+  term <- rep(terms, each = ncol(values))
   rows <- .ard_row(
-    NA_character_, NA_character_, term, term, context, colnames(values),
+    NA_character_, NA_character_, term,
+    rep(labels, each = ncol(values)), context, colnames(values),
     c("Estimate", "Standard error", "p-value", "CI lower limit",
       "CI upper limit", "Confidence level"),
     as.vector(t(values)),
     rep(ifelse(colnames(values) == "p.value", "pvalue", "decimal"), nrow(values))
   )
-  terms <- rownames(co)
   rbind(rows, .ard_model_gof(model),
-    .ard_design_order(terms, terms, .ard_design_variable_context, terms))
+    .ard_design_order(terms, terms, .ard_design_variable_context, labels))
 }

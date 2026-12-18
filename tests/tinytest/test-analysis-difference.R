@@ -12,9 +12,9 @@ contrast_level <- 0.9
 contrast_ref <- "Control" # Not the first arm.
 
 contrast_ard <- ard_summary(contrast_data,
-  by = "arm", include = contrast_vars, n = TRUE, overall = TRUE, p = TRUE,
+  by = "arm", variables = contrast_vars, n = TRUE, overall = TRUE, p = TRUE,
   test = contrast_test, difference = TRUE, reference = contrast_ref,
-  conf.level = contrast_level
+  conf.level = contrast_level, method = "wald"
 )
 
 # The reference arm is flagged in the group design rows.
@@ -73,7 +73,7 @@ expect_equal(contrast_value(contrast_ard, "Empty vs Control", "response",
 
 # The Newcombe selection and its method label survive saving and rendering.
 newcombe_ard <- ard_summary(contrast_data, by = "arm",
-  include = contrast_vars, difference = TRUE, reference = contrast_ref,
+  variables = contrast_vars, difference = TRUE, reference = contrast_ref,
   conf.level = contrast_level, method = "newcombe")
 newcombe_saved <- local({
   path <- tempfile(fileext = ".rds")
@@ -117,17 +117,18 @@ expect_true(any(grepl("Newcombe hybrid score",
 
 # Displaying a subset of a saved ARD matches computing only that subset.
 contrast_flags <- list(by = "arm", n = TRUE, overall = TRUE, p = TRUE,
-  difference = TRUE, reference = contrast_ref, conf.level = contrast_level)
-direct_contrast <- function(include = contrast_vars, label = NULL, ...) {
-  ard <- do.call(ard_summary, c(list(contrast_data, include = include,
-    label = label, test = contrast_test[include]), contrast_flags))
+  difference = TRUE, reference = contrast_ref, conf.level = contrast_level,
+  method = "wald")
+direct_contrast <- function(variables = contrast_vars, label = NULL, ...) {
+  ard <- do.call(ard_summary, c(list(contrast_data, variables = variables,
+    label = label, test = contrast_test[variables]), contrast_flags))
   tbl_summary(ard, ...)
 }
 expect_contrast_parity <- function(actual, expected) {
   expect_identical(actual$table_body, expected$table_body)
   expect_identical(actual$meta, expected$meta)
   qc <- compare_ard(actual$ard, expected$ard, tolerance = 1e-10)
-  expect_identical(unname(vapply(qc, nrow, integer(1))), c(0L, 0L, 0L))
+  expect_true(qc$ok)
 }
 
 # Round-trip the deliberately permuted ARD, then render without input data.
@@ -169,10 +170,10 @@ contrast_digits <- c(estimate = 3, conf.low = 2, conf.high = 4)
 for (vars in list(rev(contrast_vars), "score")) {
   display <- list(statistic = templates[vars], digits = 2, missing = "no",
     difference_digits = contrast_digits)
-  rendered <- do.call(tbl_summary, c(list(saved_contrast, include = vars,
+  rendered <- do.call(tbl_summary, c(list(saved_contrast, variables = vars,
     label = c(score = "Endpoint score")), display))
   expect_contrast_parity(rendered, do.call(direct_contrast,
-    c(list(include = vars, label = c(score = "Endpoint score")), display)))
+    c(list(variables = vars, label = c(score = "Endpoint score")), display)))
   expect_identical(unique(rendered$table_body$variable), vars)
 }
 
@@ -190,7 +191,7 @@ expect_identical(length(required), 1L)
 incomplete_contrast <- saved_contrast[-required, ]
 expect_error(tbl_summary(incomplete_contrast),
   pattern = "missing required statistic `conf.high`")
-expect_error(tbl_summary(incomplete_contrast, include = "score",
+expect_error(tbl_summary(incomplete_contrast, variables = "score",
   difference = FALSE), "missing required statistic `conf.high`")
 
 # Contrast rows need a reference group in the design rows.
@@ -205,22 +206,25 @@ expect_error(tbl_summary(wrong_conf, difference = FALSE),
 # These are literal response levels and arm labels, not ARD namespaces
 # or delimiters to split.
 literal_data <- data.frame(
-  arm = rep(c("A vs B", "B vs C"), each = 5L),
+  arm = rep(c("A:B", "difference:C"), each = 5L),
   response = rep(c("", "variable", "difference", "difference:literal", "test"), 2L),
   unobserved = NA_character_
 )
 literal_diff <- ard_summary(literal_data, by = "arm", difference = TRUE,
-  reference = "B vs C")
+  reference = "difference:C")
+# " vs " would make the "<arm> vs <reference>" comparison label ambiguous.
+expect_error(ard_summary(transform(literal_data, arm = sub(":", " vs ", arm,
+  fixed = TRUE)), by = "arm", difference = TRUE), "must not contain \" vs \"")
 literal_tab <- tbl_summary(literal_diff)
 expect_true(all(c("difference:", "difference:variable", "difference:difference",
   "difference:difference:literal", "difference:test") %in% literal_tab$ard$context))
 expect_true(all(literal_tab$table_body$diff_1[
   literal_tab$table_body$variable == "unobserved"] == ""))
-expect_identical(tbl_summary(literal_diff, include = "unobserved")$
+expect_identical(tbl_summary(literal_diff, variables = "unobserved")$
   table_body$diff_1, c("", ""))
 
 # Without `reference`, the first arm is the comparator.
-first_ref <- ard_summary(contrast_data, by = "arm", include = "score",
+first_ref <- ard_summary(contrast_data, by = "arm", variables = "score",
   difference = TRUE)
 expect_identical(subset(first_ref, stat_name == "reference" &
   stat_value == 1)$group_level, "Active")
@@ -228,14 +232,14 @@ expect_true(all(c("Control vs Active", "Empty vs Active") %in%
   first_ref$group_level))
 
 no_contrasts <- ard_summary(contrast_data, by = "arm",
-  include = contrast_vars, n = TRUE)
+  variables = contrast_vars, n = TRUE)
 expect_false("reference" %in% no_contrasts$stat_name)
 expect_error(tbl_summary(no_contrasts, difference = TRUE),
   pattern = "`difference` results were not computed")
 expect_error(tbl_summary(ard_summary(contrast_data, by = "arm",
-  include = contrast_vars), n = TRUE), pattern = "`n` results were not computed")
+  variables = contrast_vars), n = TRUE), pattern = "`n` results were not computed")
 expect_error(ard_summary(contrast_data, by = "arm",
-  include = "response", method = "newcombe"),
+  variables = "response", method = "newcombe"),
   pattern = "method.*require.*difference")
-expect_error(ard_summary(contrast_data, include = "response", difference = TRUE),
+expect_error(ard_summary(contrast_data, variables = "response", difference = TRUE),
   pattern = "grouping column")

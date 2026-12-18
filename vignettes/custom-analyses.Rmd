@@ -87,7 +87,7 @@ That is the whole pattern. The same object exports to RTF with
 `as_rtf(or_table, file = "odds-ratios.rtf")`.
 
 If the results live in a file, read them first, for example with
-`read.csv()` or `readRDS()`, then reshape as in step 1. Keep full numeric
+`read_ard_csv()`, `read.csv()`, or `readRDS()`, then reshape as in step 1. Keep full numeric
 precision in `stat_value`; rounding happens only in the display through
 `digits`.
 
@@ -238,7 +238,7 @@ as_tinytable(full_table)
 The unrounded results stay in `full_table$ard`. To check them, recalculate
 with different code, here `aggregate()` instead of `tapply()`, and compare
 with `compare_ard()`. It lists missing, extra, and changed results; all
-three should be empty. This check covers the arm statistics; check the
+three should be empty, which its `ok` element reports. This check covers the arm statistics; check the
 comparisons the same way with an independent `t.test()` program.
 
 ```{r}
@@ -259,7 +259,7 @@ qc_ard <- data.frame(
 
 prod_ard <- full_table$ard[full_table$ard$group_var == "TRT01P", ]
 qc <- compare_ard(prod_ard, qc_ard)
-vapply(qc, nrow, integer(1))
+qc$ok
 ```
 
 A typo in a template is an error, not an empty cell:
@@ -281,7 +281,7 @@ tbl_from_ard(arm_ard, arm_rows, by = "TRT01P")
 - **Columns:** `by` displays one grouping variable. Use `cells` when a table
   combines results keyed by different groups.
 - **Blanks and missing values:** `blank = TRUE` means a cell is intentionally
-  empty; an `NA` statistic is a missing result and displays as `"-"`.
+  empty; an `NA` statistic is a missing result and displays as `"NE"` (not estimable).
 - **Calculation:** `tbl_from_ard()` displays results; it does not calculate
   p-values or differences. Compute those before rendering.
 

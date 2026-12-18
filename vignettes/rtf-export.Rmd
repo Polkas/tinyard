@@ -18,7 +18,7 @@ library(tinyard)
 saf <- adsl[adsl$SAFFL == "Y", ]
 tab <- ard_summary(saf,
   by = "TRT01A",
-  include = c("AGE", "SEX", "BMIBL"),
+  variables = c("AGE", "SEX", "BMIBL"),
   label = c(
     AGE = "Age (years)", SEX = "Sex",
     BMIBL = "BMI (kg/m\u00b2)"
@@ -84,8 +84,8 @@ column headers repeated, as in this adverse event summary:
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y", ]
 ae <- ard_ae(teae,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"
 ) |>
   tbl_ae() |>
   add_title(c(

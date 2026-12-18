@@ -10,15 +10,22 @@
 #' @param digits `NULL` (2 decimals) or one whole number from 0 to 15 for
 #'   person-time, rates, and confidence limits. Counts are integers.
 #' @param column_labels Optional character vector of headers named by group
-#'   level (the display column IDs); unnamed groups keep their label.
+#'   level (for example `c(Placebo = "PBO")`) or by display column ID
+#'   (`"result_1"`, `"result_2"`, ... in group order, the IDs used by
+#'   [modify_header()]); groups not named keep their level as header.
 #' @details Group order and labels come from the ARD design rows. The
 #'   person-time and rate row labels are the stored labels, so they carry
 #'   the follow-up and rate units; the CI label uses the stored confidence
-#'   level. A group with no exposure shows `"-"` for its rate. Footnotes
+#'   level. Rows are unindented `"term"` rows. A group with no exposure shows `"NE"` for its rate. Footnotes
 #'   describe the counts and the interval method.
 #'
 #'   The result equals the corresponding [tbl_from_ard()] call with a
 #'   `cells` map followed by [add_footnote()].
+#'
+#'   Headers do not include `"(N = x)"` by design: the population size is
+#'   the first body row. To add it to a header, use [modify_header()] with
+#'   the display column IDs, for example
+#'   `modify_header(result_1 = "Placebo\n(N = 86)")`.
 #' @returns A `tinyard` table whose `ard` holds the displayed results at
 #'   full precision.
 #' @examples
@@ -50,12 +57,12 @@ tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
     template = c("{N}", "{subjects_with_event}", "{events}",
       "{person_time}", "{rate}", "({rate_ci_low}, {rate_ci_high})"),
     context = "person_time", digits = c(NA, NA, NA, digits, digits, digits),
-    stringsAsFactors = FALSE)
+    row_type = "term", stringsAsFactors = FALSE)
   cells <- .tbl_arm_cells(cbind(rows, strata_var = NA_character_,
     strata_level = NA_character_), rep("arm", nrow(rows)), groups)
   columns <- unique(groups$group_level)
   labels <- .tbl_column_labels(stats::setNames(columns, columns),
-    column_labels)
+    .tbl_column_keys(columns, column_labels))
   notes <- c(
     paste("Subjects with event count each subject once; event records",
       "count every record. Rate: event records divided by summed",

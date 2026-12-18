@@ -1,26 +1,29 @@
 #' Build person-time incidence-rate analysis results
 #'
 #' The subject-level \code{population} defines the analysis population,
-#' treatment groups, and person-time denominators. Each row of \code{events}
+#' treatment groups, and person-time denominators. Each row of \code{data}
 #' is counted as one event record; repeated rows for a subject count as
 #' separate events. A subject with one or more event records contributes once
 #' to the subject-incidence count. This function does not select
 #' treatment-emergent events or derive follow-up windows.
 #'
-#' @param events Data frame with one row per event record and a subject
-#'   identifier. Event subjects must belong to \code{population}. If \code{by}
-#'   is supplied and also appears in \code{events}, its values must agree
-#'   with the population assignment.
+#' @param data Data frame of events with one row per event record and a
+#'   subject identifier. Event subjects must belong to \code{population}. If
+#'   \code{by} is supplied and also appears in \code{data}, its values must
+#'   agree with the population assignment.
 #' @param population Subject-level analysis population with exactly one row
 #'   per subject, the subject identifier, follow-up time, and (when
 #'   \code{by} is supplied) treatment/grouping column. This population, not
 #'   the event records, determines arm sizes and person-time.
 #' @param by Optional name of a treatment or grouping column in
-#'   \code{population} and, optionally, \code{events}. Missing group values
+#'   \code{population} and, optionally, \code{data}. Missing group values
 #'   are not allowed.
 #' @param subject Name of the subject identifier column in both data frames.
 #' @param follow_up Name of the numeric follow-up time column in
-#'   \code{population}.
+#'   \code{population}. Every value must be positive and finite: missing,
+#'   zero, negative, or infinite follow-up is an error, so subjects without
+#'   exposure must be removed from (or given a derived positive exposure in)
+#'   \code{population} upstream.
 #' @param follow_up_unit Explicit unit label for \code{follow_up}, such as
 #'   \code{"years"} or \code{"days"}. The values are assumed already to be in
 #'   this unit; no conversion is performed.
@@ -85,14 +88,14 @@
 #'   follow_up = "YEARS", follow_up_unit = "years") |>
 #'   tbl_person_time()
 #' @export
-ard_person_time <- function(events, population, by = NULL, subject,
+ard_person_time <- function(data, population, by = NULL, subject,
                             follow_up, follow_up_unit,
                             rate_multiplier = NULL, rate_unit = NULL,
                             conf.level = 0.95) {
-  .ard_check_data(events, "events")
+  .ard_check_data(data)
   .ard_check_data(population, "population")
   ids <- .ard_column(population, subject, "subject")
-  event_ids <- .ard_column(events, subject, "subject")
+  event_ids <- .ard_column(data, subject, "subject")
   exposure <- .ard_column(population, follow_up, "follow_up")
 
   if (is.factor(ids)) ids <- as.character(ids)
@@ -153,8 +156,8 @@ ard_person_time <- function(events, population, by = NULL, subject,
   if (anyNA(id_index)) {
     .ard_stop("Every event subject must be present in `population`.")
   }
-  if (!is.null(by) && by %in% names(events)) {
-    event_group <- .ard_column(events, by, "by")
+  if (!is.null(by) && by %in% names(data)) {
+    event_group <- .ard_column(data, by, "by")
     if (is.factor(event_group)) event_group <- as.character(event_group)
     expected <- as.character(groups$group_level[groups$index[id_index]])
     if (anyNA(event_group) || any(as.character(event_group) != expected)) {

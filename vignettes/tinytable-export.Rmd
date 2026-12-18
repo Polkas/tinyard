@@ -18,7 +18,7 @@ library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
 ard <- ard_summary(itt,
-  by = "TRT01A", include = c("SEX", "BMIBL"),
+  by = "TRT01A", variables = c("SEX", "BMIBL"),
   label = c(SEX = "Sex", BMIBL = "BMI (kg/m2)")
 )
 tab <- tbl_summary(ard, missing = "ifany") |>
@@ -73,12 +73,7 @@ DOCX export converts that Markdown with the optional `pandoc` R package and
 the Pandoc executable, so it inherits the same flattening. This chunk runs
 only when both are available.
 
-```{r, include = FALSE}
-has_docx <- rmarkdown::pandoc_available() &&
-  nzchar(system.file(package = "pandoc"))
-```
-
-```{r, eval = has_docx}
+```{r, eval = requireNamespace("rmarkdown", quietly = TRUE) && rmarkdown::pandoc_available() && nzchar(system.file(package = "pandoc"))}
 docx <- tempfile(fileext = ".docx")
 invisible(tinytable::save_tt(display, docx))
 file.exists(docx)
@@ -94,7 +89,7 @@ columns as the summary; bind by position, and keep the model names as a
 header row.
 
 ```{r, eval = requireNamespace("modelsummary", quietly = TRUE)}
-baseline <- tbl_summary(ard, include = "BMIBL")
+baseline <- tbl_summary(ard, variables = "BMIBL")
 fits <- list(
   Unadjusted = lm(BMIBL ~ TRT01A, itt),
   Age = lm(BMIBL ~ TRT01A + AGE, itt),

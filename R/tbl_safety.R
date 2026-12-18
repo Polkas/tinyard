@@ -2,9 +2,13 @@
 #' @noRd
 .tlg_safety_table <- function(ard, rows, groups, kind) {
   meta <- .tlg_meta(groups)
+  meta$headers[["label"]] <- .tlg_safety_stub[[kind]]
   body <- rows[c("variable", "row_type", "label")]
   row_key <- function(x) .ard_key_fields(x, c("variable", "context"))
   targets <- row_key(rows)
+  # Every cell with a context shows n and p; headings show nothing.
+  shown <- which(!is.na(rows$context))
+  maps <- list()
   for (j in seq_along(groups$levels)) {
     arm <- ard[ard$group_level == groups$levels[[j]], , drop = FALSE]
     value <- function(stat) {
@@ -17,10 +21,23 @@
     )
     text[value("N") %in% 0] <- "0"
     text[is.na(rows$context)] <- ""
-    body[[names(meta$Ns)[[j]]]] <- text
+    id <- names(meta$Ns)[[j]]
+    body[[id]] <- text
+    k <- length(shown)
+    maps[[j]] <- .tlg_cell_map(rep(shown, each = 2L), id,
+      .tlg_analysis_keys(groups$by, rep(groups$levels[[j]], 2L * k),
+        rep(rows$variable[shown], each = 2L),
+        rep(rows$context[shown], each = 2L), rep(c("n", "p"), k)))
   }
-  .new_tinyard(body, ard, meta, list(kind = kind))
+  .new_tinyard(body, ard, meta,
+    list(kind = kind, ard_cells = do.call(rbind, maps)))
 }
+
+# Default label-column headers name the nesting shown in the rows.
+.tlg_safety_stub <- c(
+  ae = "System Organ Class\n\u00a0\u00a0\u00a0\u00a0Preferred Term",
+  lab_shift = "Parameter\n\u00a0\u00a0\u00a0\u00a0Baseline -> Post-baseline"
+)
 
 #' Create a safety heading row with no ARD context.
 #' @noRd
@@ -48,7 +65,8 @@
 #'   error.
 #' @param difference_digits Decimal places for treatment differences: one
 #'   nonnegative whole number, or a vector named by `estimate`, `conf.low`,
-#'   and `conf.high`. Defaults to one decimal place.
+#'   and `conf.high`. Defaults to one decimal place; for example,
+#'   `difference_digits = 4` shows four. `tbl_ae()` shows no p-values.
 #' @details Adverse event tables start with an any-event row, then nest
 #'   preferred term rows under system organ class rows. With
 #'   `ard_ae(grade = )`, each of these rows is followed by maximum-grade rows,
@@ -59,7 +77,10 @@
 #'
 #'   Cells read `n (p%)` with one decimal place, or `0` when the group has
 #'   no safety subjects. Column headers show the safety population `N` of
-#'   each group. Row order, row labels, group order and group `N` all come
+#'   each group. The label column is headed `"System Organ Class"` over an
+#'   indented `"Preferred Term"` for adverse events, and `"Parameter"` over
+#'   an indented `"Baseline -> Post-baseline"` for shifts; change it with
+#'   `modify_header(label = )`. Row order, row labels, group order and group `N` all come
 #'   from the design rows of `ard`, so a saved ARD (for example with
 #'   [saveRDS()] or as CSV) rebuilds the same table.
 #'
@@ -75,9 +96,9 @@
 #' @examples
 #' # Denominators come from the ADSL safety population, not from ADAE
 #' saf <- adsl[adsl$SAFFL == "Y", ]
-#' ae_ard <- ard_ae(adae,
+#' ae_ard <- ard_ae(adae, saf,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-#'   pt = "AEDECOD", population = saf, grade = "AESEV"
+#'   pt = "AEDECOD", grade = "AESEV"
 #' )
 #' ae <- tbl_ae(ae_ard)
 #' head(ae$table_body)
@@ -88,9 +109,9 @@
 #' stopifnot(n$stat_value == table(saf$TRT01A[saf$USUBJID %in% ids]))
 #'
 #' # Risk differences against placebo, computed with the ARD
-#' ard_ae(adae,
+#' ard_ae(adae, saf,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-#'   pt = "AEDECOD", population = saf,
+#'   pt = "AEDECOD",
 #'   difference = TRUE, reference = "Placebo"
 #' ) |>
 #'   tbl_ae()
@@ -134,7 +155,9 @@ tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
   rows$row_type <- ifelse(role %in% c("pt", "grade"), "level", "label")
   results <- .tlg_safety_results(ard, design$groups, rows, "ard_ae")
   out <- .tlg_safety_table(results, rows, design$groups, "ae")
-  .tlg_ae_difference(out, ard, design$groups, difference, difference_digits)
+  out <- .tlg_ae_difference(out, ard, design$groups, difference,
+    difference_digits)
+  .tlg_canonical_ard(out, ard)
 }
 
 #' @rdname tbl_safety
@@ -162,15 +185,16 @@ tbl_lab_shift <- function(ard) {
   display <- display[order(c(seq_len(sum(first)), block),
     rep(0:1, c(sum(first), nrow(rows)))), , drop = FALSE]
   rownames(display) <- NULL
-  .tlg_safety_table(results, display, design$groups, "lab_shift")
+  out <- .tlg_safety_table(results, display, design$groups, "lab_shift")
+  .tlg_canonical_ard(out, ard)
 }
 
 #' Signal an ARD of the wrong kind for a safety table.
 #' @noRd
 .tlg_safety_kind_error <- function(producer, table) {
   .ard_stop(
-    "`%s()` needs the display rows of an ARD from `%s()`.",
-    table, producer
+    "`ard` has no %s layout rows for `%s()`; pass the full ARD returned by `%s()`.",
+    if (producer == "ard_ae") "AE" else "lab shift", table, producer
   )
 }
 
@@ -178,19 +202,28 @@ tbl_lab_shift <- function(ard) {
 #' @noRd
 .tlg_safety_design <- function(ard, producer, table) {
   if (!is.data.frame(ard)) {
-    .ard_stop("`%s()` displays an ARD; compute it with `%s()` first.",
+    .ard_stop(
+      "`%s()` displays an ARD data frame; pass the full ARD returned by `%s()`.",
       table, producer)
   }
   ard <- .ard_restore_types(ard)
   problem <- .tlg_ard_problem(ard)
   if (!is.null(problem)) {
     .ard_stop(
-      "`%s()` displays an ARD; compute it with `%s()` first. Invalid `ard`: %s",
-      table, producer, problem
-    )
+      "Invalid `ard` for `%s()`; pass the full ARD returned by `%s()`. %s",
+      table, producer, problem)
   }
   groups <- .ard_design_group_info(ard, producer)
-  rows <- .ard_design_order_info(ard)
+  # A combined ARD (bind_ard()) can hold the layout rows of other analyses;
+  # keep only the display rows this table kind owns.
+  own <- if (producer == "ard_ae") {
+    function(context) startsWith(context, "ae:")
+  } else {
+    function(context) {
+      startsWith(context, "shift:") | context == .ard_lab_empty_context
+    }
+  }
+  rows <- .ard_design_order_info(ard, select = own)
   if (!nrow(rows) || any(!is.na(groups$strata_var)) ||
     any(!is.na(rows$strata_var))) {
     .tlg_safety_kind_error(producer, table)
@@ -260,6 +293,15 @@ tbl_lab_shift <- function(ard) {
   }
   out <- ard[i, , drop = FALSE]
   rownames(out) <- NULL
+  .tlg_check_fmt_fn(out)
+  n <- out$stat_value[out$stat_name == "n"]
+  p <- out$stat_value[out$stat_name == "p"]
+  if (anyNA(n) || any(n < 0 | n != trunc(n))) {
+    .ard_stop("`ard` counts `n` must be non-negative whole numbers.")
+  }
+  if (any(p < 0 | p > 100, na.rm = TRUE)) {
+    .ard_stop("`ard` percentages `p` must be from 0 to 100 or missing.")
+  }
   denominators <- out$stat_value[out$stat_name == "N"]
   if (anyNA(denominators) ||
     any(denominators != rep(rep(groups$n, m)))) {
@@ -293,6 +335,7 @@ tbl_lab_shift <- function(ard) {
     }
     return(x)
   }
+  .tlg_check_fmt_fn(diff)
   js <- which(arms != reference)
   columns <- stats::setNames(lapply(comparisons, function(comparison) {
     rows <- diff[diff$group_level == comparison, , drop = FALSE]

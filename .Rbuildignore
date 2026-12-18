@@ -1,4 +1,3 @@
-^SPEC\.md$
 ^README\.md$
 ^CONTRIBUTING\.md$
 ^CODE_OF_CONDUCT\.md$
@@ -9,3 +8,7 @@
 ^data-raw$
 ^man/figures/readme-(gallery\.gif|demographics\.png|safety\.png)$
 ^cran-comments\.md$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^man/figures/tinyard-logo\.svg$

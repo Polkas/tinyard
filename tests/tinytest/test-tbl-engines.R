@@ -5,7 +5,7 @@ library(tinyard)
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 arms <- levels(wk8$TRT01P)
-ancova_ard <- ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+ancova_ard <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo")
 ancova_notes <- c(
   paste("LS mean: least-squares mean from an analysis of covariance;",
@@ -77,7 +77,7 @@ expect_error(tbl_ancova(ancova_ard, digits = 1.5), "digits")
 
 # The reference comes from the stored design rows, not from labels: a
 # different reference arm moves the blank column.
-high_ref <- ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+high_ref <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
   reference = "Xanomeline High Dose")
 high_tab <- tbl_ancova(high_ref)
 expect_identical(high_tab$table_body$label[4L],
@@ -93,7 +93,7 @@ expect_error(tbl_ancova(high_ref[high_ref$context != "design:group", ]),
 # Visit strata with descriptive rows; proportional weights in the footnote.
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "CHG", "TRT01P", covariates = "BASE",
+by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", visit = "AVISIT", describe = c(Baseline = "BASE"),
   weights = "proportional")
 visits <- unique(by_visit$strata_level)
@@ -134,7 +134,7 @@ visit_hand <- tbl_from_ard(by_visit, visit_rows,
 expect_identical(tbl_ancova(by_visit), visit_hand)
 
 # Descriptive rows without visits use variable headings.
-described <- ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+described <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", describe = c(Baseline = "BASE"))
 expect_identical(tbl_ancova(described)$table_body$label[1:4],
   c("Baseline", "n", "Mean (SD)", "Analysis of covariance"))
@@ -248,7 +248,7 @@ expect_identical(names(formals(tbl_person_time)), c("ard", "digits",
   "column_labels"))
 
 # Stored visit and describe orders, not ARD row order, fix the layout.
-two_described <- ard_ancova(observed, "CHG", "TRT01P", covariates = "BASE",
+two_described <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", visit = "AVISIT",
   describe = c(Baseline = "BASE", Value = "AVAL"))
 reversed <- two_described[rev(seq_len(nrow(two_described))), ]
@@ -256,7 +256,7 @@ expect_identical(tbl_ancova(reversed)$table_body,
   tbl_ancova(two_described)$table_body)
 expect_identical(tbl_ancova(reversed)$table_body$label[c(1:3, 5L)],
   c("Week 4", "Baseline n", "Baseline mean (SD)", "Value mean (SD)"))
-single <- ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+single <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", describe = c(Value = "AVAL", Baseline = "BASE"))
 expect_identical(tbl_ancova(single[rev(seq_len(nrow(single))), ])$table_body,
   tbl_ancova(single)$table_body)

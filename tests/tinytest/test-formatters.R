@@ -64,5 +64,5 @@ expect_identical(
 )
 expect_identical(
   rounded(c(NA, NaN, 0), 1),
-  c("NA", "NA", "0.0")
+  c("NE", "NE", "0.0")
 )

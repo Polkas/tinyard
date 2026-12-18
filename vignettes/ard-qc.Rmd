@@ -49,7 +49,7 @@ and return results only.
 ## Save an ARD and rebuild the table
 
 `ard_summary()` computes continuous and categorical summaries, optionally
-grouped by a column. All analysis choices are made here: `include` and
+grouped by a column. All analysis choices are made here: `variables` and
 `type` pick variables and summary types, `overall = TRUE` adds pooled
 summaries, `p = TRUE` (with `test`) adds between-group tests, `n = TRUE`
 adds non-missing counts, and `difference = TRUE` adds contrasts against
@@ -68,7 +68,7 @@ library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
 ard <- ard_summary(itt,
-  by = "TRT01A", include = c("AGE", "SEX"),
+  by = "TRT01A", variables = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
   overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
   reference = "Placebo", conf.level = 0.95
@@ -79,18 +79,26 @@ saved <- readRDS(path)
 unlink(path)
 ```
 
-A CSV export also works. Read every column except `stat_value` back as
-character; the reloaded ARD matches the original key by key and value by
-value:
+For a CSV file use `write_ard_csv()` and `read_ard_csv()`. They store
+every number exactly, keep a missing value distinct from the text `"NA"`
+(a treatment group can be named `"NA"`), and restore the column types, so
+the reloaded ARD is identical to the original, not merely close.
+`utils::write.csv()` with `read.csv()` loses both: it rounds numbers to 15
+significant digits and reads a quoted `"NA"` as missing.
 
 ```{r}
 path <- tempfile(fileext = ".csv")
-write.csv(ard, path, row.names = FALSE)
-csv <- read.csv(path, colClasses = "character")
+write_ard_csv(ard, path)
+csv <- read_ard_csv(path)
 unlink(path)
-csv$stat_value <- as.numeric(csv$stat_value)
-vapply(compare_ard(csv, ard), nrow, integer(1))
+identical(csv, ard)
 ```
+
+To save the results of several analyses together, combine them with
+`bind_ard()` first. It drops layout rows the analyses share and stops when
+two ARDs disagree on a result key, as analyses on different populations do
+for their group `N`. Keep such analyses in separate files and record each
+population and program in the manifest.
 
 The first table shows everything that was computed. The second shows only
 age, with a new label and summary template, and hides the pooled column,
@@ -101,7 +109,7 @@ decimals. None of them recomputes anything; the numeric ARD is unchanged.
 tbl_summary(saved)
 
 tbl_summary(saved,
-  include = "AGE", label = c(AGE = "Age at baseline (years)"),
+  variables = "AGE", label = c(AGE = "Age at baseline (years)"),
   statistic = "{median} ({min}, {max})", digits = 1,
   missing = "no", overall = FALSE, p = FALSE, n = FALSE, difference = FALSE
 )
@@ -138,17 +146,17 @@ well as the statistics:
 ```{r}
 rerun <- function(data) {
   ard_summary(data,
-    by = "TRT01A", include = c("AGE", "SEX"),
+    by = "TRT01A", variables = c("AGE", "SEX"),
     label = c(AGE = "Age (years)", SEX = "Sex"),
     overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
     reference = "Placebo", conf.level = 0.95
   )
 }
-vapply(compare_ard(rerun(itt), saved), nrow, integer(1))
+compare_ard(rerun(itt), saved)$ok
 
 qc <- compare_ard(rerun(itt[-1, ]), saved)
 head(subset(qc$changed, variable == "design" | stat_name == "mean",
-  select = c(group_level, variable, stat_name, actual, expected)
+  select = c(group_level, variable, stat_name, actual, expected, difference)
 ))
 ```
 
@@ -169,7 +177,7 @@ expected <- cbind(expected, group_var = "TRT01A", strata_var = NA_character_,
 production <- subset(saved, group_var %in% "TRT01A" & variable == "AGE" &
   stat_name %in% names(stats))
 qc <- compare_ard(production, expected)
-stopifnot(all(vapply(qc, nrow, integer(1)) == 0L))
+stopifnot(qc$ok)
 nrow(compare_ard(saved, expected)$extra)
 ```
 
@@ -207,8 +215,8 @@ expected$strata_var <- NA_character_
 expected$strata_level <- NA_character_
 expected$variable <- "AGEGR1"
 qc <- compare_ard(result, expected, tolerance = 1e-12)
-vapply(qc, nrow, integer(1))
-stopifnot(all(vapply(qc, nrow, integer(1)) == 0L))
+vapply(qc[c("missing", "extra", "changed")], nrow, integer(1))
+stopifnot(qc$ok)
 ```
 
 Categorical summaries can also be stratified by one observed column. Factor
@@ -236,6 +244,26 @@ strat_external <- ard_categorical(saf, by = "TRT01A", variables = "AGEGR1",
   strata = "SEX", denominators = cells)
 head(strat_external)
 ```
+
+## Trace a displayed cell
+
+`trace_ard()` maps every displayed cell to the ARD rows it was formatted
+from: display `row` and `column` id, the seven key columns, and
+`stat_value`. Each table records this map when it is built, so it works for
+summary, safety, model, person-time and custom tables alike. A cell such as
+`"{mean} ({sd})"` maps to one record per statistic.
+
+```{r}
+tab <- tbl_summary(ard_summary(saf[c("TRT01A", "AGE")], by = "TRT01A"))
+trace <- trace_ard(tab)
+cell <- trace[trace$row == 2L & trace$column == trace$column[1L], ]
+cell[c("row", "column", "variable", "stat_name", "stat_value")]
+tab$table_body[2L, cell$column[1L]]
+```
+
+Unavailable statistics, such as the SD of a single value or a confidence
+bound that cannot be estimated, display as `"NE"` (not estimable) in every
+table.
 
 ## Zero, missing, and empty
 
@@ -278,8 +306,8 @@ independent recount of ADAE can rebuild the key:
 
 ```{r}
 ae <- ard_ae(adae,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"
 )
 enc <- function(x) paste0(nchar(x, "bytes"), ":", x)
 soc <- unique(adae[c("USUBJID", "AEBODSYS")])

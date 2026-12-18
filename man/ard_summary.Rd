@@ -7,7 +7,7 @@
 ard_summary(
   data,
   by = NULL,
-  include = NULL,
+  variables = NULL,
   label = NULL,
   type = NULL,
   overall = FALSE,
@@ -17,7 +17,7 @@ ard_summary(
   difference = FALSE,
   reference = NULL,
   conf.level = 0.95,
-  method = c("wald", "newcombe")
+  method = c("newcombe", "wald")
 )
 }
 \arguments{
@@ -27,8 +27,8 @@ ard_summary(
 with missing group values are excluded, including from overall
 summaries, non-missing counts, hypothesis tests and differences.}
 
-\item{include}{Character vector of columns to summarize. \code{NULL}
-includes all columns except the grouping column and date or time
+\item{variables}{Character vector of columns to summarize. \code{NULL}
+uses all columns except the grouping column and date or time
 columns, such as ADaM \code{TRTSDT}.}
 
 \item{label}{Labels named by variable. Unspecified labels fall back to
@@ -70,13 +70,20 @@ group. Requires at least two groups in \code{by}.}
 \item{reference}{The reference treatment group, one of the group levels.
 Defaults to the first group. Requires \code{difference = TRUE}.}
 
-\item{conf.level}{Confidence level of the difference intervals, strictly
-between 0 and 1. Requires \code{difference = TRUE} when supplied.}
+\item{conf.level}{Confidence level, strictly between 0 and 1 (default
+0.95), of the t interval for the mean of continuous variables
+(\code{mean_ci_low}, \code{mean_ci_high}) and, with
+\code{difference = TRUE}, of the difference intervals. The level is
+stored in the \code{stat_label} of the mean limits (for example
+\code{"Mean 90\% CI lower"}), which labels stacked
+\code{tbl_summary()} rows, and in the \code{conf.level} rows of the
+differences.}
 
-\item{method}{Categorical difference interval method: \code{"wald"} (the
-default, unpooled Wald interval) or \code{"newcombe"} (Newcombe
-hybrid-score interval based on two Wilson score intervals). Continuous
-variables always use the Welch interval. Requires
+\item{method}{Categorical difference interval method: \code{"newcombe"}
+(the default; Newcombe hybrid-score interval based on two Wilson score
+intervals) or \code{"wald"} (unpooled Wald interval, which has zero
+width when both proportions are 0 or 1). Continuous variables always
+use the Welch interval. Requires
 \code{difference = TRUE} when supplied.}
 }
 \value{
@@ -100,7 +107,7 @@ displayed with \code{\link{tbl_summary}()} without the input data.
 \strong{Summaries.} Continuous variables get \code{N} (records in the
 group), \code{n} (non-missing), \code{n_miss}, \code{p_miss},
 \code{mean}, \code{sd}, \code{mean_ci_low} and \code{mean_ci_high}
-(95\% t-interval), \code{median}, \code{q25}, \code{q75}, \code{iqr},
+(t-interval at \code{conf.level}, 95\% by default), \code{median}, \code{q25}, \code{q75}, \code{iqr},
 \code{min}, \code{max}, \code{cv} (coefficient of variation, \%), and
 \code{geo_mean} (geometric mean), as in \code{\link{ard_continuous}}.
 Categorical variables get \code{n}, \code{N} (the non-missing
@@ -201,8 +208,10 @@ signalled normally, not stored in the ARD.
 
 Test rows have \code{context = "test"} and a missing \code{group_level}:
 the p-value (\code{p.value}), the test statistic (\code{statistic}), and
-the degrees of freedom or other test parameter (\code{parameter}), with
-\code{NA} values when the test returns none. A test with several
+the degrees of freedom or other test parameter (\code{parameter}). A test
+that returns no statistic or parameter, such as Fisher's exact test, or
+a missing one, such as the degrees of freedom of a simulated chi-square
+test, has no row for it. A test with several
 parameters, such as the numerator and denominator degrees of freedom of
 \code{"oneway.test"}, gives one row each, named \code{parameter_1},
 \code{parameter_2}, and so on and labelled with the base-R names. The
@@ -221,14 +230,18 @@ overflow is an error.
 
 For a categorical level, the estimate is \eqn{100(p_1 - p_0)} percentage
 points, with \eqn{p = n / N} from the counts and non-missing
-denominators. By default, the Wald interval is \eqn{100[(p_1 - p_0) \pm z
+denominators. By default (\code{method = "newcombe"}), the interval is
+Newcombe's hybrid-score interval (method 10 of Newcombe, 1998): combine
+the two independent Wilson score intervals \eqn{(l_1, u_1)} and
+\eqn{(l_0, u_0)} at the same two-sided confidence level as
+\eqn{(p_1 - p_0) - \sqrt{(p_1 - l_1)^2 + (u_0 - p_0)^2}} and
+\eqn{(p_1 - p_0) + \sqrt{(u_1 - p_1)^2 + (p_0 - l_0)^2}}, then multiply
+the difference and limits by 100. It keeps a positive width for sparse
+rows such as 0/30 versus 0/29. With \code{method = "wald"}, the interval
+is \eqn{100[(p_1 - p_0) \pm z
 \sqrt{p_1(1 - p_1)/N_1 + p_0(1 - p_0)/N_0}]}, with
 \eqn{z} = \code{qnorm(1 - (1 - conf.level) / 2)}. It is not truncated and
-has zero width when both proportions are 0 or 1. With
-\code{method = "newcombe"}, the interval is Newcombe's hybrid-score
-interval: combine the two independent Wilson score intervals at the same
-two-sided confidence level, then multiply the difference and limits by
-100. A comparison involving a group with no values or a zero denominator
+has zero width when both proportions are 0 or 1. A comparison involving a group with no values or a zero denominator
 is not estimable: its values are \code{NA}.
 
 Difference rows have \code{group_level} \code{"<group> vs <reference>"},
@@ -244,14 +257,14 @@ populations and derivations. The ARD stores aggregate results, not that
 provenance. Review small counts and category labels before sharing.
 }
 \examples{
-ard <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
   overall = TRUE, p = TRUE)
 ard |> tbl_summary()
 subset(ard, variable == "AGE" & stat_name == "mean")
 
 ## Defaults match base R: Welch one-way ANOVA and Fisher's exact test
 saf <- adsl[adsl$SAFFL == "Y", ] # safety population, three arms
-tested <- ard_summary(saf, by = "TRT01A", include = c("AGE", "SEX"),
+tested <- ard_summary(saf, by = "TRT01A", variables = c("AGE", "SEX"),
   p = TRUE)
 p <- function(ard, v) {
   with(ard, stat_value[variable == v & context == "test" &
@@ -265,7 +278,7 @@ stopifnot(
 
 ## Two-sample and stratified tests need two arms
 two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
-two_ard <- ard_summary(two, by = "TRT01A", include = c("AGE", "SEX"),
+two_ard <- ard_summary(two, by = "TRT01A", variables = c("AGE", "SEX"),
   p = TRUE, test = list(AGE = "student",
     SEX = list(method = "mantelhaen.test", strata = "SITEID")))
 mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
@@ -276,7 +289,7 @@ stopifnot(
 )
 
 ## Treatment differences match base R
-diff_ard <- ard_summary(saf, by = "TRT01A", include = c("AGE", "SEX"),
+diff_ard <- ard_summary(saf, by = "TRT01A", variables = c("AGE", "SEX"),
   difference = TRUE, reference = "Placebo")
 d <- subset(diff_ard, group_level == "Xanomeline High Dose vs Placebo")
 ci <- function(ctx) d$stat_value[d$context == ctx][1:3] # est, low, high
@@ -286,12 +299,16 @@ pl <- s[["Placebo"]]
 welch <- t.test(hi$AGE, pl$AGE)
 p1 <- mean(hi$SEX == "F")
 p0 <- mean(pl$SEX == "F")
-se <- sqrt(p1 * (1 - p1) / nrow(hi) + p0 * (1 - p0) / nrow(pl))
-wald <- 100 * (p1 - p0 + c(0, -1, 1) * qnorm(0.975) * se)
+# Newcombe from two Wilson score intervals (prop.test without correction)
+w1 <- prop.test(sum(hi$SEX == "F"), nrow(hi), correct = FALSE)$conf.int
+w0 <- prop.test(sum(pl$SEX == "F"), nrow(pl), correct = FALSE)$conf.int
+newcombe <- 100 * (p1 - p0 + c(0,
+  -sqrt((p1 - w1[1])^2 + (w0[2] - p0)^2),
+  sqrt((w1[2] - p1)^2 + (p0 - w0[1])^2)))
 stopifnot(
   abs(ci("difference") - c(diff(rev(welch$estimate)), welch$conf.int))
   < 1e-10,
-  abs(ci("difference:F") - wald) < 1e-10
+  abs(ci("difference:F") - newcombe) < 1e-10
 )
 }
 \seealso{

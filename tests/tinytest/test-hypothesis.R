@@ -8,7 +8,7 @@ run_test <- function(data, by, variable, test = NULL,
     variable
   )
   if (!is.null(test)) test <- stats::setNames(list(test), variable)
-  tab <- tbl_summary(ard_summary(data, by = by, include = variable,
+  tab <- tbl_summary(ard_summary(data, by = by, variables = variable,
     type = type, p = TRUE, test = test))
   ard <- tab$ard[tab$ard$context == "test", , drop = FALSE]
   pick <- function(stat) grepl(sprintf("^%s(_[0-9]+)?$", stat), ard$stat_name)
@@ -53,9 +53,10 @@ expect_test <- function(actual, reference) {
   for (stat in c("statistic", "parameter")) {
     value <- reference[[stat]]
     name <- paste0(stat, "_name")
-    if (is.null(value)) {
-      expect_identical(actual[[stat]], NA_real_)
-      expect_identical(actual[[name]], NA_character_)
+    if (is.null(value) || all(is.na(value))) {
+      # A statistic or parameter the test does not return has no ARD row.
+      expect_identical(actual[[stat]], numeric())
+      expect_identical(length(actual[[name]]), 0L)
     } else {
       expect_identical(actual[[name]], names(value))
       expect_identical(is.na(actual[[stat]]), is.na(unname(value)))
@@ -262,7 +263,7 @@ test_locale_order <- function() {
   )
   expected_arms <- sort(unique(unicode$arm), method = "radix")
   expect_identical(expected_arms, c("Zulu", "\u00c4ther"))
-  un <- ard_summary(unicode, by = "arm", include = "score", p = TRUE,
+  un <- ard_summary(unicode, by = "arm", variables = "score", p = TRUE,
     test = list(score = list(method = "t.test", alternative = "less")))
   score_p <- un$stat_value[un$stat_name == "p.value"]
   expect_equal(score_p, stats::t.test(
@@ -337,10 +338,8 @@ odds_ard <- tinyard::ard_summary(odds_data, by = "arm", p = TRUE,
 odds_test <- subset(odds_ard, context == "test")
 expect_true(abs(odds_test$stat_value[odds_test$stat_name == "p.value"] -
   odds_ref$p.value) <= 1e-10)
-expect_identical(
-  odds_test$stat_value[odds_test$stat_name == "statistic"],
-  NA_real_
-)
+# Fisher's exact test returns no statistic or parameter: no rows for them.
+expect_identical(odds_test$stat_name, "p.value")
 for (axis in c("status", "arm")) {
   flipped <- odds_data
   flipped[[axis]] <- factor(flipped[[axis]],
@@ -511,7 +510,7 @@ expect_error(
   "at least two arms"
 )
 expect_error(run_test(catdat, "arm", "status", "student"), "must be numeric")
-expect_error(run_test(dat, "arm", "missing"), "`include` must name")
+expect_error(run_test(dat, "arm", "missing"), "`variables` must name")
 expect_error(
   run_test(subset(dat, !is.na(arm)), NULL, "score"),
   "require a grouping column"
@@ -567,7 +566,7 @@ paired_w_reference <- capture_warnings(
 expect_test(paired_w_result$value, paired_w_reference$value)
 expect_identical(paired_w_result$warnings, paired_w_reference$warnings)
 paired_result <- tinyard::tbl_summary(tinyard::ard_summary(
-  paired_data, by = "arm", include = "score", p = TRUE,
+  paired_data, by = "arm", variables = "score", p = TRUE,
   test = list(score = paired_t)
 ))
 paired_ard <- subset(paired_result$ard, variable == "score" &
@@ -851,7 +850,7 @@ cmh_data <- data.frame(
   resp = factor(rep(c("Y", "N", "Y", "Y", "N", "N"), 4L)),
   site = rep(c("S1", "S2"), 12L)
 )
-cmh_tbl <- ard_summary(cmh_data, by = "arm", include = "resp", p = TRUE,
+cmh_tbl <- ard_summary(cmh_data, by = "arm", variables = "resp", p = TRUE,
   test = list(resp = list(
     method = "mantelhaen.test",
     strata = "site"
@@ -869,7 +868,7 @@ expect_equal(
 # Default continuous test on ADSL's three arms is Welch one-way ANOVA.
 adsl_p <- tinyard::tbl_summary(tinyard::ard_summary(adsl,
   by = "TRT01A",
-  include = "AGE", p = TRUE
+  variables = "AGE", p = TRUE
 ))
 adsl_ref <- stats::oneway.test(AGE ~ TRT01A, data = adsl)
 adsl_ard <- subset(adsl_p$ard, context == "test")

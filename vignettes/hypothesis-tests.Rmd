@@ -27,7 +27,7 @@ library(tinyard)
 saf <- adsl[adsl$SAFFL == "Y", ]
 vars <- c("AGE", "BMIBL", "AGEGR1", "SEX")
 labels <- lapply(adsl[vars], attr, "label")
-tested3 <- ard_summary(saf, by = "TRT01A", include = vars,
+tested3 <- ard_summary(saf, by = "TRT01A", variables = vars,
   label = labels, p = TRUE)
 tab3 <- tbl_summary(tested3)
 subset(tab3$table_body, row_type == "label", select = c(label, p.value))
@@ -41,7 +41,7 @@ use Placebo versus High Dose:
 
 ```{r}
 two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
-tested2 <- ard_summary(two, by = "TRT01A", include = vars, label = labels,
+tested2 <- ard_summary(two, by = "TRT01A", variables = vars, label = labels,
   p = TRUE)
 tbl_summary(tested2)$meta$footnotes
 ```
@@ -60,7 +60,7 @@ selection such as `c(AGE = "student")`. Pass options with a per-variable list:
 
 ```{r}
 test_two <- function(test) {
-  ard_summary(two, by = "TRT01A", include = vars, label = labels,
+  ard_summary(two, by = "TRT01A", variables = vars, label = labels,
     p = TRUE, test = test)
 }
 custom <- test_two(list(
@@ -71,7 +71,7 @@ custom <- test_two(list(
 cmh <- test_two(list(
   SEX = list(method = "mantelhaen.test", strata = "SITEID")
 ))
-kw <- ard_summary(saf, by = "TRT01A", include = vars, label = labels,
+kw <- ard_summary(saf, by = "TRT01A", variables = vars, label = labels,
   p = TRUE, test = c(AGE = "kruskal.test"))
 bad <- list(AGEGR1 = list(method = "fisher.test", alternative = "less"))
 tryCatch(test_two(bad), error = conditionMessage)
@@ -89,7 +89,7 @@ clustered data. Its t approximation can be unreliable with fewer than about
 bm <- test_two(list(AGE = "brunner.munzel"))
 subset(bm, context == "test" & variable == "AGE",
   c(variable, stat_name, stat_value))
-tbl_summary(bm, include = "AGE")$meta$footnotes
+tbl_summary(bm, variables = "AGE")$meta$footnotes
 ```
 
 Unknown options and a `var.equal` that contradicts the ID are errors.
@@ -122,7 +122,7 @@ ranks <- wilcox.test(AGE ~ TRT01A, two, exact = FALSE, correct = FALSE)
 pearson <- chisq.test(counts(two, "SEX"), correct = FALSE)
 mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
 empty <- saf[saf$TRT01A != "Xanomeline Low Dose", ] # Low Dose arm kept, empty
-kept <- ard_summary(empty, by = "TRT01A", include = "AGE", p = TRUE)
+kept <- ard_summary(empty, by = "TRT01A", variables = "AGE", p = TRUE)
 stopifnot(
   near(ard(tested3, "AGE", "p.value"), welch3$p.value),
   near(ard(tested3, "AGE", "statistic"), welch3$statistic),
@@ -153,12 +153,13 @@ stored. Base R warnings (e.g. sparse Pearson tables) are signalled, not stored.
 `ard_summary(difference = TRUE)` computes one comparison per arm against a
 reference arm, and `tbl_summary()` shows each in its own column. It gives the mean
 difference with a Welch interval from `t.test()` for continuous variables, and
-the risk difference in percentage points with a Wald interval for categorical
-levels, using the table's denominators. The ARD keeps the unrounded estimate
+the risk difference in percentage points with a Newcombe hybrid-score
+interval (from two Wilson score intervals) for categorical levels, using the
+table's denominators; `method = "wald"` requests the unpooled Wald interval. The ARD keeps the unrounded estimate
 and limits. These intervals are descriptive, not confirmatory:
 
 ```{r}
-contrast <- ard_summary(saf, by = "TRT01A", include = vars,
+contrast <- ard_summary(saf, by = "TRT01A", variables = vars,
   label = labels, difference = TRUE, reference = "Placebo")
 diffs <- tbl_summary(contrast)
 diffs$table_body[c("label", "diff_2", "diff_3")]

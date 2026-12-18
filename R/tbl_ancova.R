@@ -11,8 +11,10 @@
 #' @param digits `NULL` (2 decimals) or one whole number from 0 to 15 for
 #'   every non-integer statistic. Counts are integers and p-values keep the
 #'   default bounded p-value display of [tbl_from_ard()].
-#' @param column_labels Optional character vector of headers named by arm
-#'   (the display column IDs); unnamed arms keep their label.
+#' @param column_labels Optional character vector of headers named by
+#'   treatment arm level (for example `c(Placebo = "PBO")`) or by display
+#'   column ID (`"result_1"`, `"result_2"`, ... in arm order, the IDs used
+#'   by [modify_header()]); arms not named keep their level as header.
 #' @details Rows, per visit stratum when `ard_ancova(visit = )` was used
 #'   (each stratum starts with a visit heading):
 #'   * for each `describe` column, `n` and `Mean (SD)` (a heading with the
@@ -29,19 +31,24 @@
 #'   The result equals the corresponding [tbl_from_ard()] call with a
 #'   `cells` map followed by [add_footnote()]; use that call, or the table
 #'   verbs, for another layout.
+#'
+#'   Headers do not include `"(N = x)"` by design: the analysis-set `n` can
+#'   differ by visit and is shown in the `n` rows instead. To add a count,
+#'   use [modify_header()] with the display column IDs, for example
+#'   `modify_header(result_1 = "Placebo\n(N = 79)")`.
 #' @returns A `tinyard` table whose `ard` holds the displayed results at
 #'   full precision.
 #' @examples
 #' wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
-#' ard_ancova(wk8, "CHG", "TRT01P", covariates = "BASE",
+#' ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
 #'   reference = "Placebo") |>
 #'   tbl_ancova()
 #'
 #' # Descriptive rows, and one fit per visit.
 #' observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-#' by_visit <- ard_ancova(observed, "CHG", "TRT01P", covariates = "BASE",
+#' by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
 #'   reference = "Placebo", visit = "AVISIT",
 #'   describe = c(Baseline = "BASE"))
 #' tbl_ancova(by_visit, digits = 1)$table_body
@@ -122,7 +129,8 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
   cells <- .tbl_arm_cells(rows, rows$kind, groups)
   rows$kind <- NULL
   arms <- unique(groups$group_level)
-  labels <- .tbl_column_labels(stats::setNames(arms, arms), column_labels)
+  labels <- .tbl_column_labels(stats::setNames(arms, arms),
+    .tbl_column_keys(arms, column_labels))
 
   weights <- if (context == lsmeans[[1L]]) {
     "equally"
@@ -139,4 +147,19 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
   )
   tbl_from_ard(ard, rows, column_labels = labels, cells = cells) |>
     add_footnote(notes)
+}
+
+#' Translate display column IDs (`result_j`) in `column_labels` to the
+#' column keys of a fixed layout, so `column_labels` accepts the IDs used by
+#' `modify_header()` as well as the keys. Keys take precedence; unknown
+#' names are left for `.tbl_column_labels()` to reject.
+#' @noRd
+.tbl_column_keys <- function(keys, column_labels) {
+  ids <- names(column_labels)
+  if (is.null(ids)) return(column_labels)
+  j <- match(ids, paste0("result_", seq_along(keys)))
+  swap <- !is.na(j) & !ids %in% keys
+  ids[swap] <- keys[j[swap]]
+  names(column_labels) <- ids
+  column_labels
 }

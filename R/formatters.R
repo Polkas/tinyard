@@ -5,7 +5,7 @@
 #' @noRd
 .tlg_format_fixed <- function(values, digits) {
   digits <- rep_len(digits, length(values))
-  text <- rep("NA", length(values))
+  text <- rep(.tlg_missing, length(values))
   ok <- !is.na(values)
   scale <- 10^digits[ok]
   x <- values[ok]
@@ -15,8 +15,24 @@
   text
 }
 
+# Every table builder displays a missing (not estimable) result as "NE";
+# "-" would read as a minus sign inside an interval such as "(-, -2.3)".
+.tlg_missing <- "NE"
+
 # Default decimal places by ARD fmt_fn.
 .tlg_digits <- c(integer = 0, percent = 1, decimal = 1)
+
+#' Reject displayed results whose `fmt_fn` no table builder can format.
+#' @noRd
+.tlg_check_fmt_fn <- function(ard) {
+  unknown <- !ard$fmt_fn %in% c(names(.tlg_digits), "pvalue")
+  if (any(unknown)) {
+    k <- which(unknown)[[1L]]
+    .ard_stop("Unsupported `fmt_fn` `%s` for statistic `%s`.",
+      ard$fmt_fn[k], ard$stat_name[k])
+  }
+  invisible(ard)
+}
 
 #' Parse statistic placeholders and literal brace escapes.
 #' @noRd
@@ -114,11 +130,19 @@
       call. = FALSE
     )
   }
-  if (!is.character(formats) || length(formats) != length(values) ||
-    !all(formats %in% names(.tlg_digits))) {
+  supported <- c(names(.tlg_digits), "pvalue")
+  bad <- if (is.character(formats) && length(formats) == length(values)) {
+    which(!formats %in% supported)
+  } else {
+    seq_along(values)
+  }
+  if (length(bad)) {
     stop(sprintf(
-      "`formats` must give one of %s for each value.",
-      paste(names(.tlg_digits), collapse = ", ")
+      "Unsupported `fmt_fn` for statistic(s) %s: %s. Supported formats: %s.",
+      paste(names(values)[bad], collapse = ", "),
+      paste(if (is.character(formats)) formats[bad] else "(not text)",
+        collapse = ", "),
+      paste(supported, collapse = ", ")
     ), call. = FALSE)
   }
   .tlg_check_digits(digits)
@@ -130,7 +154,16 @@
       call. = FALSE
     )
   }
-  .tlg_fill_template(parsed, .tlg_format_fixed(
-    values[i], .tlg_stat_digits(keys, formats[i], digits)
-  ))
+  used <- formats[i]
+  p <- used == "pvalue"
+  used[p] <- "decimal"
+  places <- .tlg_stat_digits(keys, used, digits)
+  text <- .tlg_format_fixed(values[i], places)
+  # p-values use display bounds (<0.001), with 3 decimals unless a
+  # statistic-specific precision is given.
+  for (k in which(p & !is.na(values[i]))) {
+    named <- !is.null(names(digits)) && keys[[k]] %in% names(digits)
+    text[[k]] <- .tlg_pvalue(values[i][[k]], if (named) places[[k]] else 3)
+  }
+  .tlg_fill_template(parsed, text)
 }

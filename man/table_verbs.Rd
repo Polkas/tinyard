@@ -44,7 +44,7 @@ The verbs work on any \code{tinyard} object and leave their
   input unchanged.
 }
 \examples{
-tab <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+tab <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
   overall = TRUE, p = TRUE) |>
   tbl_summary() |>
   modify_header(label = "Baseline characteristic", stat_0 = "All\n(N = {N})") |>

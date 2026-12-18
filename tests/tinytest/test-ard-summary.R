@@ -12,7 +12,7 @@ artifact_vars <- c("score", "response")
 artifact_labels <- c(score = "Baseline score", response = "Response")
 artifact_tests <- c(score = "t.test", response = "fisher.test")
 artifact <- ard_summary(artifact_data,
-  by = "arm", include = artifact_vars, label = artifact_labels,
+  by = "arm", variables = artifact_vars, label = artifact_labels,
   overall = TRUE, p = TRUE, test = artifact_tests
 )
 
@@ -78,7 +78,7 @@ expect_identical(last_view$table_body$stat_0, full_view$table_body$stat_0)
 # Computed columns can be hidden; columns that were not computed cannot be shown.
 hidden <- tbl_summary(artifact, overall = FALSE, p = FALSE)
 expect_false(any(c("stat_0", "p.value") %in% names(hidden$table_body)))
-plain <- ard_summary(artifact_data, by = "arm", include = "score",
+plain <- ard_summary(artifact_data, by = "arm", variables = "score",
   label = artifact_labels["score"])
 expect_identical(tbl_summary(plain)$table_body, hidden$table_body[1:2, ])
 for (flag in c("overall", "p", "n", "difference")) {
@@ -131,7 +131,7 @@ expect_identical(tbl_summary(shuffled)$table_body, full_view$table_body)
 
 # A narrower view with another statistic, label, precision and missing policy.
 quartiles <- tbl_summary(artifact,
-  include = "score", label = c(score = "Lower quartile"),
+  variables = "score", label = c(score = "Lower quartile"),
   statistic = "{q25}", digits = 3, missing = "no", overall = FALSE, p = FALSE
 )
 expect_identical(quartiles$table_body$label, "Lower quartile")
@@ -208,13 +208,13 @@ expect_error(tbl_summary(wrong_overall_n),
   pattern = "group counts do not agree")
 
 # Ungrouped summaries use a single "Overall" design group.
-ungrouped <- ard_summary(artifact_data, include = "score")
+ungrouped <- ard_summary(artifact_data, variables = "score")
 expect_true(all(is.na(ungrouped$group_var)))
 expect_identical(design_rows(ungrouped, "design:group", "N")$group_level,
   "Overall")
 expect_identical(names(tbl_summary(ungrouped)$table_body),
   c("variable", "row_type", "label", "stat_1"))
-expect_error(ard_summary(artifact_data, include = "score", p = TRUE),
+expect_error(ard_summary(artifact_data, variables = "score", p = TRUE),
   "require a grouping column")
 expect_error(ard_summary(artifact_data, by = "arm", test = "t.test"),
   "`test` requires `p = TRUE`")

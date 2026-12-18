@@ -13,8 +13,9 @@ These examples use the synthetic ADaM datasets shipped with `tinyard`
 frame, and `tbl_ae()` or `tbl_lab_shift()` only displays it. Both ARDs take arms and denominators from the `population`
 argument, here the ADSL safety population, never from ADAE or ADLB: each
 header `N` and percentage denominator counts unique safety subjects in the
-arm, including subjects with no records. `shown_n()` reads displayed counts
-by row so they can be checked against independent base-R recounts.
+arm, including subjects with no records. A small helper defined below reads
+displayed counts by row so they can be checked against independent base-R
+recounts.
 
 ```{r}
 library(tinyard)
@@ -41,8 +42,8 @@ a missing PT counts only toward its SOC, so resolve coding gaps first.
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y", ]
 ae_ard <- ard_ae(teae,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"
 )
 ae <- tbl_ae(ae_ard)
 as_tinytable(ae)
@@ -72,8 +73,8 @@ their parent row.
 
 ```{r}
 graded <- ard_ae(teae,
-  by = "TRT01A", subject = "USUBJID",
-  soc = "AEBODSYS", pt = "AEDECOD", population = saf,
+  population = saf, by = "TRT01A",
+  subject = "USUBJID", soc = "AEBODSYS", pt = "AEDECOD",
   grade = "AESEV"
 ) |> tbl_ae()
 as_tinytable(graded)
@@ -93,14 +94,16 @@ stopifnot(shown_n(graded)[2:4, ] == t(expected))
 
 Set `difference = TRUE` in `ard_ae()` to compute, for every row, the
 difference in percentages between each arm and the `reference` arm, with a
-confidence interval (Wald by default, or `method = "newcombe"`). The
+confidence interval (Newcombe hybrid score by default, which keeps a
+positive width for sparse rows such as 0/30 versus 0/29; `method = "wald"`
+gives the unpooled Wald interval, which collapses to zero width there). The
 differences are stored in the ARD; `tbl_ae()` shows them, and
 `difference_digits` sets their decimal places.
 
 ```{r}
 ae_diff <- ard_ae(teae,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf,
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD",
   difference = TRUE, reference = "Placebo"
 )
 as_tinytable(tbl_ae(ae_diff, difference_digits = 2))
@@ -226,15 +229,16 @@ unlink(path)
 stopifnot(identical(tbl_ae(saved)$table_body, ae$table_body))
 ```
 
-A CSV export works too. Read every column except `stat_value` back as
-character:
+A CSV export works too. `write_ard_csv()` stores every number exactly and
+`read_ard_csv()` restores the column types, so the reloaded ARD is
+identical:
 
 ```{r}
 path <- tempfile(fileext = ".csv")
-write.csv(ae_ard, path, row.names = FALSE)
-csv <- read.csv(path, colClasses = "character")
+write_ard_csv(ae_ard, path)
+csv <- read_ard_csv(path)
 unlink(path)
-csv$stat_value <- as.numeric(csv$stat_value)
+stopifnot(identical(csv, ae_ard))
 stopifnot(identical(tbl_ae(csv)$table_body, ae$table_body))
 ```
 

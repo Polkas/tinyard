@@ -98,9 +98,9 @@
 #' }
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ]
-#' ard_ae(adae,
+#' ard_ae(adae, saf,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-#'   pt = "AEDECOD", population = saf
+#'   pt = "AEDECOD"
 #' ) |>
 #'   tbl_ae()
 #' @name adam

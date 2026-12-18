@@ -81,7 +81,7 @@
 #' itt <- adsl[adsl$ITTFL == "Y", ]
 #' tab <- ard_summary(itt,
 #'   by = "TRT01A",
-#'   include = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
+#'   variables = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
 #'   label = c(
 #'     AGE = "Age (years)", AGEGR1 = "Age group",
 #'     SEX = "Sex", RACE = "Race",
@@ -116,13 +116,17 @@
 #' @rdname render
 #' @order 1
 #' @export
-as_tinytable <- function(x, ...) {
+as_tinytable <- function(x, ..., multipage = TRUE) {
+  multipage <- .tlg_flag(multipage, "multipage")
   display <- .tlg_display(x)
   body <- display$body
   columns <- names(body)
-  # tinytable requires a body row; keep header-only displays renderable.
+  row_type <- display$row_type
+  # tinytable requires a body row; an empty table shows one "No data" row.
   if (!nrow(body)) {
     body[1L, ] <- ""
+    body$label <- .tlg_no_data
+    row_type <- "term"
   }
   names(body) <- gsub("\r\n?", "\n", display$headers)
 
@@ -137,12 +141,12 @@ as_tinytable <- function(x, ...) {
   if (is.null(args[["escape"]])) {
     args$escape <- TRUE
   }
-  args$notes <- c(as.list(unname(display$footnotes)), as.list(args[["notes"]]))
+  args$notes <- .tlg_tt_notes(display$footnotes, args[["notes"]])
   out <- do.call(tinytable::tt, c(list(body), args))
 
   label <- match("label", columns)
-  labels <- which(display$row_type == "label")
-  nested <- which(display$row_type %in% c("level", "missing"))
+  labels <- which(row_type == "label")
+  nested <- which(row_type %in% c("level", "missing"))
   out <- tinytable::style_tt(
     out,
     j = seq_along(columns),
@@ -182,7 +186,15 @@ as_tinytable <- function(x, ...) {
     }
     gsub("\n", " ", text, fixed = TRUE)
   }
-  out <- tinytable::format_tt(out, output = "markdown", fn = markdown)
+  everything <- seq_along(columns)
+  out <- tinytable::format_tt(out, i = 0, j = everything,
+    output = "markdown", fn = markdown)
+  out <- tinytable::format_tt(out, j = everything, output = "markdown",
+    fn = markdown)
+  for (part in c("caption", if (length(display$spanners)) "groupj")) {
+    out <- tinytable::format_tt(out, i = part, output = "markdown",
+      fn = markdown)
+  }
   if (length(nested)) {
     out <- tinytable::format_tt(
       out,
@@ -190,7 +202,51 @@ as_tinytable <- function(x, ...) {
       fn = function(text) paste0(strrep("\u00a0", 4L), markdown(text))
     )
   }
+  if (length(args$notes)) {
+    # The combined footnote keeps one line per footnote: line breaks in
+    # HTML, LaTeX, and Typst, and one paragraph each in Markdown and DOCX.
+    out <- tinytable::format_tt(out, i = "notes", linebreak = "\n",
+      output = c("html", "latex", "typst"))
+    out <- tinytable::format_tt(out, i = "notes", output = "markdown",
+      fn = function(text) {
+        if (escape) text <- .tlg_escape_markdown(text)
+        gsub("\n", "\n\n", text, fixed = TRUE)
+      })
+  }
+  if (multipage) {
+    # Long tables break across pages with their header rows repeated.
+    out <- tinytable::theme_latex(out, multipage = TRUE,
+      rowhead = 1L + as.integer(length(display$spanners) > 0L))
+    out <- tinytable::theme_typst(out, multipage = TRUE)
+  }
   out
+}
+
+#' Display text for a table with no body rows.
+#' @noRd
+.tlg_no_data <- "No data"
+
+# tinytable 0.19 keys unnamed notes by runs of spaces, which TeX collapses,
+# so LaTeX keeps only two of three or more notes. All unnamed notes are
+# therefore joined into one note, one line per note; named notes (with
+# superscript markers) follow unchanged.
+#' Combine table footnotes and supplied notes for tinytable.
+#' @noRd
+.tlg_tt_notes <- function(footnotes, notes) {
+  if (is.character(notes)) {
+    notes <- as.list(notes)
+  }
+  if (!is.null(notes) && !is.list(notes)) {
+    stop("`notes` must be a character vector or a list.", call. = FALSE)
+  }
+  ids <- names(notes)
+  if (is.null(ids)) ids <- rep("", length(notes))
+  plain <- !nzchar(ids) & vapply(notes, function(note) {
+    is.character(note) && length(note) == 1L && !is.na(note)
+  }, logical(1L))
+  text <- c(unname(footnotes), unlist(notes[plain], use.names = FALSE))
+  text <- gsub("\r\n?", "\n", text)
+  c(if (length(text)) list(paste(text, collapse = "\n")), notes[!plain])
 }
 
 # Backslash escapes for Pandoc Markdown, kept minimal so that console output

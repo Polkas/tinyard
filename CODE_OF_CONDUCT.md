@@ -16,7 +16,7 @@ available for an incident on GitHub, use GitHub's reporting tools instead
 of posting sensitive details publicly.
 
 Maintainers will handle reports discreetly and may remove content, issue a
-warning, or restrict participation based on the severity of the behavior.
+warning, or restrict participation based on the severity of the behaviour.
 
 This policy is informed by the
 [Contributor Covenant 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).

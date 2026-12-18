@@ -6,12 +6,16 @@
 .rtf_cell_gap <- 108
 .rtf_indent <- 180
 .rtf_rule <- "\\brdrs\\brdrw10"
-# Decimal alignment estimates text width from Arial's digit advance
-# (0.556 em); a point is 20 twips.
+# Decimal alignment and default widths estimate text width from Arial's
+# digit advance (0.556 em); a point is 20 twips.
 .rtf_twips_per_point <- 20
 .rtf_digit_em <- 0.556
 # A cell is numeric if it starts with a number, optionally after < or >.
+# The aligned part is the first number's sign and integer digits.
 .rtf_numeric <- "^[<>]?[-+]?[.]?[0-9]"
+.rtf_integer <- "^[<>]?[-+]?[0-9]*"
+# The label column takes 25% to 40% of the usable width by default.
+.rtf_label_share <- c(0.25, 0.40)
 
 #' Escape text as RTF, using signed UTF-16 units for non-ASCII text.
 #' @noRd
@@ -54,99 +58,144 @@
   paste0("\\clbrdr", side, ifelse(rule, .rtf_rule, "\\brdrnil"))
 }
 
-# `top`, `bottom`, `bold`, and `indent` are recycled across cells.
-# \trkeep keeps this row on one page; \trkeepfollow and \keepn ask
-# readers to keep it with the next row, which is what holds a block.
+# `top`, `bottom`, `bold`, `indent`, `merge`, and `tabs` are recycled
+# across cells. \trkeep keeps this row on one page; \trkeepfollow and
+# \keepn ask readers to keep it with the next row, which is what holds a
+# block. `merge` is "" for a plain cell, "first" to start a horizontal
+# merge (\clmgf), or "merged" to continue it (\clmrg).
 #' Serialize a row with per-cell styles and pagination controls.
 #' @noRd
 .rtf_row <- function(values, ends, align, font, top = FALSE, bottom = FALSE,
                      bold = FALSE, indent = FALSE, header = FALSE,
-                     keep_next = FALSE, tabs = NA) {
+                     keep_next = FALSE, tabs = NA, merge = "") {
   row <- paste0(
     "\\trowd\\trleft0\\trgaph", .rtf_cell_gap, "\\trkeep",
     if (keep_next) "\\trkeepfollow",
     if (header) "\\trhdr"
   )
+  merge <- rep_len(merge, length(ends))
   # Rules sit on cell edges: some readers drop row-level borders when
   # the cell borders are explicitly nil.
   cells <- paste0(
+    c("", "\\clmgf", "\\clmrg")[match(merge, c("", "first", "merged"))],
     if (header) "\\clvertalb" else "\\clvertalt",
     .rtf_border("t", top), .rtf_border("l", FALSE),
     .rtf_border("b", bottom), .rtf_border("r", FALSE),
     "\\cellx", as.integer(ends)
   )
-  decimal <- !is.na(rep_len(tabs, length(values)))
+  values <- vapply(values, .rtf_escape, character(1L))
+  # Aligned cells right-align the first number's integer part on a right
+  # tab, then continue from a left tab just after it.
+  tabs <- rep_len(tabs, length(values))
+  aligned <- !is.na(tabs)
+  lead <- regmatches(values, regexpr(.rtf_integer, values))
+  values[aligned] <- paste0(
+    "\\tab ", lead[aligned], "\\tab ",
+    substring(values[aligned], nchar(lead[aligned]) + 1L)
+  )
   text <- paste0(
     "\\pard\\plain\\intbl", font,
-    ifelse(decimal, paste0("\\ql\\tqdec\\tx", tabs),
+    ifelse(aligned, paste0("\\ql\\tqr\\tx", tabs, "\\tx", tabs + 1L),
       paste0("\\q", align)
     ),
     if (keep_next) "\\keepn",
     ifelse(indent, paste0("\\li", .rtf_indent), ""),
     ifelse(bold, "\\b", ""),
-    ifelse(decimal, "\\tab ", " "),
-    vapply(values, .rtf_escape, character(1L)), "\\cell"
+    ifelse(aligned, "", " "),
+    values, "\\cell"
   )
   paste(c(row, cells, text, "\\row"), collapse = "\n")
 }
 
-#' Allocate cumulative cell boundaries within the page width.
+# The label column gets its share of the longest text (label, header line,
+# or other cell), bounded to 25% to 40% of the width; the other columns
+# share the rest equally.
+#' Default column shares of the usable width.
 #' @noRd
-.rtf_positions <- function(col_widths, count, usable) {
-  if (count > usable) {
-    stop("Too many display columns to fit on the page.", call. = FALSE)
+.rtf_shares <- function(body, headers, nested) {
+  count <- length(body)
+  label <- match("label", names(body))
+  if (count == 1L || is.na(label)) {
+    return(rep(1 / count, count))
   }
-  if (is.null(col_widths)) {
-    return(round(seq_len(count) * usable / count))
-  }
-  if (!is.numeric(col_widths) || length(col_widths) != count ||
-    any(!is.finite(col_widths)) || any(col_widths <= 0)) {
-    stop("`col_widths` must contain one positive finite width in inches ",
-      "per column.",
-      call. = FALSE
-    )
-  }
-  if (sum(col_widths) > usable / .rtf_twips_per_inch) {
-    # Normalize before multiplying or summing to avoid overflow.
-    widths <- col_widths / max(col_widths)
-    widths <- widths * (usable / sum(widths))
-  } else {
-    widths <- col_widths * .rtf_twips_per_inch
-  }
-  positions <- round(cumsum(widths))
-  previous <- 0
-  for (i in seq_len(count)) {
-    # Every remaining cell must have at least one twip.
-    previous <- max(previous + 1, min(positions[i], usable - count + i))
-    positions[i] <- previous
-  }
-  positions
+  chars <- vapply(seq_len(count), function(j) {
+    text <- c(strsplit(headers[[j]], "\r\n?|\n")[[1L]],
+      paste0(if (j == label) ifelse(nested, "    ", ""), body[[j]]))
+    max(1L, nchar(text, type = "width"))
+  }, numeric(1L))
+  share <- min(max(chars[[label]] / sum(chars), .rtf_label_share[[1L]]),
+    .rtf_label_share[[2L]])
+  out <- rep((1 - share) / (count - 1L), count)
+  out[[label]] <- share
+  out
 }
 
-# One cell per contiguous run: a spanner ends at its last column's boundary.
-# Uncovered runs stay blank; labelled cells are underlined.
-#' Serialize a repeating header tier from contiguous column runs.
+#' Allocate cumulative cell boundaries within the page width.
+#' @noRd
+.rtf_positions <- function(col_widths, shares, usable) {
+  count <- length(shares)
+  if (is.null(col_widths)) {
+    widths <- shares * usable
+  } else {
+    if (!is.numeric(col_widths) || length(col_widths) != count ||
+      any(!is.finite(col_widths)) || any(col_widths <= 0)) {
+      stop("`col_widths` must contain one positive finite width in inches ",
+        "per column (", count, " columns).",
+        call. = FALSE
+      )
+    }
+    if (sum(col_widths) > usable / .rtf_twips_per_inch) {
+      # Normalize before multiplying or summing to avoid overflow.
+      widths <- col_widths / max(col_widths)
+      widths <- widths * (usable / sum(widths))
+    } else {
+      widths <- col_widths * .rtf_twips_per_inch
+    }
+  }
+  # A cell narrower than its padding has no room for text.
+  padding <- 2 * .rtf_cell_gap
+  if (any(widths <= padding)) {
+    stop(sprintf(paste(
+      "Each column must be wider than its %.2f inch cell padding after",
+      "fitting the %.2f inch usable width; use fewer or narrower columns,",
+      "landscape orientation, or larger `col_widths` for narrow columns."),
+      padding / .rtf_twips_per_inch, usable / .rtf_twips_per_inch),
+      call. = FALSE)
+  }
+  pmin(as.integer(round(cumsum(widths))), as.integer(usable))
+}
+
+# The spanner tier uses the full column grid: each spanner merges its
+# columns (\clmgf then \clmrg) so every reader places it over the same
+# cell boundaries as the column headers. Merged cells are underlined;
+# other cells stay blank.
+#' Serialize the repeating spanning-header tier on the column grid.
 #' @noRd
 .rtf_spanner_row <- function(spanners, columns, ends, font) {
-  groups <- integer(length(columns))
+  values <- character(length(columns))
+  merge <- character(length(columns))
   for (i in seq_along(spanners)) {
-    groups[columns %in% spanners[[i]]] <- i
+    span <- which(columns %in% spanners[[i]])
+    values[span[[1L]]] <- names(spanners)[[i]]
+    merge[span] <- "merged"
+    merge[span[[1L]]] <- "first"
   }
-  runs <- rle(groups)
-  .rtf_row(c("", names(spanners))[runs$values + 1L],
-    ends[cumsum(runs$lengths)], "c", font,
+  .rtf_row(values, ends, "c", font,
     top = TRUE,
-    bottom = runs$values > 0L, bold = TRUE, header = TRUE,
-    keep_next = TRUE
+    bottom = nzchar(merge), bold = TRUE, header = TRUE,
+    keep_next = TRUE, merge = merge
   )
 }
 
-# One decimal tab per column, from the cell's left text edge: readers
-# align each cell's first "." (or its end if none) on the tab. The tab
-# leaves room for the longest part before the point and centres the
-# widest aligned block in the cell. Cells that do not start with a number
-# (labels, blanks, dashes) keep their alignment (NA).
-#' Estimate decimal tab positions for numeric display cells.
+# One alignment tab per column, from the cell's left text edge. Each
+# numeric cell right-aligns its first number's integer part (with any
+# leading <, >, or sign) on the tab, so units digits line up whatever
+# follows: "12 (13.9%)", "40.5 (10.6)", "52.0, 89.0", and "<0.001" align
+# on "12", "40", "52", and "<0". The tab leaves room for the longest
+# integer part and centres the widest aligned block in the cell. Cells
+# that do not start with a number (labels, blanks, dashes, "NE") keep
+# their column alignment (NA).
+#' Estimate alignment tab positions for numeric display cells.
 #' @noRd
 .rtf_decimal_tabs <- function(body, columns, ends, font_size) {
   inner <- diff(c(0, ends)) - 2 * .rtf_cell_gap
@@ -157,13 +206,12 @@
     if (columns[j] == "label" || !any(numeric)) {
       return(rep(NA_integer_, length(text)))
     }
-    point <- regexpr(".", text[numeric], fixed = TRUE)
-    width <- nchar(text[numeric])
-    before <- ifelse(point > 0L, point - 1L, width)
+    width <- nchar(text[numeric], type = "width")
+    before <- attr(regexpr(.rtf_integer, text[numeric]), "match.length")
     lead <- max(before) * char
     block <- lead + max(width - before) * char
-    tab <- min(inner[j], lead + max(0, (inner[j] - block) / 2))
-    ifelse(numeric, as.integer(round(tab)), NA_integer_)
+    tab <- min(inner[j] - 1, lead + max(0, (inner[j] - block) / 2))
+    ifelse(numeric, as.integer(round(max(1, tab))), NA_integer_)
   })
   matrix(unlist(tabs), ncol = length(columns))
 }
@@ -208,14 +256,19 @@
   )
 }
 
-#' Write the page-number and total-page fields in the footer.
+# Readers that do not update fields show the stored results, so they
+# show "Page ? of ?" rather than a misleading page count.
+#' Write page footnotes, if any, and the page-number fields in the footer.
 #' @noRd
-.rtf_page_footer <- function(font) {
+.rtf_page_footer <- function(font, footnotes = character()) {
   field <- function(name) {
-    paste0("{\\field{\\*\\fldinst ", name, "}{\\fldrslt 1}}")
+    paste0("{\\field{\\*\\fldinst ", name, "}{\\fldrslt ?}}")
   }
   paste0(
-    "{\\footer\\pard\\plain\\qr", font, " Page ", field("PAGE"),
+    "{\\footer\n",
+    paste0(.rtf_paragraphs(footnotes, font, "\\ql"), "\n", collapse = ""),
+    "\\pard\\plain\\qr", font,
+    if (length(footnotes)) "\\sb120", " Page ", field("PAGE"),
     " of ", field("NUMPAGES"), "\\par}"
   )
 }
@@ -225,8 +278,10 @@
 #' @export
 as_rtf <- function(x, file = NULL,
                    orientation = c("landscape", "portrait"),
-                   font_size = 9, col_widths = NULL, decimal = TRUE) {
+                   font_size = 9, col_widths = NULL, decimal = TRUE,
+                   footnotes = c("page", "table")) {
   orientation <- match.arg(orientation)
+  placement <- match.arg(footnotes)
   if (!is.numeric(font_size) || length(font_size) != 1L ||
     !is.finite(font_size) || font_size < 0.5 || font_size > 72) {
     stop("`font_size` must be a finite number between 0.5 and 72 points.",
@@ -246,26 +301,34 @@ as_rtf <- function(x, file = NULL,
   if (!length(columns)) {
     stop("`x` must have at least one display column.", call. = FALSE)
   }
+  row_type <- display$row_type
+  # An empty table shows one "No data" row.
+  if (!nrow(body)) {
+    body[1L, ] <- ""
+    body$label <- .tlg_no_data
+    row_type <- "term"
+  }
   n <- nrow(body)
   font <- paste0("\\f0\\fs", round(2 * font_size))
   page <- .rtf_page(orientation == "landscape")
-  ends <- .rtf_positions(col_widths, length(columns), page$usable)
+  nested <- row_type %in% c("level", "missing")
+  ends <- .rtf_positions(col_widths,
+    .rtf_shares(body, display$headers, nested), page$usable)
   align <- display$alignments
   spanners <- display$spanners
   footnotes <- display$footnotes
+  in_table <- placement == "table" && length(footnotes) > 0L
   titles <- as.character(display$titles)
 
   heading <- .rtf_row(display$headers, ends, align, font,
     top = !length(spanners), bottom = TRUE, bold = TRUE,
-    header = TRUE,
-    keep_next = n > 0L || length(footnotes) > 0L
+    header = TRUE, keep_next = TRUE
   )
-  row_type <- display$row_type
-  nested <- row_type %in% c("level", "missing")
   is_label <- columns == "label"
   # Chain each variable's label to its level and missing rows, and the
-  # last block to the footnotes, but never one block to the next.
-  keep_next <- c(nested[-1L], length(footnotes) > 0L)
+  # last block to footnotes after the table, but never one block to the
+  # next.
+  keep_next <- c(nested[-1L], in_table)
   tabs <- if (decimal) .rtf_decimal_tabs(body, columns, ends, font_size)
   rows <- vapply(seq_len(n), function(i) {
     .rtf_row(lapply(body, `[[`, i), ends, align, font,
@@ -275,18 +338,22 @@ as_rtf <- function(x, file = NULL,
       tabs = if (decimal) tabs[i, ] else NA
     )
   }, character(1L))
-  # Footnotes chain to each other; the last one ends the keep chain.
-  notes <- .rtf_paragraphs(footnotes, font, paste0(
-    "\\keep", ifelse(seq_along(footnotes) < length(footnotes), "\\keepn", ""),
-    "\\sb120"
-  ))
+  # Footnotes after the table chain to each other; the last one ends the
+  # keep chain.
+  notes <- if (in_table) {
+    .rtf_paragraphs(footnotes, font, paste0(
+      "\\keep",
+      ifelse(seq_along(footnotes) < length(footnotes), "\\keepn", ""),
+      "\\sb120"
+    ))
+  }
 
   result <- paste(c(
     "{\\rtf1\\ansi\\deff0\\uc1",
     "{\\fonttbl{\\f0\\fswiss Arial;}}",
     page$setup,
     .rtf_page_header(titles, font),
-    .rtf_page_footer(font),
+    .rtf_page_footer(font, if (!in_table) footnotes),
     if (length(spanners)) .rtf_spanner_row(spanners, columns, ends, font),
     heading,
     rows,

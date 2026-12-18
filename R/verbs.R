@@ -1,7 +1,7 @@
 #' Insert display cells and append their numeric results to the ARD.
 #' @noRd
 .tlg_add_column <- function(x, id, cells, heading, align, after, ard,
-                            meta = x@meta) {
+                            meta = x@meta, map = NULL) {
   if (id %in% names(meta$headers)) {
     stop(sprintf("Column `%s` has already been added.", id), call. = FALSE)
   }
@@ -11,10 +11,16 @@
   ]
   body <- x@table_body
   body[[id]] <- cells
+  state <- x@state
+  if (!is.null(state$ard_cells)) {
+    # `map` gives the row and ARD keys of each value shown in the new column.
+    state$ard_cells <- rbind(state$ard_cells,
+      .tlg_cell_map(map$row, id, map))
+  }
   methods::initialize(
     x,
     table_body = body[c("variable", "row_type", names(meta$headers))],
-    ard = rbind(x@ard, ard), meta = meta
+    ard = rbind(x@ard, ard), meta = meta, state = state
   )
 }
 
@@ -46,9 +52,20 @@
 }
 
 #' Format p-values with display bounds for values near zero and one.
+#'
+#' With `digits` decimals, values below `10^-digits` show as `"<0.001"`
+#' (for 3) and values above `1 - 10^-digits` as `">0.999"`, so a p-value is
+#' never displayed as 0 or 1. Other values use clinical rounding.
 #' @noRd
-.tlg_pvalue <- function(p) {
-  if (p < 0.001) "<0.001" else if (p > 0.999) ">0.999" else sprintf("%.3f", p)
+.tlg_pvalue <- function(p, digits = 3) {
+  bound <- 10^-digits
+  if (p < bound) {
+    paste0("<", .tlg_format_fixed(bound, digits))
+  } else if (p > 1 - bound) {
+    paste0(">", .tlg_format_fixed(1 - bound, digits))
+  } else {
+    .tlg_format_fixed(p, digits)
+  }
 }
 
 # tbl_summary() writes "[k] test" footnotes and "p [k]" cells; tbl_stack()
@@ -83,13 +100,14 @@
 
 #' Insert an overall column from computed results.
 #' @noRd
-.tlg_summary_add_overall <- function(x, cells, ard, n, last, col_label) {
+.tlg_summary_add_overall <- function(x, cells, ard, n, last, col_label,
+                                     map = NULL) {
   meta <- x@meta
   arms <- match(names(meta$Ns), names(meta$headers))
   meta$Ns[["stat_0"]] <- n
   .tlg_add_column(
     x, "stat_0", cells, .tlg_heading(col_label, n), "c",
-    after = if (last) max(arms) else min(arms) - 1L, ard, meta
+    after = if (last) max(arms) else min(arms) - 1L, ard, meta, map
   )
 }
 
@@ -111,7 +129,17 @@
 #' @noRd
 .tlg_summary_add_n <- function(x, ard) {
   n <- stats::setNames(ard$stat_value, ard$variable)
-  .tlg_add_column(x, "n", .tlg_label_cells(x, n), "N", "r", after = 1L, ard)
+  .tlg_add_column(x, "n", .tlg_label_cells(x, n), "N", "r", after = 1L, ard,
+    map = .tlg_label_map(x, ard))
+}
+
+#' Map label-row cells to the one result per variable shown on them.
+#' @noRd
+.tlg_label_map <- function(x, ard) {
+  body <- x@table_body
+  row <- which(body$row_type == "label")
+  keys <- ard[match(body$variable[row], ard$variable), , drop = FALSE]
+  cbind(row = row, keys[.ard_key_columns])
 }
 
 #' Resolve and validate the p-value formatter.
@@ -147,15 +175,19 @@
     result <- results[[v]]
     k <- length(result$parameter)
     parameter <- if (k == 1L) "parameter" else paste0("parameter_", seq_len(k))
+    value <- c(result$p.value, result$statistic, result$parameter)
+    # Tests without a statistic or parameter (Fisher's exact test, a
+    # simulated chi-square df) store no row for it rather than an NA.
+    keep <- c(TRUE, !is.na(value[-1L]))
     .ard_row(
       state$by, NA_character_, v, state$labels[[v]], "test",
-      c("p.value", "statistic", parameter),
+      c("p.value", "statistic", parameter)[keep],
       c(
         "p-value", label(result$statistic_name, "statistic"),
         label(result$parameter_name, parameter)
-      ),
-      c(result$p.value, result$statistic, result$parameter),
-      c("pvalue", "decimal", rep("decimal", k))
+      )[keep],
+      value[keep],
+      c("pvalue", "decimal", rep("decimal", k))[keep]
     )
   }))
   list(ard = ard, annotations = annotations)
@@ -182,7 +214,7 @@
   }, character(1))
   names(cells) <- names(annotations)
   .tlg_add_column(x, "p.value", .tlg_label_cells(x, cells), "p-value", "r",
-    after = length(meta$headers), ard, meta
+    after = length(meta$headers), ard, meta, .tlg_label_map(x, p)
   )
 }
 
@@ -220,7 +252,7 @@
 #'   input unchanged.
 #' @returns An updated \code{\linkS4class{tinyard}} object.
 #' @examples
-#' tab <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+#' tab <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
 #'   overall = TRUE, p = TRUE) |>
 #'   tbl_summary() |>
 #'   modify_header(label = "Baseline characteristic", stat_0 = "All\n(N = {N})") |>

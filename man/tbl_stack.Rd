@@ -51,9 +51,9 @@ Choose overall, test, count, and difference columns in each
 \code{\link{modify_header}()} work on the stacked table.
 }
 \examples{
-demo <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX")) |>
+demo <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX")) |>
   tbl_summary()
-base <- ard_summary(adsl, by = "TRT01A", include = c("WEIGHTBL", "BMIBL")) |>
+base <- ard_summary(adsl, by = "TRT01A", variables = c("WEIGHTBL", "BMIBL")) |>
   tbl_summary()
 stacked <- demo |>
   tbl_stack(base) |>

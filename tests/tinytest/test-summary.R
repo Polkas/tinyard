@@ -84,16 +84,16 @@ measurements <- data.frame(
   unused = Inf,
   eligible = c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE)
 )
-expect_error(ard_summary(measurements, by = "arm", include = "score"),
+expect_error(ard_summary(measurements, by = "arm", variables = "score"),
   "`score` must be finite.*use NA"
 )
 filtered <- ard_summary(subset(measurements, eligible),
-  by = "arm", include = "score"
+  by = "arm", variables = "score"
 ) |>
   tbl_summary(missing = "no",
     statistic = "{N}/{n}/{n_miss}: {mean} ({mean_ci_low}, {mean_ci_high})"
   )
-expect_identical(filtered$table_body$stat_1, "4/2/2: 0.0 (NA, NA)")
+expect_identical(filtered$table_body$stat_1, "4/2/2: 0.0 (NE, NE)")
 
 # Statistics, digits, and types.
 dat <- data.frame(
@@ -110,7 +110,7 @@ cells <- function(x, variable) {
 }
 
 default <- tbl_summary(ard_summary(dat, by = "arm"))
-age_ard <- ard_summary(dat, include = "age")
+age_ard <- ard_summary(dat, variables = "age")
 default_age <- tbl_summary(age_ard)
 expect_identical(
   tbl_summary(age_ard, statistic = NULL)$table_body,
@@ -158,7 +158,7 @@ expect_identical(
 
 # Numeric codes as categories: numeric level order and the label survive.
 typed_ard <- ard_summary(dat,
-  by = "arm", include = c("grade", "age"),
+  by = "arm", variables = c("grade", "age"),
   type = c(grade = "categorical"), overall = TRUE, p = TRUE
 )
 typed <- tbl_summary(typed_ard, overall = FALSE, p = FALSE)
@@ -178,14 +178,14 @@ expect_identical(
   overall$stat_0[overall$variable == "grade"],
   c("", "2 (40.0%)", "1 (20.0%)", "1 (20.0%)", "1 (20.0%)")
 )
-expect_true(is.na(subset(typed_ard, variable == "grade" &
-  stat_name == "statistic")$stat_value))
-common <- tbl_summary(ard_summary(dat, include = c("grade", "sex"),
+expect_identical(nrow(subset(typed_ard, variable == "grade" &
+  stat_name == "statistic")), 0L)
+common <- tbl_summary(ard_summary(dat, variables = c("grade", "sex"),
   type = "categorical"))
 expect_identical(common@state$continuous, c(grade = FALSE, sex = FALSE))
 
 # A scalar `digits` leaves counts whole; named digits override any statistic.
-age_sex <- ard_summary(dat, include = c("age", "sex"))
+age_sex <- ard_summary(dat, variables = c("age", "sex"))
 fmt <- tbl_summary(age_sex,
   statistic = list(age = "{n}: {mean} [{min}-{max}]"),
   digits = list(age = 2, sex = c(n = 1, p = 0))
@@ -202,7 +202,7 @@ expect_identical(shared$table_body$stat_1, c("4/5", "1", "", "3/5", "2/5"))
 stacked_statistic <- list(age = c("{n}", "{mean} ({sd})",
   Range = "{min}, {max}"
 ))
-stacked_ard <- ard_summary(dat, by = "arm", include = "age",
+stacked_ard <- ard_summary(dat, by = "arm", variables = "age",
   overall = TRUE, n = TRUE)
 stacked <- tbl_summary(stacked_ard, missing = "no",
   statistic = stacked_statistic, overall = FALSE, n = FALSE
@@ -233,7 +233,7 @@ expect_identical(named$table_body$label, c("age", "Median", "Missing"))
 expect_identical(named$table_body$stat_1, c("", "55.5", "1"))
 expect_error(
   tbl_summary(age_sex,
-    include = "sex",
+    variables = "sex",
     statistic = list(sex = c("{n}", "{p}"))
   ),
   "`statistic` for `sex` must be one unnamed string"
@@ -251,7 +251,7 @@ dates <- data.frame(
 )
 for (v in names(dates)) {
   expect_error(
-    ard_summary(dates, include = v),
+    ard_summary(dates, variables = v),
     sprintf("`%s` is a date, time, or duration", v)
   )
 }
@@ -299,8 +299,8 @@ expect_error(
 )
 expect_error(ard_summary(all_na, label = c(y = NA)), "label for `y`")
 expect_error(tbl_summary(all_na_ard, missing = "sometimes"), "should be one of")
-expect_error(ard_summary(all_na, include = "z"), "`include` must name")
-expect_error(ard_summary(all_na, include = character()), "`include` must")
+expect_error(ard_summary(all_na, variables = "z"), "`variables` must name")
+expect_error(ard_summary(all_na, variables = character()), "`variables` must")
 expect_error(ard_summary(all_na, by = "z"), "`by` must name")
 expect_error(ard_summary(as.list(all_na)), "`data` must be a data.frame")
 expect_error(ard_summary(all_na, by = "x"), "no non-missing treatment groups")
@@ -312,13 +312,13 @@ expect_identical(
 cont_stats <- unique(ard_continuous(all_na, variables = "y")$stat_name)
 expect_identical(
   tbl_summary(all_na_ard,
-    include = "y",
+    variables = "y",
     statistic = paste0("{", cont_stats, "}", collapse = " ")
   )$table_body$stat_1[[1L]],
-  "2 1 1 50.0 1.0 NA NA NA 1.0 1.0 1.0 0.0 1.0 1.0 NA 1.0"
+  "2 1 1 50.0 1.0 NE NE NE 1.0 1.0 1.0 0.0 1.0 1.0 NE 1.0"
 )
 # Registry statistics are template placeholders with registry labels.
-pk <- tbl_summary(ard_summary(demog, by = "ARM", include = "BMIBL"),
+pk <- tbl_summary(ard_summary(demog, by = "ARM", variables = "BMIBL"),
   statistic = list(BMIBL = c(
     "{geo_mean}", "{cv}",
     "{mean} ({sd})"
@@ -338,7 +338,7 @@ expect_identical(
   )
 )
 expect_error(
-  tbl_summary(ard_summary(demog, include = "AGE"), statistic = "{gmean}"),
+  tbl_summary(ard_summary(demog, variables = "AGE"), statistic = "{gmean}"),
   "Available: .*cv, geo_mean"
 )
 
@@ -349,7 +349,7 @@ pop <- data.frame(
   )
 )
 events <- data.frame(id = c(1L, 1L), soc = "Skin", pt = "Rash")
-ae <- tbl_ae(ard_ae(events, "arm", "id", "soc", "pt", pop))
+ae <- tbl_ae(ard_ae(events, pop, "arm", "id", "soc", "pt"))
 expect_identical(ae$table_body$row_type, c("label", "label", "level"))
 expect_identical(ae$table_body$label, c("Any adverse event", "Skin", "Rash"))
 expect_identical(ae$table_body$stat_1, rep("1 (50.0%)", 3L))
@@ -370,13 +370,13 @@ expect_identical(
   tbl_summary(ard_summary(empty_y, "arm", "y"),
     statistic = list(y = c("{n}", "{mean} ({sd})"))
   )$table_body$stat_2,
-  c("", "0", "NA (NA)")
+  c("", "0", "NE (NE)")
 )
 expect_identical(unname(ae$meta$Ns), c(2L, 2L, 0L))
-expect_identical(ae$ard, subset(ard_ae(events, "arm", "id", "soc", "pt", pop),
+expect_identical(ae$ard, subset(ard_ae(events, pop, "arm", "id", "soc", "pt"),
   stat_name %in% c("n", "p", "N") & !is.na(group_level) &
   startsWith(context, "ae:")))
-no_events <- tbl_ae(ard_ae(events[FALSE, ], "arm", "id", "soc", "pt", pop))
+no_events <- tbl_ae(ard_ae(events[FALSE, ], pop, "arm", "id", "soc", "pt"))
 expect_identical(no_events$table_body$label, "Any adverse event")
 expect_identical(no_events$table_body$stat_1, "0 (0.0%)")
 

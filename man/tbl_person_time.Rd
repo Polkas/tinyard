@@ -14,7 +14,9 @@ other engines are errors.}
 person-time, rates, and confidence limits. Counts are integers.}
 
 \item{column_labels}{Optional character vector of headers named by group
-level (the display column IDs); unnamed groups keep their label.}
+level (for example \code{c(Placebo = "PBO")}) or by display column ID
+(\code{"result_1"}, \code{"result_2"}, ... in group order, the IDs used by
+\code{\link[=modify_header]{modify_header()}}); groups not named keep their level as header.}
 }
 \value{
 A \code{tinyard} table whose \code{ard} holds the displayed results at
@@ -30,11 +32,16 @@ fixed layout over \code{\link[=tbl_from_ard]{tbl_from_ard()}} and calculates not
 Group order and labels come from the ARD design rows. The
 person-time and rate row labels are the stored labels, so they carry
 the follow-up and rate units; the CI label uses the stored confidence
-level. A group with no exposure shows \code{"-"} for its rate. Footnotes
+level. A group with no exposure shows \code{"NE"} for its rate. Footnotes
 describe the counts and the interval method.
 
 The result equals the corresponding \code{\link[=tbl_from_ard]{tbl_from_ard()}} call with a
 \code{cells} map followed by \code{\link[=add_footnote]{add_footnote()}}.
+
+Headers do not include \code{"(N = x)"} by design: the population size is
+the first body row. To add it to a header, use \code{\link[=modify_header]{modify_header()}} with
+the display column IDs, for example
+\code{modify_header(result_1 = "Placebo\\n(N = 86)")}.
 }
 \examples{
 exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]

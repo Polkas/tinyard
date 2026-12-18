@@ -14,7 +14,7 @@ with the maintainers before opening a pull request.
 - Keep changes focused. Prefer base R and public `tinytable` APIs; do not
   add runtime dependencies.
 - Update the relevant help in `man/` and add a focused `tinytest` regression
-  test in `tests/tinytest/` when behavior changes. For statistical changes,
+  test in `tests/tinytest/` when behaviour changes. For statistical changes,
   compare unrounded results against an independent calculation.
 - For a rendering change, name the formats and readers you tested. File
   creation alone does not verify layout or pagination.

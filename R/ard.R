@@ -271,9 +271,9 @@
   stats::quantile(x, prob, type = type, names = FALSE)
 }
 
-#' Compute the requested endpoint of a two-sided 95% t interval.
+#' Compute the requested endpoint of a two-sided t interval for the mean.
 #' @noRd
-.ard_mean_ci <- function(x, side) {
+.ard_mean_ci <- function(x, side, conf.level = 0.95) {
   n <- length(x)
   if (n < 2L) {
     return(NA_real_)
@@ -284,7 +284,7 @@
   if (isTRUE(se == 0 || se < 10 * .Machine$double.eps * abs(center))) {
     return(NA_real_)
   }
-  center + side * stats::qt(0.975, n - 1L) * se
+  center + side * stats::qt(1 - (1 - conf.level) / 2, n - 1L) * se
 }
 
 #' Bundle an ARD statistic's identifier, label, formatter, and function.
@@ -293,31 +293,32 @@
   list(name = name, label = label, fmt_fn = fmt_fn, fun = fun)
 }
 
-# Continuous statistics registry, in ARD row order. Each `fun(x, N, type)`
-# receives the sorted non-missing values `x`, the group record count `N`,
-# and the `stats::quantile()` type, and returns one number (NA when
+# Continuous statistics registry, in ARD row order. Each
+# `fun(x, N, type, conf.level)` receives the sorted non-missing values `x`,
+# the group record count `N`, the `stats::quantile()` type, and the mean
+# confidence level, and returns one number (NA when
 # undefined). To add a statistic, append one `.ard_stat()` entry (its name
 # becomes a `tbl_summary()` placeholder; `fmt_fn` is "integer", "percent", or
 # "decimal"), add a base-R parity test with edge cases to test-ard.R, and
 # list it in the roxygen help for ard_continuous() and tbl_summary().
 .ard_continuous_stats <- list(
-  .ard_stat("N", "N", "integer", function(x, N, type) N),
-  .ard_stat("n", "n", "integer", function(x, N, type) length(x)),
+  .ard_stat("N", "N", "integer", function(x, N, type, conf.level) N),
+  .ard_stat("n", "n", "integer", function(x, N, type, conf.level) length(x)),
   .ard_stat(
     "n_miss", "Missing n", "integer",
-    function(x, N, type) N - length(x)
+    function(x, N, type, conf.level) N - length(x)
   ),
   .ard_stat(
     "p_miss", "Missing (%)", "percent",
-    function(x, N, type) .ard_pct(N - length(x), N)
+    function(x, N, type, conf.level) .ard_pct(N - length(x), N)
   ),
   .ard_stat(
     "mean", "Mean", "decimal",
-    function(x, N, type) if (length(x)) mean(x) else NA_real_
+    function(x, N, type, conf.level) if (length(x)) mean(x) else NA_real_
   ),
   .ard_stat(
     "sd", "SD", "decimal",
-    function(x, N, type) {
+    function(x, N, type, conf.level) {
       if (length(x) > 1L) {
         stats::sd(x)
       } else {
@@ -327,42 +328,43 @@
   ),
   .ard_stat(
     "mean_ci_low", "Mean 95% CI lower", "decimal",
-    function(x, N, type) .ard_mean_ci(x, -1)
+    function(x, N, type, conf.level) .ard_mean_ci(x, -1, conf.level)
   ),
   .ard_stat(
     "mean_ci_high", "Mean 95% CI upper", "decimal",
-    function(x, N, type) .ard_mean_ci(x, 1)
+    function(x, N, type, conf.level) .ard_mean_ci(x, 1, conf.level)
   ),
   .ard_stat(
     "median", "Median", "decimal",
-    function(x, N, type) .ard_quantile(x, 0.5, type)
+    function(x, N, type, conf.level) .ard_quantile(x, 0.5, type)
   ),
   .ard_stat(
     "q25", "Q1", "decimal",
-    function(x, N, type) .ard_quantile(x, 0.25, type)
+    function(x, N, type, conf.level) .ard_quantile(x, 0.25, type)
   ),
   .ard_stat(
     "q75", "Q3", "decimal",
-    function(x, N, type) .ard_quantile(x, 0.75, type)
+    function(x, N, type, conf.level) .ard_quantile(x, 0.75, type)
   ),
-  .ard_stat("iqr", "IQR", "decimal", function(x, N, type) {
+  .ard_stat("iqr", "IQR", "decimal", function(x, N, type, conf.level) {
     .ard_quantile(x, 0.75, type) - .ard_quantile(x, 0.25, type)
   }),
   .ard_stat(
     "min", "Minimum", "decimal",
-    function(x, N, type) if (length(x)) min(x) else NA_real_
+    function(x, N, type, conf.level) if (length(x)) min(x) else NA_real_
   ),
   .ard_stat(
     "max", "Maximum", "decimal",
-    function(x, N, type) if (length(x)) max(x) else NA_real_
+    function(x, N, type, conf.level) if (length(x)) max(x) else NA_real_
   ),
-  .ard_stat("cv", "CV (%)", "percent", function(x, N, type) {
+  .ard_stat("cv", "CV (%)", "decimal", function(x, N, type, conf.level) {
     if (length(x) < 2L || mean(x) == 0) {
       return(NA_real_)
     }
     100 * stats::sd(x) / mean(x)
   }),
-  .ard_stat("geo_mean", "Geometric mean", "decimal", function(x, N, type) {
+  .ard_stat("geo_mean", "Geometric mean", "decimal", function(x, N, type,
+                                                              conf.level) {
     if (!length(x) || any(x <= 0)) {
       return(NA_real_)
     }
@@ -386,12 +388,33 @@
 
 #' Evaluate registered statistics on sorted, non-missing observations.
 #' @noRd
-.ard_summary <- function(x, type) {
+.ard_summary <- function(x, type, conf.level = 0.95) {
   N <- length(x)
   x <- sort(x[!is.na(x)], method = "radix")
   vapply(.ard_continuous_stats, function(stat) {
-    as.numeric(stat$fun(x, N, type))
+    as.numeric(stat$fun(x, N, type, conf.level))
   }, numeric(1))
+}
+
+#' Label continuous statistics, naming the mean confidence level.
+#' @noRd
+.ard_continuous_labels <- function(conf.level) {
+  labels <- .ard_continuous_field("label")
+  level <- sprintf("%s%%", format(100 * conf.level))
+  ci <- match(c("mean_ci_low", "mean_ci_high"), .ard_continuous_field("name"))
+  labels[ci] <- sprintf("Mean %s CI %s", level, c("lower", "upper"))
+  labels
+}
+
+#' Validate one confidence level strictly between 0 and 1.
+#' @noRd
+.ard_check_conf_level <- function(conf.level) {
+  if (!is.numeric(conf.level) || length(conf.level) != 1L ||
+    !is.null(dim(conf.level)) || !is.finite(conf.level) ||
+    conf.level <= 0 || conf.level >= 1) {
+    .ard_stop("`conf.level` must be one number between 0 and 1.")
+  }
+  invisible(conf.level)
 }
 
 #' Compute numeric clinical analysis results
@@ -416,7 +439,12 @@
 #'   is supplied, \code{denom} must be \code{"column"}.
 #' @param include_na By default, missing responses are excluded. If
 #'   \code{TRUE}, a separate missing category is added only if a missing
-#'   response occurs among eligible records. That category contributes to
+#'   response occurs among eligible records. Its \code{context} (the result
+#'   key) is \code{"(Missing)"}; if \code{"(Missing)"} is itself an observed
+#'   category, \code{" [NA]"} is appended until the key is unique (for
+#'   example \code{"(Missing) [NA]"}), so a literal category is never merged
+#'   with missing responses. The same rule names missing grade and preferred
+#'   term rows in \code{ard_ae()}. That category contributes to
 #'   the applicable denominators. Records with missing grouping values
 #'   remain excluded when \code{by} is supplied.
 #' @param strata Optional name of one categorical stratum column. Only
@@ -459,9 +487,15 @@
 #'   \code{NULL}, the columns already hold \code{categories}; blank
 #'   strings are missing.
 #' @param categories Ordered character labels, one for each interval defined
-#'   by \code{breaks}, or the observed categories in order when
-#'   \code{breaks} is \code{NULL}. \code{"min"} and \code{"max"} rules
-#'   then pick the first and last category in this order.
+#'   by \code{breaks} (required with \code{breaks}), or the categories in
+#'   order when \code{breaks} is \code{NULL}. Without \code{breaks} it
+#'   defaults to the factor levels of \code{baseline} then
+#'   \code{post_baseline} (their union, in level order, including unused
+#'   levels), followed by any other observed non-blank values sorted in the
+#'   C locale; for character columns this is simply the sorted observed
+#'   values. Supply it explicitly to fix the clinical order, such as
+#'   \code{c("LOW", "NORMAL", "HIGH")}. \code{"min"} and \code{"max"} rules
+#'   pick the first and last category in this order.
 #' @param sort Order of adverse event rows. \code{"levels"} uses factor
 #'   level order, otherwise sorted values in the C locale.
 #'   \code{"frequency"} orders system organ classes, and preferred terms
@@ -480,18 +514,26 @@
 #'   with \code{reference}. Requires \code{by} with at least two groups.
 #' @param reference For \code{ard_ae()} with \code{difference = TRUE}, the
 #'   reference treatment group; defaults to the first group.
-#' @param conf.level For \code{ard_ae()} with \code{difference = TRUE}, the
-#'   confidence level of the difference intervals, strictly between 0 and 1.
+#' @param conf.level Confidence level, strictly between 0 and 1 (default
+#'   0.95). For \code{ard_continuous()}, the level of the two-sided t
+#'   interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
+#'   \code{ard_ae()} with \code{difference = TRUE}, the level of the
+#'   difference intervals.
 #' @param method For \code{ard_ae()} with \code{difference = TRUE}, the
-#'   interval method: \code{"wald"} (unpooled Wald interval, the default) or
-#'   \code{"newcombe"} (Newcombe hybrid-score interval from two Wilson score
-#'   intervals).
+#'   interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
+#'   interval from two Wilson score intervals) or \code{"wald"} (unpooled
+#'   Wald interval). The Wald interval has zero width when both arms have
+#'   0\% (or both 100\%) incidence, which is common for sparse adverse
+#'   event rows; request it explicitly only when a plan specifies it.
 #' @details Continuous results include the group size (\code{N}), observed count
 #' (\code{n}), missing count (\code{n_miss}), and missing percentage
 #' (\code{p_miss}, using all group records), as well as mean, standard
-#' deviation, the lower and upper limits of the two-sided 95\% t confidence
-#' interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}, as in
-#' \code{\link[stats]{t.test}}), median, quartiles, interquartile range
+#' deviation, the lower and upper limits of the two-sided t confidence
+#' interval for the mean at \code{conf.level} (95\% by default;
+#' \code{mean_ci_low}, \code{mean_ci_high}, as in
+#' \code{\link[stats]{t.test}}, with the level in their \code{stat_label},
+#' for example \code{"Mean 90\% CI lower"}), median, quartiles,
+#' interquartile range
 #' (\code{q75 - q25}),
 #' minimum, maximum, coefficient of variation (\code{cv}, 100 times
 #' \code{sd / mean}, labelled \code{"CV (\%)"}), and geometric mean
@@ -531,8 +573,16 @@
 #' each counted at most once within that class. Every level of a factor
 #' system organ class gives a row; a preferred term row exists only for an
 #' observed class and term pair, and is retained across groups. A record
-#' with a missing class counts only toward the any-event row; a record with
-#' a missing term counts toward its class.
+#' with a missing class counts only toward the any-event row. A record with
+#' a class but a missing term counts toward its class and toward a
+#' missing-term row, placed last within that class (also with
+#' \code{sort = "frequency"}). That row counts subjects with any record in
+#' the class whose term is missing, whether or not they also have named
+#' terms there, so a subject counted in a class row is counted in at least
+#' one of its term rows. It is labelled \code{"(Missing)"}, suffixed with
+#' \code{" [NA]"} if that is a term, and its context encodes the missing
+#' term as \code{-} (for example \code{"ae:pt:4:Skin-"}). Its \code{pt}
+#' value is missing; no literal term is merged with it.
 #'
 #' With \code{grade}, every any-event, class, and term row is followed by one
 #' row per grade level, plus a missing-grade row (labelled
@@ -594,9 +644,28 @@
 #' \code{stat_name} from missing-count rows that \code{\link{tbl_summary}}
 #' adds for the same variable.
 #'
+#' A row with a non-missing \code{group_var} and a missing
+#' \code{group_level} is an across-group result, such as the test
+#' statistic and p-value that \code{\link{ard_summary}(p = TRUE)} stores
+#' with \code{context} \code{"test"}: it compares all levels of
+#' \code{group_var} rather than describing one of them. Rows with both
+#' missing are ungrouped: layout (order) rows, or results of an analysis
+#' without \code{by}. Treatment comparisons have a \code{group_level} of
+#' the form \code{"<group> vs <reference>"}.
+#'
 #' Rows are ordered by variable, observed stratum, context in display order,
 #' group in level order, then statistic. \code{stat_label} and \code{fmt_fn}
-#' are display hints and never part of a result.
+#' are display hints and never part of a result. \code{fmt_fn} names the
+#' display format (\code{"integer"}, \code{"percent"}, \code{"decimal"},
+#' or \code{"pvalue"}); \code{"percent"} marks a proportion on a 0 to 100
+#' scale. The coefficient of variation (\code{cv}), a ratio in percent that
+#' can exceed 100, uses \code{"decimal"}.
+#'
+#' Zero and missing are distinct: a count of zero is \code{0}, while an
+#' undefined statistic (a percentage with a zero denominator, a standard
+#' deviation from one value) is \code{NA}. Combine ARDs from several
+#' producers with \code{\link{bind_ard}()} and save them losslessly with
+#' \code{\link{write_ard_csv}()}.
 #' @section Safety result contexts:
 #' Safety contexts are deterministic and independent of record order. Each
 #' component is written as its UTF-8 byte length, a colon, and its text; a
@@ -624,7 +693,8 @@
 #' It is an internal schema: it is neither a \pkg{cards} object nor a CDISC
 #' Analysis Results Standard dataset, and it claims no conformance to any
 #' version of either. Mapping to a submission model requires a separately
-#' specified and validated transformation.
+#' specified and validated transformation; claim conformance only against
+#' an identified standard version through a validated mapping.
 #'
 #' For comparison, \pkg{cards} supports multiple grouping and stratification
 #' columns, custom summary functions, and external denominators for its
@@ -656,9 +726,9 @@
 #' head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
 #'
 #' # Safety N counts ADSL subjects, including those without ADAE records
-#' ae <- ard_ae(adae,
+#' ae <- ard_ae(adae, saf,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-#'   pt = "AEDECOD", population = saf
+#'   pt = "AEDECOD"
 #' )
 #' any_ae <- subset(ae, context == "ae:any" & !is.na(group_level))
 #' any_ae[key]
@@ -712,12 +782,14 @@
 #' cell("column", include_na = TRUE) # A's missing response increases N to 3
 #' @rdname ard
 #' @export
-ard_continuous <- function(data, by = NULL, variables, quantile_type = 2) {
+ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
+                           conf.level = 0.95) {
   variables <- .ard_variables(data, variables)
   if (!is.numeric(quantile_type) || length(quantile_type) != 1L ||
     !quantile_type %in% 1:9) {
     .ard_stop("`quantile_type` must be one integer from 1 to 9.")
   }
+  .ard_check_conf_level(conf.level)
   stat_name <- .ard_continuous_field("name")
   groups <- .ard_group_info(data, by)
   n_groups <- length(groups$group_level)
@@ -738,13 +810,13 @@ ard_continuous <- function(data, by = NULL, variables, quantile_type = 2) {
       )
     }
     stats <- vapply(
-      rows, function(i) .ard_summary(x[i], quantile_type),
+      rows, function(i) .ard_summary(x[i], quantile_type, conf.level),
       numeric(length(stat_name))
     )
     .ard_row(
       groups$group_var, rep(groups$group_level, each = nrow(stats)),
       variable, variable, "variable", stat_name,
-      .ard_continuous_field("label"), stats,
+      .ard_continuous_labels(conf.level), stats,
       .ard_continuous_field("fmt_fn")
     )
   })
@@ -916,15 +988,54 @@ ard_categorical <- function(data, by = NULL, variables,
       "unstratified results; strata_var must be nonempty when supplied."
     ))
   }
-  if (anyDuplicated(ard[.ard_key_columns])) {
-    return(paste(
+  keys <- .ard_keys(ard)
+  dup <- duplicated(keys)
+  if (any(dup)) {
+    first <- unique(keys[dup])
+    shown <- match(utils::head(first, 3L), keys)
+    return(sprintf(
       paste(
         "ard result keys (group_var, group_level, strata_var,",
-        "strata_level, variable, context, stat_name) must be unique."
-      )
+        "strata_level, variable, context, stat_name) must be unique;",
+        "%d duplicated, including %s."
+      ),
+      length(first),
+      paste(.ard_format_key(ard[shown, , drop = FALSE]), collapse = "; ")
     ))
   }
   NULL
+}
+
+#' Describe ARD result keys for error messages, one string per row.
+#' @noRd
+.ard_format_key <- function(rows) {
+  show <- function(x) ifelse(is.na(x), "NA", sprintf("\"%s\"", x))
+  do.call(sprintf, c(
+    list(paste(
+      "(group_var = %s, group_level = %s, strata_var = %s,",
+      "strata_level = %s, variable = %s, context = %s, stat_name = %s)"
+    )),
+    unname(lapply(rows[.ard_key_columns], show))
+  ))
+}
+
+#' Describe missing, unexpected, or reordered ARD columns.
+#' @noRd
+.ard_columns_problem <- function(have, schema) {
+  missing <- setdiff(schema, have)
+  extra <- setdiff(have, schema)
+  dups <- unique(have[duplicated(have)])
+  parts <- c(
+    if (length(missing)) sprintf("missing %s", paste(missing, collapse = ", ")),
+    if (length(extra)) sprintf("unexpected %s", paste(extra, collapse = ", ")),
+    if (length(dups)) sprintf("duplicated %s", paste(dups, collapse = ", "))
+  )
+  if (!length(parts)) {
+    parts <- sprintf("columns in the wrong order (%s)",
+      paste(have, collapse = ", "))
+  }
+  sprintf("ard must have the ordered columns %s; found %s.",
+    paste(schema, collapse = ", "), paste(parts, collapse = "; "))
 }
 
 # Display rows describe each safety context; they are not part of the ARD.
@@ -974,9 +1085,18 @@ ard_categorical <- function(data, by = NULL, variables,
   soc_levels <- .ard_levels(soc_x)
   pt_levels <- .ard_levels(pt_x)
   n_soc <- length(soc_levels)
-  n_pt <- length(pt_levels)
   soc_i <- match(as.character(soc_x), soc_levels)
-  path <- (soc_i - 1L) * n_pt + match(as.character(pt_x), pt_levels)
+  pt_i <- match(as.character(pt_x), pt_levels)
+  # A record with a class but no term gets a missing-term row in its class,
+  # so every subject counted in a class appears in at least one term row.
+  missing_pt <- !is.na(soc_i) & is.na(pt_i)
+  pt_missing_label <- .ard_missing_context(pt_levels)
+  if (any(missing_pt)) {
+    pt_levels <- c(pt_levels, NA_character_)
+    pt_i[missing_pt] <- length(pt_levels)
+  }
+  n_pt <- length(pt_levels)
+  path <- (soc_i - 1L) * n_pt + pt_i
   paths <- sort(unique(path[!is.na(path)]))
   n_path <- length(paths)
   path_soc <- (paths - 1L) %/% n_pt + 1L
@@ -1013,6 +1133,7 @@ ard_categorical <- function(data, by = NULL, variables,
   soc_rank <- order(order(weight(soc_counts), seq_len(n_soc)))
   ord <- order(
     c(soc_rank, soc_rank[path_soc]), rep(0:1, c(n_soc, n_path)),
+    c(logical(n_soc), is.na(pt_levels[path_pt])),
     c(numeric(n_soc), weight(pt_counts)),
     c(integer(n_soc), path_pt)
   )
@@ -1025,7 +1146,8 @@ ard_categorical <- function(data, by = NULL, variables,
       "ae:pt:%s%s", .ard_key_part(soc_levels[path_soc]),
       .ard_key_part(pt_levels[path_pt])
     )),
-    c(soc_levels, pt_levels[path_pt]), ifelse(is_pt, "pt", "soc"),
+    c(soc_levels, replace(pt_levels[path_pt], is.na(pt_levels[path_pt]),
+      pt_missing_label)), ifelse(is_pt, "pt", "soc"),
     soc = c(soc_levels, soc_levels[path_soc]),
     pt = c(none, pt_levels[path_pt]),
     parent_context = c(none, soc_context[path_soc])
@@ -1074,10 +1196,10 @@ ard_categorical <- function(data, by = NULL, variables,
 
 #' @rdname ard
 #' @export
-ard_ae <- function(data, by = NULL, subject, soc, pt, population,
+ard_ae <- function(data, population, by = NULL, subject, soc, pt,
                    sort = c("levels", "frequency"), grade = NULL,
                    difference = FALSE, reference = NULL, conf.level = 0.95,
-                   method = c("wald", "newcombe")) {
+                   method = c("newcombe", "wald")) {
   .tlg_flag(difference, "difference")
   if (!difference && (!is.null(reference) || !missing(conf.level) ||
     !missing(method))) {
@@ -1161,6 +1283,26 @@ ard_ae <- function(data, by = NULL, subject, soc, pt, population,
       "one per `breaks` interval"
     )
   }
+}
+
+#' Default lab categories: factor levels (baseline then post-baseline),
+#' then other observed non-blank values in C-locale order.
+#' @noRd
+.ard_lab_categories <- function(data, baseline, post_baseline) {
+  .ard_check_data(data)
+  cols <- list(.ard_column(data, baseline, "baseline"),
+    .ard_column(data, post_baseline, "post_baseline"))
+  lv <- unique(unlist(lapply(cols, function(x) {
+    if (is.factor(x)) levels(x) else character()
+  }), use.names = FALSE))
+  seen <- unlist(lapply(cols, as.character), use.names = FALSE)
+  seen <- seen[!is.na(seen) & nzchar(trimws(seen))]
+  out <- c(lv, sort(unique(setdiff(seen, lv)), method = "radix"))
+  out <- out[!is.na(out) & nzchar(trimws(out))]
+  if (!length(out)) {
+    .ard_stop("Supply `categories`: `baseline` and `post_baseline` have no observed categories.")
+  }
+  out
 }
 
 # Without `breaks`, the column already holds categories (as ADaM BNRIND and
@@ -1293,8 +1435,11 @@ ard_ae <- function(data, by = NULL, subject, soc, pt, population,
 #' @rdname ard
 #' @export
 ard_lab_shift <- function(data, population, by = NULL, subject, parameter,
-                          baseline, post_baseline, breaks = NULL, categories,
-                          post_rule = NULL) {
+                          baseline, post_baseline, breaks = NULL,
+                          categories = NULL, post_rule = NULL) {
+  if (is.null(categories) && is.null(breaks)) {
+    categories <- .ard_lab_categories(data, baseline, post_baseline)
+  }
   built <- .ard_lab_shift(
     data, population, by, subject, parameter, baseline,
     post_baseline, breaks, categories, post_rule

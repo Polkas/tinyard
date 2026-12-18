@@ -96,7 +96,7 @@ n_arm <- nlevels(demog$arm)
 expect_identical(cont$stat_name, rep(stat_names, n_arm))
 cv_geo <- match(c("cv", "geo_mean"), cont$stat_name)
 expect_identical(cont$stat_label[cv_geo], c("CV (%)", "Geometric mean"))
-expect_identical(cont$fmt_fn[cv_geo], c("percent", "decimal"))
+expect_identical(cont$fmt_fn[cv_geo], c("decimal", "decimal"))
 expect_identical(cont$stat_label, rep(cont$stat_label[seq_len(k)], n_arm))
 expect_identical(cont$fmt_fn, rep(cont$fmt_fn[seq_len(k)], n_arm))
 # Base-R parity for every statistic and every quantile type, with
@@ -520,23 +520,25 @@ ae_rows <- function(x) {
   }
   out
 }
-ae_full <- ard_ae(events, "arm", "id", "soc", "pt", population)
+ae_full <- ard_ae(events, population, "arm", "id", "soc", "pt")
 ae <- results(ae_full)
 expect_schema(ae_full)
 expect_schema(ae)
 rows <- ae_rows(ae_full)
+# b2's record in "a / b" has no term: it gets a "(Missing)" term row, last
+# in its class, so its class subjects reconcile with the term rows.
 expect_identical(
   rows$row_type,
-  c("any", "soc", "pt", "pt", "soc", "pt", "pt", "soc")
+  c("any", "soc", "pt", "pt", "soc", "pt", "pt", "pt", "soc")
 )
 expect_identical(rows$label, c(
   "Any adverse event", "a", "c", "b / c",
-  "a / b", "e", "c", "Unused SOC"
+  "a / b", "e", "c", "(Missing)", "Unused SOC"
 ))
 expect_identical(unique(ae$context), rows$context)
 expect_identical(
   rows$parent_context[rows$row_type == "pt"],
-  rows$context[c(2L, 2L, 5L, 5L)]
+  rows$context[c(2L, 2L, 5L, 5L, 5L)]
 )
 expect_identical(unique(ae$stat_label), c("Subjects", "%", "Population N"))
 design <- subset(ae_full, context == "design:group")
@@ -545,7 +547,8 @@ expect_equal(design$stat_value[design$stat_name == "N"], c(3, 3, 0))
 expect_false(any(design$stat_name == "reference"))
 for (i in which(rows$row_type != "any")) {
   parts <- decode(rows$context[[i]], paste0("ae:", rows$row_type[[i]], ":"))
-  expect_identical(parts, as.vector(na.omit(c(rows$soc[[i]], rows$pt[[i]]))))
+  expect_identical(parts, c(rows$soc[[i]],
+    if (rows$row_type[[i]] == "pt") rows$pt[[i]]))
 }
 # Independent recount: deduplicate subject/term pairs, join arms by subject.
 arms <- unique(population)
@@ -577,14 +580,14 @@ events_chr <- transform(events, soc = as.character(soc), pt = as.character(pt))
 identity <- c("variable", "row_type", "soc", "pt")
 for (i in list(rev(seq_len(nrow(events_chr))), c(3L, 5L, 7L), integer())) {
   rekeyed <- ard_ae(
-    events_chr[i, ], "arm", "id", "soc", "pt",
-    population[nrow(population):1L, ], "levels"
+    events_chr[i, ], population[nrow(population):1L, ], "arm", "id", "soc",
+    "pt", "levels"
   )
   expect_schema(rekeyed)
   expect_same_contexts(rows, ae_rows(rekeyed), identity)
   expect_identical(rekeyed, ard_ae(
-    events_chr[rev(i), ], "arm", "id",
-    "soc", "pt", population
+    events_chr[rev(i), ], population, "arm",
+    "id", "soc", "pt"
   ))
 }
 # Maximum grade: each subject counts once per term, under its highest grade;
@@ -594,7 +597,7 @@ events_g <- transform(events, grade = factor(
   levels = c("1", "2", "3", "4")
 ))
 graded_full <- ard_ae(
-  events_g, "arm", "id", "soc", "pt", population, "levels",
+  events_g, population, "arm", "id", "soc", "pt", "levels",
   "grade"
 )
 graded <- list(ard = results(graded_full), rows = ae_rows(graded_full))
@@ -606,15 +609,15 @@ row.names(terms) <- NULL
 expect_identical(terms, rows)
 expect_identical(
   g_rows$row_type,
-  as.vector(rbind(rows$row_type, matrix("grade", 5L, 8L)))
+  as.vector(rbind(rows$row_type, matrix("grade", 5L, 9L)))
 )
 expect_identical(
   g_rows$grade[g_rows$row_type == "grade"],
-  rep(grade_levels, 8L)
+  rep(grade_levels, 9L)
 )
 expect_identical(
   g_rows$label[g_rows$row_type == "grade"],
-  rep(c(grade_levels[1:4], "(Missing)"), 8L)
+  rep(c(grade_levels[1:4], "(Missing)"), 9L)
 )
 for (i in which(g_rows$row_type == "grade")) {
   row <- g_rows[i, ]
@@ -662,10 +665,10 @@ ungraded <- graded$ard[graded$ard$variable != "grade", ]
 row.names(ungraded) <- NULL
 expect_identical(ungraded, ae)
 expect_identical(ard_ae(
-  events_g[9:1, ], "arm", "id", "soc", "pt",
-  population, "levels", "grade"
+  events_g[9:1, ], population, "arm", "id", "soc",
+  "pt", "levels", "grade"
 ), graded_full)
-expect_identical(ard_ae(events_g, "arm", "id", "soc", "pt", population,
+expect_identical(ard_ae(events_g, population, "arm", "id", "soc", "pt",
   grade = "grade"
 ), graded_full)
 # Numeric grades sort ascending; no missing grade means no missing row.
@@ -674,22 +677,22 @@ numeric_g <- ard_ae(
     10, 9, 1, 2, 1, 2, 1, 1,
     1
   )),
-  "arm", "id", "soc", "pt", population, "levels", "grade"
+  population, "arm", "id", "soc", "pt", "levels", "grade"
 )
 expect_identical(unique(na.omit(ae_rows(numeric_g)$grade)), c(
   "1", "2", "9",
   "10"
 ))
 expect_identical(get_value(numeric_g, "A", "n", "ae:any:grade:2:10"), 1)
-expect_error(ard_ae(events_g, "arm", "id", "soc", "pt", population,
+expect_error(ard_ae(events_g, population, "arm", "id", "soc", "pt",
   grade = "nope"
 ), "`grade`")
 # Frequency order: descending total subjects, ties in level order.
 reversed <- transform(events, soc = factor(soc, rev(levels(soc))))
-by_levels_full <- ard_ae(reversed, "arm", "id", "soc", "pt", population,
+by_levels_full <- ard_ae(reversed, population, "arm", "id", "soc", "pt",
   "levels")
 by_frequency_full <- ard_ae(
-  reversed, "arm", "id", "soc", "pt", population,
+  reversed, population, "arm", "id", "soc", "pt",
   "frequency"
 )
 by_levels <- list(ard = results(by_levels_full),
@@ -697,24 +700,24 @@ by_levels <- list(ard = results(by_levels_full),
 by_frequency <- list(ard = results(by_frequency_full),
   rows = ae_rows(by_frequency_full))
 expect_identical(
-  by_levels$rows$label[c(2L, 3L, 6L)],
+  by_levels$rows$label[c(2L, 3L, 7L)],
   c("Unused SOC", "a / b", "a")
 )
 expect_identical(
   by_frequency$rows$label,
   c(
     "Any adverse event", "a", "c", "b / c", "a / b", "e", "c",
-    "Unused SOC"
+    "(Missing)", "Unused SOC"
   )
 )
 merged <- merge(by_levels$ard, by_frequency$ard, by = key)
 expect_identical(nrow(merged), nrow(ae))
 expect_identical(merged$stat_value.x, merged$stat_value.y)
 expect_error(
-  ard_ae(events, "arm", "id", "soc", "pt", population, "size"),
+  ard_ae(events, population, "arm", "id", "soc", "pt", "size"),
   "should be one of"
 )
-no_events <- ard_ae(events[FALSE, ], "arm", "id", "soc", "pt", population)
+no_events <- ard_ae(events[FALSE, ], population, "arm", "id", "soc", "pt")
 expect_identical(
   unique(no_events$context[no_events$stat_name == "n"]),
   c("ae:any", sprintf(
@@ -724,15 +727,15 @@ expect_identical(
 )
 expect_identical(get_value(no_events, "A", "p", "ae:any"), 0)
 events$arm <- "B"
-expect_error(ard_ae(events, "arm", "id", "soc", "pt", population), "agree")
+expect_error(ard_ae(events, population, "arm", "id", "soc", "pt"), "agree")
 conflicting <- rbind(population, data.frame(id = "a1", arm = "B"))
 expect_error(
-  ard_ae(events, "arm", "id", "soc", "pt", conflicting),
+  ard_ae(events, conflicting, "arm", "id", "soc", "pt"),
   "unambiguous"
 )
 events$id[1L] <- "unassigned"
 expect_error(
-  ard_ae(events, "arm", "id", "soc", "pt", population),
+  ard_ae(events, population, "arm", "id", "soc", "pt"),
   "present in `population`"
 )
 pooled <- ard_ae(events_chr,

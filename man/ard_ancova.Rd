@@ -6,8 +6,8 @@
 \usage{
 ard_ancova(
   data,
-  response,
   by,
+  response,
   covariates = NULL,
   reference = NULL,
   visit = NULL,
@@ -20,9 +20,12 @@ ard_ancova(
 \item{data}{A data frame with one row per subject (per visit when \code{visit}
 is supplied). Select the population and parameter before calling.}
 
-\item{response}{Name of a numeric response column.}
+\item{by}{Name of a factor, character, logical, or numeric treatment
+column. Unlike the descriptive producers, \code{by} is required: the model
+estimates treatment effects. It follows \code{data} positionally, as in
+every other \verb{ard_*()} producer.}
 
-\item{by}{Name of a factor, character, logical, or numeric treatment column.}
+\item{response}{Name of a numeric response column.}
 
 \item{covariates}{Optional character vector of numeric, factor, character,
 or logical covariate column names, entered additively.}
@@ -113,7 +116,7 @@ mapping to CDISC Analysis Results Standard (ARS) identifiers.
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 results <- ard_ancova(wk8,
-  response = "CHG", by = "TRT01P", covariates = "BASE",
+  by = "TRT01P", response = "CHG", covariates = "BASE",
   reference = "Placebo", describe = c("BASE", "CHG")
 )
 subset(results, context == "ancova:difference")
@@ -127,7 +130,7 @@ stopifnot(isTRUE(all.equal(est, unname(stats::coef(fit)[2:3]))))
 # One fit per post-baseline visit, observed records only.
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, response = "CHG", by = "TRT01P",
+by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
   select = c(strata_level, group_level, stat_value))

@@ -37,7 +37,7 @@ the number is in `stat_value`.
 library(tinyard)
 
 ard <- ard_summary(adsl,
-  by = "TRT01A", include = c("AGE", "SEX"),
+  by = "TRT01A", variables = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"), overall = TRUE, p = TRUE
 )
 results <- ard$variable != "design" &
@@ -73,7 +73,7 @@ column or choosing other statistics. A column that was not computed cannot
 be shown:
 
 ```{r}
-age <- tbl_summary(ard, include = "AGE", overall = FALSE,
+age <- tbl_summary(ard, variables = "AGE", overall = FALSE,
   statistic = "{median} ({q25}, {q75})")
 tryCatch(tbl_summary(ard, difference = TRUE), error = conditionMessage)
 ```

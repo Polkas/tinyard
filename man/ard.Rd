@@ -7,7 +7,13 @@
 \alias{ard_lab_shift}
 \title{Compute numeric clinical analysis results}
 \usage{
-ard_continuous(data, by = NULL, variables, quantile_type = 2)
+ard_continuous(
+  data,
+  by = NULL,
+  variables,
+  quantile_type = 2,
+  conf.level = 0.95
+)
 
 ard_categorical(
   data,
@@ -21,17 +27,17 @@ ard_categorical(
 
 ard_ae(
   data,
+  population,
   by = NULL,
   subject,
   soc,
   pt,
-  population,
   sort = c("levels", "frequency"),
   grade = NULL,
   difference = FALSE,
   reference = NULL,
   conf.level = 0.95,
-  method = c("wald", "newcombe")
+  method = c("newcombe", "wald")
 )
 
 ard_lab_shift(
@@ -43,7 +49,7 @@ ard_lab_shift(
   baseline,
   post_baseline,
   breaks = NULL,
-  categories,
+  categories = NULL,
   post_rule = NULL
 )
 }
@@ -60,6 +66,12 @@ stratified with \code{strata}.}
 \item{quantile_type}{Quantile algorithm, an integer from 1 to 9, passed to
 \code{\link[stats]{quantile}}.}
 
+\item{conf.level}{Confidence level, strictly between 0 and 1 (default
+0.95). For \code{ard_continuous()}, the level of the two-sided t
+interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
+\code{ard_ae()} with \code{difference = TRUE}, the level of the
+difference intervals.}
+
 \item{denom}{Percentage denominator for each categorical variable:
 \code{"column"} counts eligible responses in the group,
 \code{"row"} counts eligible responses in the category across groups,
@@ -70,7 +82,12 @@ is supplied, \code{denom} must be \code{"column"}.}
 
 \item{include_na}{By default, missing responses are excluded. If
 \code{TRUE}, a separate missing category is added only if a missing
-response occurs among eligible records. That category contributes to
+response occurs among eligible records. Its \code{context} (the result
+key) is \code{"(Missing)"}; if \code{"(Missing)"} is itself an observed
+category, \code{" [NA]"} is appended until the key is unique (for
+example \code{"(Missing) [NA]"}), so a literal category is never merged
+with missing responses. The same rule names missing grade and preferred
+term rows in \code{ard_ae()}. That category contributes to
 the applicable denominators. Records with missing grouping values
 remain excluded when \code{by} is supplied.}
 
@@ -97,10 +114,6 @@ cannot be smaller than their total. Missing response records belong in
 this denominator only when \code{include_na = TRUE}. Zero is valid and
 produces a missing percentage when the numerator is also zero.}
 
-\item{subject}{Name of the subject identifier column.}
-
-\item{soc, pt}{Names of the system organ class and preferred term columns.}
-
 \item{population}{A safety population data frame containing the subject
 identifier and, when \code{by} is supplied, the grouping column.
 All record subjects must be in \code{population}. Subject IDs and
@@ -108,6 +121,10 @@ population treatment assignments cannot be missing, and each subject
 must have an unambiguous assignment. If the grouping column is also in
 \code{data}, its values must be non-missing and agree with
 \code{population}.}
+
+\item{subject}{Name of the subject identifier column.}
+
+\item{soc, pt}{Names of the system organ class and preferred term columns.}
 
 \item{sort}{Order of adverse event rows. \code{"levels"} uses factor
 level order, otherwise sorted values in the C locale.
@@ -126,13 +143,12 @@ with \code{reference}. Requires \code{by} with at least two groups.}
 \item{reference}{For \code{ard_ae()} with \code{difference = TRUE}, the
 reference treatment group; defaults to the first group.}
 
-\item{conf.level}{For \code{ard_ae()} with \code{difference = TRUE}, the
-confidence level of the difference intervals, strictly between 0 and 1.}
-
 \item{method}{For \code{ard_ae()} with \code{difference = TRUE}, the
-interval method: \code{"wald"} (unpooled Wald interval, the default) or
-\code{"newcombe"} (Newcombe hybrid-score interval from two Wilson score
-intervals).}
+interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
+interval from two Wilson score intervals) or \code{"wald"} (unpooled
+Wald interval). The Wald interval has zero width when both arms have
+0\% (or both 100\%) incidence, which is common for sparse adverse
+event rows; request it explicitly only when a plan specifies it.}
 
 \item{parameter}{Name of the laboratory parameter column.}
 
@@ -147,9 +163,15 @@ values must be finite and within the endpoints. With the default
 strings are missing.}
 
 \item{categories}{Ordered character labels, one for each interval defined
-by \code{breaks}, or the observed categories in order when
-\code{breaks} is \code{NULL}. \code{"min"} and \code{"max"} rules
-then pick the first and last category in this order.}
+by \code{breaks} (required with \code{breaks}), or the categories in
+order when \code{breaks} is \code{NULL}. Without \code{breaks} it
+defaults to the factor levels of \code{baseline} then
+\code{post_baseline} (their union, in level order, including unused
+levels), followed by any other observed non-blank values sorted in the
+C locale; for character columns this is simply the sorted observed
+values. Supply it explicitly to fix the clinical order, such as
+\code{c("LOW", "NORMAL", "HIGH")}. \code{"min"} and \code{"max"} rules
+pick the first and last category in this order.}
 
 \item{post_rule}{Rule for selecting among distinct observed post-baseline
 results for the same subject and parameter: \code{"first"} or
@@ -175,9 +197,12 @@ variables, adverse event incidence, and laboratory category shifts.
 Continuous results include the group size (\code{N}), observed count
 (\code{n}), missing count (\code{n_miss}), and missing percentage
 (\code{p_miss}, using all group records), as well as mean, standard
-deviation, the lower and upper limits of the two-sided 95\% t confidence
-interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}, as in
-\code{\link[stats]{t.test}}), median, quartiles, interquartile range
+deviation, the lower and upper limits of the two-sided t confidence
+interval for the mean at \code{conf.level} (95\% by default;
+\code{mean_ci_low}, \code{mean_ci_high}, as in
+\code{\link[stats]{t.test}}, with the level in their \code{stat_label},
+for example \code{"Mean 90\% CI lower"}), median, quartiles,
+interquartile range
 (\code{q75 - q25}),
 minimum, maximum, coefficient of variation (\code{cv}, 100 times
 \code{sd / mean}, labelled \code{"CV (\%)"}), and geometric mean
@@ -217,8 +242,16 @@ class then counts subjects at most once, followed by its preferred terms,
 each counted at most once within that class. Every level of a factor
 system organ class gives a row; a preferred term row exists only for an
 observed class and term pair, and is retained across groups. A record
-with a missing class counts only toward the any-event row; a record with
-a missing term counts toward its class.
+with a missing class counts only toward the any-event row. A record with
+a class but a missing term counts toward its class and toward a
+missing-term row, placed last within that class (also with
+\code{sort = "frequency"}). That row counts subjects with any record in
+the class whose term is missing, whether or not they also have named
+terms there, so a subject counted in a class row is counted in at least
+one of its term rows. It is labelled \code{"(Missing)"}, suffixed with
+\code{" [NA]"} if that is a term, and its context encodes the missing
+term as \code{-} (for example \code{"ae:pt:4:Skin-"}). Its \code{pt}
+value is missing; no literal term is merged with it.
 
 With \code{grade}, every any-event, class, and term row is followed by one
 row per grade level, plus a missing-grade row (labelled
@@ -282,9 +315,28 @@ its \code{n}, \code{p}, and \code{N} rows remain distinct by
 \code{stat_name} from missing-count rows that \code{\link{tbl_summary}}
 adds for the same variable.
 
+A row with a non-missing \code{group_var} and a missing
+\code{group_level} is an across-group result, such as the test
+statistic and p-value that \code{\link{ard_summary}(p = TRUE)} stores
+with \code{context} \code{"test"}: it compares all levels of
+\code{group_var} rather than describing one of them. Rows with both
+missing are ungrouped: layout (order) rows, or results of an analysis
+without \code{by}. Treatment comparisons have a \code{group_level} of
+the form \code{"<group> vs <reference>"}.
+
 Rows are ordered by variable, observed stratum, context in display order,
 group in level order, then statistic. \code{stat_label} and \code{fmt_fn}
-are display hints and never part of a result.
+are display hints and never part of a result. \code{fmt_fn} names the
+display format (\code{"integer"}, \code{"percent"}, \code{"decimal"},
+or \code{"pvalue"}); \code{"percent"} marks a proportion on a 0 to 100
+scale. The coefficient of variation (\code{cv}), a ratio in percent that
+can exceed 100, uses \code{"decimal"}.
+
+Zero and missing are distinct: a count of zero is \code{0}, while an
+undefined statistic (a percentage with a zero denominator, a standard
+deviation from one value) is \code{NA}. Combine ARDs from several
+producers with \code{\link{bind_ard}()} and save them losslessly with
+\code{\link{write_ard_csv}()}.
 }
 
 \section{Safety result contexts}{
@@ -318,7 +370,8 @@ types and numeric \code{stat_value}, without list columns or attributes.
 It is an internal schema: it is neither a \pkg{cards} object nor a CDISC
 Analysis Results Standard dataset, and it claims no conformance to any
 version of either. Mapping to a submission model requires a separately
-specified and validated transformation.
+specified and validated transformation; claim conformance only against
+an identified standard version through a validated mapping.
 
 For comparison, \pkg{cards} supports multiple grouping and stratification
 columns, custom summary functions, and external denominators for its
@@ -339,9 +392,9 @@ head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
 head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
 
 # Safety N counts ADSL subjects, including those without ADAE records
-ae <- ard_ae(adae,
+ae <- ard_ae(adae, saf,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf
+  pt = "AEDECOD"
 )
 any_ae <- subset(ae, context == "ae:any" & !is.na(group_level))
 any_ae[key]

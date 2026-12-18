@@ -228,11 +228,11 @@ expect_identical(
 expect_error(tbl_summary(dat_ard, overall_last = NA),
   "`overall_last` must be TRUE or FALSE")
 expect_error(
-  ard_summary(dat, include = "AGE", overall = TRUE),
+  ard_summary(dat, variables = "AGE", overall = TRUE),
   "require a grouping column"
 )
 expect_identical(
-  tbl_summary(ard_summary(dat, include = "AGE", n = TRUE))$table_body$n,
+  tbl_summary(ard_summary(dat, variables = "AGE", n = TRUE))$table_body$n,
   c("5", "")
 )
 
@@ -252,8 +252,8 @@ fisher <- tbl_summary(ard_summary(
   by = "ARM", p = TRUE
 ))
 fisher_ard <- subset(fisher$ard, context == "test")
-expect_identical(fisher_ard$stat_label[-1L], c("statistic", "parameter"))
-expect_true(all(is.na(fisher_ard$stat_value[-1L])))
+# Fisher's exact test has no statistic or parameter, so only p.value is kept.
+expect_identical(fisher_ard$stat_name, "p.value")
 # Default p-value cells: bounded below 0.001 and above 0.999, else 3 dp.
 p_cell <- function(tab) sub(" \\[[0-9]+\\]$", "", tab$table_body$p.value[[1L]])
 expect_identical(p_cell(fisher), ">0.999")

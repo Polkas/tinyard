@@ -98,7 +98,8 @@
   rows <- ard[ard$context %in% .ard_design_group_context &
     ard$variable %in% "design", , drop = FALSE]
   if (!nrow(rows)) {
-    .ard_stop("`ard` has no group design rows; create it with `%s()`.",
+    .ard_stop(
+      "`ard` has no group design rows; pass the full ARD returned by `%s()`.",
       producer)
   }
   if (length(unique(rows$group_var)) != 1L ||
@@ -146,13 +147,16 @@
 #' With `variables = TRUE` return the variable order ("design:variable"),
 #' otherwise the display-row order. Columns: variable, variable_label,
 #' context, label, strata_var, strata_level, order. Returns zero rows when
-#' none are stored.
+#' none are stored. `select`, if given, is a function of the contexts that
+#' keeps only the order rows of one analysis, so an ARD combined with
+#' `bind_ard()` can hold several independently numbered layouts.
 #' @noRd
-.ard_design_order_info <- function(ard, variables = FALSE) {
+.ard_design_order_info <- function(ard, variables = FALSE, select = NULL) {
   use <- ard$stat_name %in% "order" & is.na(ard$group_var) &
     is.na(ard$group_level) & !ard$variable %in% "design"
   is_variable <- ard$context %in% .ard_design_variable_context
   use <- use & if (variables) is_variable else !is_variable
+  if (!is.null(select)) use <- use & select(ard$context)
   rows <- ard[use, , drop = FALSE]
   info <- data.frame(variable = rows$variable,
     variable_label = rows$variable_label, context = rows$context,
@@ -215,7 +219,8 @@
   }
   ard <- .ard_restore_types(ard)
   if (!identical(names(ard), names(.ard_schema()))) {
-    .ard_stop("`ard` is not an ARD (raw data?); %s.", hint)
+    .ard_stop("`ard` is not an ARD (raw data?); %s. Problem: %s", hint,
+      .ard_columns_problem(names(ard), names(.ard_schema())))
   }
   problem <- .tlg_ard_problem(ard)
   if (!is.null(problem)) .ard_stop("Invalid `ard`: %s", problem)
@@ -244,8 +249,9 @@
   if (!.tlg_text_vector(column_labels) || !length(column_labels) ||
     is.null(ids) || anyNA(ids) || anyDuplicated(ids) ||
     !all(ids %in% names(defaults))) {
-    .ard_stop("`column_labels` must be a character vector named by display column IDs: %s.",
-      paste(names(defaults), collapse = ", "))
+    .ard_stop("`column_labels` must be a character vector named by column keys (%s) or display column IDs (%s).",
+      paste(names(defaults), collapse = ", "),
+      paste0("result_", seq_along(defaults), collapse = ", "))
   }
   defaults[ids] <- column_labels
   defaults

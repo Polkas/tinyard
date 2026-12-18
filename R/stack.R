@@ -43,19 +43,13 @@
   dup <- anyDuplicated(keys)
   if (dup) {
     source <- rep(seq_along(ards), vapply(ards, nrow, integer(1)))
-    row <- ard[dup, .ard_key_columns]
     stop(
       sprintf(
         paste(
-          "Tables %d and %d both contain the ARD result",
-          paste(
-            "(group_var = %s, group_level = %s, strata_var = %s,",
-            "strata_level = %s, variable = %s, context = %s,",
-            "stat_name = %s); stacked tables must summarize distinct results."
-          )
-        ), source[[match(keys[[dup]], keys)]], source[[dup]], row$group_var,
-        row$group_level, row$strata_var, row$strata_level, row$variable,
-        row$context, row$stat_name
+          "Tables %d and %d both contain the ARD result %s;",
+          "stacked tables must summarize distinct results."
+        ), source[[match(keys[[dup]], keys)]], source[[dup]],
+        .ard_format_key(ard[dup, , drop = FALSE])
       ),
       call. = FALSE
     )
@@ -144,9 +138,9 @@
 #' \code{\link{modify_header}()} work on the stacked table.
 #' @returns A validated \code{\linkS4class{tinyard}} object.
 #' @examples
-#' demo <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX")) |>
+#' demo <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX")) |>
 #'   tbl_summary()
-#' base <- ard_summary(adsl, by = "TRT01A", include = c("WEIGHTBL", "BMIBL")) |>
+#' base <- ard_summary(adsl, by = "TRT01A", variables = c("WEIGHTBL", "BMIBL")) |>
 #'   tbl_summary()
 #' stacked <- demo |>
 #'   tbl_stack(base) |>
@@ -176,5 +170,16 @@ tbl_stack <- function(...) {
     unique(unlist(lapply(tbls, function(x) x@meta$titles)))
   )
   meta$footnotes <- notes$footnotes
-  .new_tinyard(body, .tlg_stack_ard(tbls), meta, list(kind = "stack"))
+  state <- list(kind = "stack")
+  maps <- lapply(tbls, function(x) x@state[["ard_cells"]])
+  if (!any(vapply(maps, is.null, logical(1)))) {
+    offsets <- cumsum(c(0L, vapply(tbls, function(x) nrow(x@table_body),
+      integer(1))))
+    state$ard_cells <- do.call(rbind, Map(function(map, offset) {
+      map$row <- map$row + offset
+      map
+    }, maps, offsets[seq_along(tbls)]))
+    rownames(state$ard_cells) <- NULL
+  }
+  .new_tinyard(body, .tlg_stack_ard(tbls), meta, state)
 }

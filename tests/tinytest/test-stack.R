@@ -4,13 +4,13 @@ stack_data <- data.frame(
   sex = factor(c("F", "M", "F", "M", "M", "F", "F", "M")),
   done = factor(c("Yes", "No", "Yes", "Yes", "Yes", "Yes", "No", "Yes"))
 )
-demo_ard <- ard_summary(stack_data, by = "arm", include = c("age", "sex"),
+demo_ard <- ard_summary(stack_data, by = "arm", variables = c("age", "sex"),
   n = TRUE)
 demo <- tbl_summary(demo_ard, n = FALSE) |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2")) |>
   add_title("Table 1") |>
   add_footnote("Safety population.")
-dispo_ard <- ard_summary(stack_data, by = "arm", include = "done",
+dispo_ard <- ard_summary(stack_data, by = "arm", variables = "done",
   n = TRUE, p = TRUE)
 dispo <- tbl_summary(dispo_ard, n = FALSE, p = FALSE) |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2")) |>
@@ -74,11 +74,11 @@ expect_error(
   "Table 2 has display columns label, stat_1, stat_2, p.value"
 )
 expect_error(
-  tbl_stack(demo, tbl_summary(ard_summary(stack_data, include = "done"))),
+  tbl_stack(demo, tbl_summary(ard_summary(stack_data, variables = "done"))),
   "Table 2 has display columns"
 )
 fewer <- tbl_summary(ard_summary(stack_data[-1L, ], by = "arm",
-  include = "done"))
+  variables = "done"))
 expect_error(tbl_stack(demo, fewer), "Table 2 has column Ns that differ")
 relabelled <- modify_header(dispo, stat_1 = "Arm A")
 expect_error(
@@ -108,25 +108,26 @@ expect_identical(
 expect_error(
   tbl_stack(demo, dispo, demo),
   paste(
-    "Tables 1 and 3 both contain the ARD result (group_var = arm,",
-    "group_level = A, strata_var = NA, strata_level = NA, variable = age"
+    "Tables 1 and 3 both contain the ARD result (group_var = \"arm\",",
+    "group_level = \"A\", strata_var = NA, strata_level = NA,",
+    "variable = \"age\""
   ),
   fixed = TRUE
 )
 
 # A missing group variable and an actual column named "NA" are distinct keys.
-pooled <- tbl_summary(ard_summary(stack_data, include = "age"))
+pooled <- tbl_summary(ard_summary(stack_data, variables = "age"))
 na_group <- stack_data
 na_group[["NA"]] <- "Overall"
-grouped <- tbl_summary(ard_summary(na_group, by = "NA", include = "age"))
+grouped <- tbl_summary(ard_summary(na_group, by = "NA", variables = "age"))
 expect_identical(
   tbl_stack(pooled, grouped)$ard,
   `rownames<-`(rbind(pooled$ard, grouped$ard), NULL)
 )
 
-p_age <- tbl_summary(ard_summary(stack_data, by = "arm", include = "age",
+p_age <- tbl_summary(ard_summary(stack_data, by = "arm", variables = "age",
   p = TRUE))
-p_sex <- tbl_summary(ard_summary(stack_data, by = "arm", include = "sex",
+p_sex <- tbl_summary(ard_summary(stack_data, by = "arm", variables = "sex",
   p = TRUE, test = "fisher.test"
 ))
 # Markers are renumbered so every cell points at its own test.
@@ -157,7 +158,7 @@ expect_identical(
 
 # Identical tests share one marker; plain notes keep their positions.
 p_wt <- tbl_summary(ard_summary(transform(stack_data, wt = age / 2),
-  by = "arm", include = "wt", p = TRUE
+  by = "arm", variables = "wt", p = TRUE
 )) |>
   add_footnote("Weight in kg.")
 expect_identical(

@@ -101,7 +101,7 @@ dat <- data.frame(
   ))
 )
 tab <- tbl_summary(ard_summary(dat, by = "arm", difference = TRUE,
-  conf.level = 0.9))
+  conf.level = 0.9, method = "wald"))
 arms <- split(dat$score, dat$arm)
 stats_of <- function(x, ref) {
   t <- t.test(x, ref, conf.level = 0.9)
@@ -182,7 +182,8 @@ key <- c(
   "variable", "context", "stat_name"
 )
 expect_false(anyDuplicated(tab$ard[key]) > 0L)
-plain_ard <- tbl_summary(ard_summary(dat, by = "arm"))$ard
+# conf.level also sets the mean CI level of the summaries.
+plain_ard <- tbl_summary(ard_summary(dat, by = "arm", conf.level = 0.9))$ard
 expect_identical(
   `rownames<-`(tab$ard[seq_len(nrow(plain_ard)), ], NULL),
   `rownames<-`(plain_ard, NULL)
@@ -194,7 +195,7 @@ zero <- data.frame(
   y = factor(c("No", "No", "Yes", "No"))
 )
 z <- tbl_summary(ard_summary(zero, by = "arm", difference = TRUE,
-  reference = "B"), missing = "no", difference_digits = 2
+  reference = "B", method = "wald"), missing = "no", difference_digits = 2
 )
 near(vapply(c("estimate", "conf.low", "conf.high"), function(s) {
   diff_value(z, "A vs B", "y", "difference:Yes", s)
@@ -203,7 +204,7 @@ expect_identical(diff_value(z, "A vs B", "x", "difference", "estimate"), -3.5)
 for (s in c("conf.low", "conf.high")) {
   expect_identical(diff_value(z, "A vs B", "x", "difference", s), NA_real_)
 }
-expect_identical(z$table_body$diff_1[[1L]], "-3.50 (NA, NA)")
+expect_identical(z$table_body$diff_1[[1L]], "-3.50 (NE, NE)")
 expect_identical(
   z$meta$headers[["diff_1"]],
   "Difference (95% CI)\nA vs B"
@@ -249,8 +250,8 @@ ae <- data.frame(
   id = c(1, 2, 2, 4, 6), soc = c("S1", "S1", "S2", "S1", "S2"),
   pt = c("a", "a", "b", "c", "b")
 )
-a <- tbl_ae(ard_ae(ae, "arm", "id", "soc", "pt", pop,
-  difference = TRUE, reference = "Pbo"
+a <- tbl_ae(ard_ae(ae, pop, "arm", "id", "soc", "pt",
+  difference = TRUE, reference = "Pbo", method = "wald"
 ))
 expect_identical(names(a$meta$headers), c(
   "label", "stat_1", "stat_2",
@@ -287,6 +288,6 @@ diff_ard <- ard_summary(dat, by = "arm", difference = TRUE)
 expect_error(tbl_summary(diff_ard, difference_digits = c(p = 1)), "unknown")
 expect_error(tbl_summary(diff_ard, difference_digits = -1), "nonnegative")
 expect_error(
-  ard_ae(ae, NULL, "id", "soc", "pt", pop, difference = TRUE),
+  ard_ae(ae, pop, NULL, "id", "soc", "pt", difference = TRUE),
   "two treatment groups"
 )

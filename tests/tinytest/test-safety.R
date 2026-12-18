@@ -2,7 +2,7 @@
 # only display the ARD.
 safety_ard_parity <- function(actual, expected) {
   qc <- compare_ard(actual, expected, tolerance = 1e-10)
-  expect_identical(unname(vapply(qc, nrow, integer(1))), c(0L, 0L, 0L))
+  expect_true(qc$ok)
 }
 
 safety_values <- function(ard, arm, contexts, stat) {
@@ -118,8 +118,8 @@ events <- data.frame(
 )
 ae_ard <- ard_ae(events, by = "arm", subject = "id", soc = "soc", pt = "pt",
   population = safety_pop, sort = "frequency", grade = "grade")
-expect_identical(ae_ard, ard_ae(events, "arm", "id", "soc", "pt",
-  safety_pop, "frequency", "grade"))
+expect_identical(ae_ard, ard_ae(events, safety_pop, "arm", "id", "soc",
+  "pt", "frequency", "grade"))
 path <- tempfile(fileext = ".rds")
 saveRDS(ae_ard, path)
 ae_view <- tbl_ae(readRDS(path))
@@ -137,7 +137,7 @@ expect_identical(ae_view$table_body$stat_3[[1L]], "0")
 # Treatment differences are computed by ard_ae() and only shown by tbl_ae().
 diff_ard <- ard_ae(events, by = "arm", subject = "id", soc = "soc",
   pt = "pt", population = safety_pop, sort = "frequency", grade = "grade",
-  difference = TRUE, reference = "Control")
+  difference = TRUE, reference = "Control", method = "wald")
 reference <- subset(diff_ard, context == "design:group" &
   stat_name == "reference")
 expect_equal(reference$stat_value, c(1, 0, 0))

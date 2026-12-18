@@ -4,7 +4,8 @@ reference <- production[c(
   "context", "stat_name", "stat_value"
 )]
 clean <- compare_ard(production, reference[rev(seq_len(nrow(reference))), ])
-expect_true(all(vapply(clean, nrow, integer(1)) == 0L))
+expect_true(all(vapply(clean[1:3], nrow, integer(1)) == 0L))
+expect_true(clean$ok)
 expect_identical(compare_ard(production[FALSE, ], reference)$missing, reference)
 
 actual <- reference[reference$stat_name != "max", ]
@@ -51,3 +52,48 @@ bad_strata$strata_level[1L] <- "North"
 expect_error(compare_ard(bad_strata, qc), "strata_var and strata_level")
 expect_error(compare_ard(edge, qc[-1L]), "missing required columns")
 expect_error(compare_ard(edge, qc, tolerance = -1), "nonnegative")
+
+# difference column, ok flag, and relative tolerance
+expect_identical(diff$changed$difference, 1)
+expect_false(diff$ok)
+expect_identical(names(diff), c("missing", "extra", "changed", "ok"))
+big <- transform(reference, stat_value = stat_value * 1e12)
+near <- transform(big, stat_value = stat_value * (1 + 1e-13))
+expect_false(compare_ard(near, big)$ok)
+expect_true(compare_ard(near, big, tolerance = 1e-12, relative = TRUE)$ok)
+expect_false(compare_ard(near, big, tolerance = 1e-14, relative = TRUE)$ok)
+zero <- transform(reference[1L, ], stat_value = 0)
+expect_false(compare_ard(transform(zero, stat_value = 1e-300), zero,
+  relative = TRUE)$ok)
+expect_error(compare_ard(edge, qc, relative = NA), "TRUE or FALSE")
+expect_identical(names(compare_ard(edge, qc)$changed),
+  c(names(edge)[1:7], "actual", "expected", "difference"))
+
+# CSV readers return all-missing text columns as logical NA.
+csv_like <- reference
+csv_like$group_var <- NA
+csv_like$strata_var <- NA
+csv_like$strata_level <- NA
+expect_true(compare_ard(csv_like, reference)$ok)
+csv_like$stat_value <- NA
+expect_identical(nrow(compare_ard(csv_like, reference)$changed),
+  nrow(reference))
+expect_error(compare_ard(transform(reference, variable = 1), reference),
+  "key columns must be character vectors; not character: variable")
+expect_error(compare_ard(transform(reference, stat_value = "1"), reference),
+  "numeric stat_value vector, not character")
+
+# A table object gets a hint; its $ard has no layout rows.
+qc_tab <- tbl_summary(ard_summary(adsl, by = "TRT01A", variables = "AGE"))
+expect_error(compare_ard(qc_tab, reference), "pass `x\\$ard`")
+full <- ard_summary(adsl, by = "TRT01A", variables = "AGE")
+layout <- compare_ard(qc_tab$ard, full)
+expect_true(nrow(layout$missing) > 0L)
+is_layout <- function(x) {
+  x$variable == "design" | (is.na(x$group_var) & is.na(x$group_level) &
+    x$stat_name %in% c("order", "continuous"))
+}
+expect_true(all(is_layout(layout$missing)))
+expect_true(compare_ard(qc_tab$ard, full[!is_layout(full), ])$ok)
+expect_error(compare_ard(rbind(edge, edge[1L, ]), qc),
+  "1 duplicated, including \\(group_var = NA, group_level = \"Overall\"")

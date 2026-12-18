@@ -20,7 +20,7 @@ run <- function(command, args) {
 }
 
 demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
-  by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
+  by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 ) |>
@@ -30,8 +30,8 @@ demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
 
 saf <- adsl[adsl$SAFFL == "Y", ]
 safety <- ard_ae(adae[adae$TRTEMFL == "Y", ],
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"
 ) |>
   tbl_ae() |>
   add_title("Treatment-emergent adverse events") |>

@@ -20,7 +20,7 @@ library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
 demographics <- ard_summary(itt,
-  by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
+  by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 )
@@ -66,7 +66,7 @@ derived in ADVS.
 sbp8 <- advs[advs$PARAMCD == "SYSBP" & advs$AVISIT == "Week 8" &
   advs$SAFFL == "Y", ]
 vitals_ard <- ard_summary(sbp8,
-  by = "TRT01A", include = c("BASE", "AVAL", "CHG"),
+  by = "TRT01A", variables = c("BASE", "AVAL", "CHG"),
   label = c(BASE = "Baseline", AVAL = "Week 8", CHG = "Change from baseline")
 )
 vitals <- tbl_summary(vitals_ard, statistic = "{mean} ({sd})") |>
@@ -90,7 +90,7 @@ treatment (`TRT01P`); the change estimates use Welch confidence intervals.
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 cognition_ard <- ard_summary(wk8,
-  by = "TRT01P", include = "CHG", label = c(CHG = "Change from baseline"),
+  by = "TRT01P", variables = "CHG", label = c(CHG = "Change from baseline"),
   difference = TRUE, reference = "Placebo"
 )
 cognition <- tbl_summary(cognition_ard) |>
@@ -113,7 +113,7 @@ build it with `tbl_from_ard()` as described in the
 [custom analyses vignette](custom-analyses.html).
 
 ```{r}
-ancova_ard <- ard_ancova(wk8, "CHG", "TRT01P",
+ancova_ard <- ard_ancova(wk8, "TRT01P", "CHG",
   covariates = "BASE", reference = "Placebo"
 )
 ancova <- tbl_ancova(ancova_ard) |>
@@ -151,7 +151,7 @@ block of rows per visit.
 ```{r}
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "CHG", "TRT01P",
+by_visit <- ard_ancova(observed, "TRT01P", "CHG",
   covariates = "BASE", reference = "Placebo", visit = "AVISIT"
 )
 tbl_ancova(by_visit)
@@ -174,7 +174,7 @@ the follow-up time for an event-rate analysis.
 ```{r}
 duration <- adex[adex$PARAMCD == "TRTDUR" & adex$SAFFL == "Y", ]
 exposure_ard <- ard_summary(duration,
-  by = "TRT01A", include = "AVAL", label = c(AVAL = "Treatment duration (days)"),
+  by = "TRT01A", variables = "AVAL", label = c(AVAL = "Treatment duration (days)"),
   overall = TRUE, p = TRUE
 )
 exposure <- tbl_summary(exposure_ard,
@@ -189,8 +189,8 @@ exposure
 
 The HTML example adds the teal header used in the README before saving.
 RTF and the numeric CSV are written separately. The ARD is all you need to
-rebuild a table later, so save it as RDS or CSV. When reading the CSV back,
-read every column as text and convert `stat_value` to numbers. Replace
+rebuild a table later, so save it as RDS or as CSV with `write_ard_csv()`,
+which `read_ard_csv()` reads back exactly, with its column types. Replace
 `tempdir()` with your output directory to keep the files.
 
 ```{r}
@@ -200,12 +200,9 @@ display <- as_tinytable(tab) |>
 invisible(tinytable::save_tt(display,
   file.path(out, "demographics.html"), overwrite = TRUE))
 as_rtf(exposure, file.path(out, "exposure.rtf"))
-utils::write.csv(demographics, file.path(out, "demographics-ard.csv"),
-  row.names = FALSE)
-saved <- utils::read.csv(file.path(out, "demographics-ard.csv"),
-  colClasses = "character")
-saved$stat_value <- as.numeric(saved$stat_value)
-tbl_summary(saved, include = "AGE", statistic = "{median}", p = FALSE)
+write_ard_csv(demographics, file.path(out, "demographics-ard.csv"))
+saved <- read_ard_csv(file.path(out, "demographics-ard.csv"))
+tbl_summary(saved, variables = "AGE", statistic = "{median}", p = FALSE)
 ```
 
 ## Next steps

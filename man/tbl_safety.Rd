@@ -22,7 +22,8 @@ error.}
 
 \item{difference_digits}{Decimal places for treatment differences: one
 nonnegative whole number, or a vector named by \code{estimate}, \code{conf.low},
-and \code{conf.high}. Defaults to one decimal place.}
+and \code{conf.high}. Defaults to one decimal place; for example,
+\code{difference_digits = 4} shows four. \code{tbl_ae()} shows no p-values.}
 }
 \value{
 A \code{\linkS4class{tinyard}} object. Its \code{ard} holds the
@@ -60,9 +61,9 @@ the display.
 \examples{
 # Denominators come from the ADSL safety population, not from ADAE
 saf <- adsl[adsl$SAFFL == "Y", ]
-ae_ard <- ard_ae(adae,
+ae_ard <- ard_ae(adae, saf,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf, grade = "AESEV"
+  pt = "AEDECOD", grade = "AESEV"
 )
 ae <- tbl_ae(ae_ard)
 head(ae$table_body)
@@ -73,9 +74,9 @@ n <- subset(ae_ard, stat_name == "n" &
 stopifnot(n$stat_value == table(saf$TRT01A[saf$USUBJID \%in\% ids]))
 
 # Risk differences against placebo, computed with the ARD
-ard_ae(adae,
+ard_ae(adae, saf,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD", population = saf,
+  pt = "AEDECOD",
   difference = TRUE, reference = "Placebo"
 ) |>
   tbl_ae()

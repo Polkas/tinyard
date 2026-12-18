@@ -196,8 +196,11 @@
 #'
 #' @param data A data frame with one row per subject (per visit when `visit`
 #'   is supplied). Select the population and parameter before calling.
+#' @param by Name of a factor, character, logical, or numeric treatment
+#'   column. Unlike the descriptive producers, `by` is required: the model
+#'   estimates treatment effects. It follows `data` positionally, as in
+#'   every other `ard_*()` producer.
 #' @param response Name of a numeric response column.
-#' @param by Name of a factor, character, logical, or numeric treatment column.
 #' @param covariates Optional character vector of numeric, factor, character,
 #'   or logical covariate column names, entered additively.
 #' @param reference Optional label of the reference arm; a length-1 non-missing
@@ -269,7 +272,7 @@
 #' wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 #' results <- ard_ancova(wk8,
-#'   response = "CHG", by = "TRT01P", covariates = "BASE",
+#'   by = "TRT01P", response = "CHG", covariates = "BASE",
 #'   reference = "Placebo", describe = c("BASE", "CHG")
 #' )
 #' subset(results, context == "ancova:difference")
@@ -283,7 +286,7 @@
 #' # One fit per post-baseline visit, observed records only.
 #' observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-#' by_visit <- ard_ancova(observed, response = "CHG", by = "TRT01P",
+#' by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
 #'   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 #' subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
 #'   select = c(strata_level, group_level, stat_value))
@@ -293,11 +296,17 @@
 #' @seealso [tbl_ancova()] to display the results; [ard_model()]
 #' @md
 #' @export
-ard_ancova <- function(data, response, by, covariates = NULL, reference = NULL,
-                       visit = NULL, describe = NULL,
+ard_ancova <- function(data, by, response, covariates = NULL,
+                       reference = NULL, visit = NULL, describe = NULL,
                        weights = c("equal", "proportional"),
                        conf.level = 0.95) {
   .ard_check_data(data)
+  if (missing(by) || is.null(by)) {
+    .ard_stop("`by` must name the treatment column; `ard_ancova()` estimates treatment effects.")
+  }
+  if (missing(response)) {
+    .ard_stop("`response` must name a numeric column.")
+  }
   y <- .ard_column(data, response, "response")
   treatment <- .ard_column(data, by, "by")
   if (!nzchar(response) || !.tlg_numeric_vector(y)) {

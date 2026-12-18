@@ -22,12 +22,14 @@
 #' @slot meta Display metadata: \code{headers}, \code{alignments},
 #'   \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns}.
 #' @slot state Internal state used by table verbs; not part of the
-#'   public \code{$} interface.
+#'   public \code{$} interface. Read its cell map with
+#'   \code{\link{trace_ard}()}.
 #' @details Each display row must refer to a variable in the ARD unless it
 #'   is a heading (a \code{label} row with no nonempty cells outside
-#'   \code{label}). This is a variable-level check, not a cell-by-cell
-#'   mapping. Summary tables also validate the variable state used to place
-#'   treatment differences.
+#'   \code{label}). Tables built by tinyard also record which ARD results
+#'   each displayed cell shows; every nonempty result cell must map to
+#'   results kept in \code{ard}. Summary tables also validate the variable
+#'   state used to place treatment differences.
 #' @section Methods:
 #' \describe{
 #'   \item{\code{$}}{Read-only access to \code{ard}, \code{table_body}, and
@@ -42,7 +44,7 @@
 #' data frames and \code{meta} is a list. \code{$<-} never returns; it signals
 #' an error. \code{show} prints the table and invisibly returns \code{NULL}.
 #' @examples
-#' tab <- ard_summary(adsl, by = "TRT01A", include = "AGE") |> tbl_summary()
+#' tab <- ard_summary(adsl, by = "TRT01A", variables = "AGE") |> tbl_summary()
 #' names(tab$meta)
 #' head(tab$ard)
 #' # The $ interface is read-only: verbs return a new, validated object.
@@ -151,19 +153,20 @@ methods::setClass(
 .tlg_ard_problem <- function(ard) {
   schema <- names(.ard_schema())
   if (!identical(names(ard), schema)) {
-    return(sprintf(
-      "ard must have the ordered columns %s.",
-      paste(schema, collapse = ", ")
-    ))
+    return(.ard_columns_problem(names(ard), schema))
   }
   if (!.tlg_numeric_vector(ard[["stat_value"]])) {
-    return("ard must have a numeric stat_value vector.")
+    return(sprintf("ard must have a numeric stat_value vector, not %s.",
+      class(ard[["stat_value"]])[[1L]]))
   }
-  if (!all(vapply(ard[setdiff(schema, "stat_value")], .tlg_text_vector,
-    logical(1),
-    allow_na = TRUE
-  ))) {
-    return("ard columns other than stat_value must be character vectors.")
+  text <- setdiff(schema, "stat_value")
+  bad <- !vapply(ard[text], .tlg_text_vector, logical(1), allow_na = TRUE)
+  if (any(bad)) {
+    return(sprintf(
+      "ard columns other than stat_value must be character vectors; not character: %s.",
+      paste(sprintf("%s (%s)", text[bad], vapply(ard[text[bad]],
+        function(x) class(x)[[1L]], character(1))), collapse = ", ")
+    ))
   }
   .ard_key_problem(ard)
 }
@@ -301,6 +304,42 @@ methods::setClass(
   NULL
 }
 
+.tlg_cell_map_columns <- c("row", "column", .ard_key_columns)
+
+#' Map display cells (`row`, display column ID) to full ARD result keys.
+#' `keys` holds the key columns of the results, one per mapped value.
+#' @noRd
+.tlg_cell_map <- function(row, column, keys) {
+  n <- length(row)
+  out <- data.frame(row = as.integer(row),
+    column = rep_len(as.character(column), n), stringsAsFactors = FALSE)
+  for (key in .ard_key_columns) out[[key]] <- as.character(keys[[key]])
+  out <- unique(out)
+  rownames(out) <- NULL
+  out
+}
+
+#' Check that the cell map points display cells at results kept in the ARD.
+#' A cell with literal text only (a template without statistics) has none.
+#' @noRd
+.tlg_cell_map_problem <- function(map, body, ard) {
+  if (is.null(map)) return(NULL)
+  ids <- setdiff(.tlg_display_ids(body), "label")
+  if (!is.data.frame(map) || !identical(names(map), .tlg_cell_map_columns) ||
+    !is.integer(map$row) || anyNA(map$row) ||
+    any(map$row < 1L | map$row > nrow(body)) ||
+    !.tlg_text_vector(map$column) || !all(map$column %in% ids) ||
+    !all(vapply(map[.ard_key_columns], .tlg_text_vector, logical(1),
+      allow_na = TRUE))) {
+    return(paste("state$ard_cells must map display rows and result columns",
+      "to ARD result keys."))
+  }
+  if (!all(.ard_keys(map) %in% .ard_keys(ard))) {
+    return("state$ard_cells refers to results that are not in the ARD.")
+  }
+  NULL
+}
+
 #' Validate the display, ARD, metadata, and state together.
 #' @noRd
 methods::setValidity("tinyard", function(object) {
@@ -313,7 +352,8 @@ methods::setValidity("tinyard", function(object) {
   problems <- c(
     body_problem, ard_problem, meta_problem,
     if (is.null(body_problem) && is.null(ard_problem)) {
-      .tlg_display_ard_problem(body, ard)
+      c(.tlg_display_ard_problem(body, ard),
+        .tlg_cell_map_problem(object@state[["ard_cells"]], body, ard))
     },
     if (is.null(body_problem) && is.null(meta_problem)) {
       .tlg_state_problem(object@state, body, meta)

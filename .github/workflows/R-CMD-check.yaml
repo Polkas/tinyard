@@ -56,7 +56,7 @@ jobs:
           use-public-rspm: false
       - name: Install core and test dependencies
         # Source CRAN avoids relying on binaries for 4.1.0. data.table
-        # is needed by tinytable::rbind2() in the ecosystem tests.
+        # (in Suggests) backs tinytable::rbind2() in the ecosystem tests.
         # Leave renderer and vignette dependency trees to the full jobs.
         run: |
           stopifnot(getRversion() == "4.1.0")

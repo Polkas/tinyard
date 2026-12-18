@@ -17,7 +17,7 @@ expect_identical(
 expect_identical(
   names(formals(ard_ae)),
   c(
-    "data", "by", "subject", "soc", "pt", "population", "sort", "grade",
+    "data", "population", "by", "subject", "soc", "pt", "sort", "grade",
     "difference", "reference", "conf.level", "method"
   )
 )
@@ -30,14 +30,14 @@ expect_false(any(c("analyze_ae", "analyze_lab_shift", "analyze_summary",
 expect_identical(
   names(formals(ard_summary)),
   c(
-    "data", "by", "include", "label", "type", "overall", "p", "test", "n",
+    "data", "by", "variables", "label", "type", "overall", "p", "test", "n",
     "difference", "reference", "conf.level", "method"
   )
 )
 expect_identical(
   names(formals(tbl_summary)),
   c(
-    "ard", "include", "label", "statistic", "digits", "missing",
+    "ard", "variables", "label", "statistic", "digits", "missing",
     "overall", "overall_last", "p", "pvalue_fun", "n", "difference",
     "difference_digits"
   )
@@ -49,3 +49,12 @@ expect_identical(
     "decimal"
   )
 )
+
+# Producers share one argument order: data, population (when needed), by.
+expect_identical(names(formals(ard_person_time))[1:3],
+  c("data", "population", "by"))
+expect_identical(names(formals(ard_ancova))[1:3], c("data", "by", "response"))
+for (f in list(ard_summary, ard_continuous, ard_categorical)) {
+  expect_identical(names(formals(f))[1:3], c("data", "by", "variables"))
+}
+expect_null(formals(ard_lab_shift)$categories)

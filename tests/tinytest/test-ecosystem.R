@@ -12,7 +12,7 @@ trial <- data.frame(
   base = c(50, 54, 47, 52, 49, 55, 51, 46),
   chg = c(-1.2, 0.4, -0.8, 0.1, -3.1, -2.2, -3.8, -2.9)
 )
-tab <- tbl_summary(ard_summary(trial, by = "arm", include = c("sex", "base")),
+tab <- tbl_summary(ard_summary(trial, by = "arm", variables = c("sex", "base")),
   missing = "ifany"
 ) |>
   add_footnote("Percentages exclude missing values.")

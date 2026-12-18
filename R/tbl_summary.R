@@ -133,7 +133,7 @@
 
 # A category in a group with no evaluable records displays as "0", not
 # "0 (NA%)"; the ARD keeps p = NA. Continuous statistics render normally, so
-# an undefined mean in an empty group shows as NA rather than 0.
+# an undefined mean in an empty group shows as NE rather than 0.
 #' Render one statistic cell from the matching group and context.
 #' @noRd
 .tlg_cell <- function(ard, group, context, template, digits,
@@ -166,7 +166,8 @@
   continuous <- state$continuous[[variable]]
   label <- state$labels[[variable]]
   ard <- if (continuous) {
-    ard_continuous(data, by, variable)
+    ard_continuous(data, by, variable,
+      conf.level = if (is.null(state$conf.level)) 0.95 else state$conf.level)
   } else {
     ard_categorical(data, by, variable)
   }
@@ -212,19 +213,46 @@
     stringsAsFactors = FALSE
   )
 
+  # Display rows of the statistic cells and of the missing count.
+  stat_rows <- seq_along(contexts) + stacked
+  miss_row <- length(stat_rows) + stacked + 1L
+  maps <- list()
   for (j in seq_along(groups$levels)) {
+    id <- paste0("stat_", j)
+    group <- groups$levels[[j]]
     cells <- vapply(seq_along(contexts), function(i) {
       .tlg_cell(
-        ard, groups$levels[[j]], contexts[[i]], templates[[i]],
+        ard, group, contexts[[i]], templates[[i]],
         state$digits[[variable]], state$continuous[[variable]]
       )
     }, character(1))
     miss <- if (missing) as.character(ard$stat_value[
-      ard$group_level == groups$levels[[j]] & ard$stat_name == "n_miss"
+      ard$group_level == group & ard$stat_name == "n_miss"
     ])
-    body[[paste0("stat_", j)]] <- c(if (stacked) "", cells, miss)
+    body[[id]] <- c(if (stacked) "", cells, miss)
+    keys <- lapply(seq_along(contexts), function(i) {
+      parsed <- .tlg_parse_template(templates[[i]])
+      .tlg_summary_cell_keys(ard, group, contexts[[i]],
+        unique(parsed$keys[!is.na(parsed$keys)]))
+    })
+    if (missing) {
+      keys <- c(keys, list(.tlg_summary_cell_keys(ard, group, "variable",
+        "n_miss")))
+    }
+    row <- rep(c(stat_rows, if (missing) miss_row), vapply(keys, nrow,
+      integer(1)))
+    maps[[j]] <- .tlg_cell_map(row, id, do.call(rbind, keys))
   }
+  attr(body, "ard_cells") <- do.call(rbind, maps)
   body
+}
+
+#' Select the full ARD keys of the statistics shown in one summary cell.
+#' @noRd
+.tlg_summary_cell_keys <- function(ard, group, context, stats) {
+  use <- ard[ard$group_level %in% group & ard$context == context, ,
+    drop = FALSE]
+  use[match(stats, use$stat_name), .ard_key_columns, drop = FALSE]
 }
 
 #' Compute summary results using explicit arm and category order.
@@ -246,10 +274,23 @@
 #' Render summary rows using selected variables and supplied display options.
 #' @noRd
 .tlg_summary_render <- function(ard, groups, state, categories) {
-  do.call(rbind, lapply(state$include, function(v) {
+  pieces <- lapply(state$include, function(v) {
     .tlg_summary_variable(ard[ard$variable == v, , drop = FALSE],
       groups, state, v, categories[[v]])
+  })
+  offsets <- cumsum(c(0L, vapply(pieces, nrow, integer(1))))
+  maps <- Map(function(piece, offset) {
+    map <- attr(piece, "ard_cells")
+    map$row <- map$row + offset
+    map
+  }, pieces, offsets[seq_along(pieces)])
+  body <- do.call(rbind, lapply(pieces, function(piece) {
+    attr(piece, "ard_cells") <- NULL
+    piece
   }))
+  rownames(body) <- NULL
+  attr(body, "ard_cells") <- do.call(rbind, maps)
+  body
 }
 
 #' Display a clinical summary table
@@ -264,7 +305,7 @@
 #'   saved and reloaded. Its design and result rows must be complete: a
 #'   missing or unexpected result, or a data frame without summary design
 #'   rows (such as raw data), is an error.
-#' @param include Variables to display, in the desired order. Defaults to
+#' @param variables Variables to display, in the desired order. Defaults to
 #'   all variables in the ARD.
 #' @param label Labels named by variable. They override the labels stored
 #'   in the ARD in the display only.
@@ -291,9 +332,15 @@
 #'   an error.
 #' @param overall_last Place the overall column after the group columns
 #'   instead of before them. Requires showing the overall column.
-#' @param pvalue_fun Optional function to format p-values for display. The
-#'   default displays three decimal places, \code{<0.001} below 0.001, and
-#'   \code{>0.999} above 0.999.
+#' @param pvalue_fun Optional function to format p-values for display. It
+#'   receives one unrounded p-value and must return one string. The
+#'   default displays three decimal places (rounded half away from zero),
+#'   \code{<0.001} below 0.001, and \code{>0.999} above 0.999. Three-decimal
+#'   rounding can show a p-value of 0.0495 as \code{"0.050"}; the ARD keeps
+#'   the unrounded value. For four decimals with matching bounds, use
+#'   \code{pvalue_fun = function(p) if (p < 1e-4) "<0.0001" else
+#'   if (p > 0.9999) ">0.9999" else sprintf("\%.4f", p)}, or lay out the
+#'   stored results with \code{\link{tbl_from_ard}()} and \code{digits = 4}.
 #' @param difference_digits Decimal places for treatment differences: one
 #'   nonnegative whole number, or a vector named by \code{estimate},
 #'   \code{conf.low}, and \code{conf.high}. Defaults to one decimal place.
@@ -303,7 +350,8 @@
 #' as \code{c("{n}", "{mean} ({sd})", "{median} ({q25}, {q75})")}. Their
 #' templates can use \code{N} (records in the group), \code{n} (non-missing),
 #' \code{n_miss}, \code{p_miss}, \code{mean}, \code{sd}, \code{mean_ci_low}
-#' and \code{mean_ci_high} (95\% t-interval), \code{median},
+#' and \code{mean_ci_high} (t-interval at the \code{conf.level} of
+#' \code{\link{ard_summary}()}, 95\% by default), \code{median},
 #' \code{q25}, \code{q75}, \code{iqr}, \code{min}, \code{max}, \code{cv}
 #' (coefficient of variation, \%), and \code{geo_mean} (geometric mean).
 #' Quartiles use \code{\link[stats]{quantile}} type 2, as in
@@ -320,7 +368,9 @@
 #' Statistics are rounded half away from zero on their decimal value, so
 #' 2.675 to two places is \code{"2.68"} and 58.5 to none is \code{"59"}. This
 #' differs from \code{\link{sprintf}} and \code{\link{round}}. Unavailable
-#' statistics display as \code{NA}. The ARD keeps unrounded values.
+#' statistics display as \code{"NE"} (not estimable), for example
+#' \code{"3.0 (NE)"} for the standard deviation of a single value; the ARD
+#' keeps them as \code{NA}. The ARD keeps unrounded values.
 #' Displayed missing rows show the count, not the percentage.
 #'
 #' Columns are, in order: \code{label}, the non-missing count \code{n}, the
@@ -335,22 +385,23 @@
 #' estimable, and plain footnotes name the methods used.
 #'
 #' The \code{ard} of the returned table holds the result rows for the
-#' displayed variables and columns, in display-column order, without the
-#' design rows; display it again with \code{tbl_summary()} by keeping the
+#' displayed variables and columns, in the order of the input ARD, with
+#' row names reset and without the design rows; \code{trace_ard()} maps
+#' each displayed cell to its rows; display it again with \code{tbl_summary()} by keeping the
 #' ARD from \code{ard_summary()}.
 #' @returns A \code{\linkS4class{tinyard}} object.
 #' @examples
-#' ard <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+#' ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
 #'   overall = TRUE, p = TRUE)
 #' ard |> tbl_summary()
 #'
 #' # Hide computed columns and change the display without recomputing.
-#' tbl_summary(ard, include = "AGE", p = FALSE, overall_last = TRUE,
+#' tbl_summary(ard, variables = "AGE", p = FALSE, overall_last = TRUE,
 #'   statistic = "{median} ({q25}, {q75})")
 #'
 #' # Stacked statistics for one variable and no missing rows in the display;
 #' # missingness remains in the ARD.
-#' bmi <- ard_summary(adsl, by = "TRT01A", include = "BMIBL") |>
+#' bmi <- ard_summary(adsl, by = "TRT01A", variables = "BMIBL") |>
 #'   tbl_summary(missing = "no",
 #'     statistic = list(BMIBL = c("{n}", "{mean} ({sd})",
 #'       Range = "{min}, {max}"
@@ -363,19 +414,19 @@
 #' @seealso \code{\link{ard_summary}}, \code{\link{modify_header}},
 #'   \code{\link{tbl_stack}}
 #' @export
-tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
+tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
                         digits = NULL, missing = c("ifany", "always", "no"),
                         overall = NULL, overall_last = FALSE, p = NULL,
                         pvalue_fun = NULL, n = NULL, difference = NULL,
                         difference_digits = NULL) {
   if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
   spec <- .tlg_summary_spec(ard)
-  if (is.null(include)) include <- spec$variables
-  if (!.tlg_text_vector(include) || !length(include) ||
-    anyDuplicated(include) || any(!include %in% spec$variables)) {
-    .ard_stop("`include` must name distinct variables in the ARD.")
+  if (is.null(variables)) variables <- spec$variables
+  if (!.tlg_text_vector(variables) || !length(variables) ||
+    anyDuplicated(variables) || any(!variables %in% spec$variables)) {
+    .ard_stop("`variables` must name distinct variables in the ARD.")
   }
-  include <- unname(include)
+  include <- unname(variables)
   labels <- .tlg_options(label, include, "label")
   labels <- vapply(stats::setNames(include, include), function(v) {
     text <- labels[[v]]
@@ -414,6 +465,8 @@ tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
     include
   )
   body <- .tlg_summary_render(results, groups, render, categories)
+  state$ard_cells <- attr(body, "ard_cells")
+  attr(body, "ard_cells") <- NULL
   out <- .new_tinyard(body, results, .tlg_meta(groups), state)
   if (overall) {
     pooled <- .tlg_analysis_rows(ard,
@@ -421,7 +474,8 @@ tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
     pooled_body <- .tlg_summary_render(pooled, list(levels = "Overall"),
       render, categories)
     out <- .tlg_summary_add_overall(out, pooled_body$stat_1, pooled,
-      sum(groups$n), last = overall_last, col_label = "Overall\n(N = {N})")
+      sum(groups$n), last = overall_last, col_label = "Overall\n(N = {N})",
+      map = attr(pooled_body, "ard_cells"))
   }
   if (p) {
     keys <- do.call(rbind, lapply(include, function(v) {
@@ -441,12 +495,12 @@ tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
     computed$ard <- ard
     out <- .tlg_render_difference(out, computed, difference_digits)
   }
-  out
+  .tlg_canonical_ard(out, ard)
 }
 
 #' Resolve eligible records, summary variables, labels, and types.
 #' @noRd
-.tlg_summary_input <- function(data, by, include, label, type) {
+.tlg_summary_input <- function(data, by, variables, label, type) {
   if (!is.data.frame(data) || anyDuplicated(names(data))) {
     stop("`data` must be a data.frame with unique column names.",
       call. = FALSE
@@ -458,17 +512,17 @@ tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
   }
   columns <- setdiff(names(data), by)
   # ADaM datasets carry dates; summarize them only when explicitly included.
-  if (is.null(include)) {
-    include <- columns[!vapply(data[columns], .tlg_is_time, logical(1))]
+  if (is.null(variables)) {
+    variables <- columns[!vapply(data[columns], .tlg_is_time, logical(1))]
   }
-  if (!is.character(include) || !length(include) || anyNA(include) ||
-    anyDuplicated(include) || any(!include %in% columns)) {
-    stop("`include` must name one or more distinct non-grouping columns.",
+  if (!is.character(variables) || !length(variables) || anyNA(variables) ||
+    anyDuplicated(variables) || any(!variables %in% columns)) {
+    stop("`variables` must name one or more distinct non-grouping columns.",
       call. = FALSE
     )
   }
-  include <- stats::setNames(unname(include), include)
-  for (variable in include) .ard_column(data, variable, "include")
+  include <- stats::setNames(unname(variables), variables)
+  for (variable in include) .ard_column(data, variable, "variables")
   labels <- .tlg_options(label, include, "label")
   labels <- vapply(include, .tlg_label, character(1),
     data = data,

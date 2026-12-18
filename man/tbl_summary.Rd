@@ -6,7 +6,7 @@
 \usage{
 tbl_summary(
   ard,
-  include = NULL,
+  variables = NULL,
   label = NULL,
   statistic = NULL,
   digits = NULL,
@@ -26,7 +26,7 @@ saved and reloaded. Its design and result rows must be complete: a
 missing or unexpected result, or a data frame without summary design
 rows (such as raw data), is an error.}
 
-\item{include}{Variables to display, in the desired order. Defaults to
+\item{variables}{Variables to display, in the desired order. Defaults to
 all variables in the ARD.}
 
 \item{label}{Labels named by variable. They override the labels stored
@@ -60,9 +60,15 @@ an error.}
 \item{overall_last}{Place the overall column after the group columns
 instead of before them. Requires showing the overall column.}
 
-\item{pvalue_fun}{Optional function to format p-values for display. The
-default displays three decimal places, \code{<0.001} below 0.001, and
-\code{>0.999} above 0.999.}
+\item{pvalue_fun}{Optional function to format p-values for display. It
+receives one unrounded p-value and must return one string. The
+default displays three decimal places (rounded half away from zero),
+\code{<0.001} below 0.001, and \code{>0.999} above 0.999. Three-decimal
+rounding can show a p-value of 0.0495 as \code{"0.050"}; the ARD keeps
+the unrounded value. For four decimals with matching bounds, use
+\code{pvalue_fun = function(p) if (p < 1e-4) "<0.0001" else
+if (p > 0.9999) ">0.9999" else sprintf("\%.4f", p)}, or lay out the
+stored results with \code{\link{tbl_from_ard}()} and \code{digits = 4}.}
 
 \item{difference_digits}{Decimal places for treatment differences: one
 nonnegative whole number, or a vector named by \code{estimate},
@@ -85,7 +91,8 @@ on the variable's label row; supply several templates for stacked rows such
 as \code{c("{n}", "{mean} ({sd})", "{median} ({q25}, {q75})")}. Their
 templates can use \code{N} (records in the group), \code{n} (non-missing),
 \code{n_miss}, \code{p_miss}, \code{mean}, \code{sd}, \code{mean_ci_low}
-and \code{mean_ci_high} (95\% t-interval), \code{median},
+and \code{mean_ci_high} (t-interval at the \code{conf.level} of
+\code{\link{ard_summary}()}, 95\% by default), \code{median},
 \code{q25}, \code{q75}, \code{iqr}, \code{min}, \code{max}, \code{cv}
 (coefficient of variation, \%), and \code{geo_mean} (geometric mean).
 Quartiles use \code{\link[stats]{quantile}} type 2, as in
@@ -102,7 +109,9 @@ records displays as \code{"0"}.
 Statistics are rounded half away from zero on their decimal value, so
 2.675 to two places is \code{"2.68"} and 58.5 to none is \code{"59"}. This
 differs from \code{\link{sprintf}} and \code{\link{round}}. Unavailable
-statistics display as \code{NA}. The ARD keeps unrounded values.
+statistics display as \code{"NE"} (not estimable), for example
+\code{"3.0 (NE)"} for the standard deviation of a single value; the ARD
+keeps them as \code{NA}. The ARD keeps unrounded values.
 Displayed missing rows show the count, not the percentage.
 
 Columns are, in order: \code{label}, the non-missing count \code{n}, the
@@ -117,22 +126,23 @@ markers when it merges footnotes. Difference cells read
 estimable, and plain footnotes name the methods used.
 
 The \code{ard} of the returned table holds the result rows for the
-displayed variables and columns, in display-column order, without the
-design rows; display it again with \code{tbl_summary()} by keeping the
+displayed variables and columns, in the order of the input ARD, with
+row names reset and without the design rows; \code{trace_ard()} maps
+each displayed cell to its rows; display it again with \code{tbl_summary()} by keeping the
 ARD from \code{ard_summary()}.
 }
 \examples{
-ard <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
   overall = TRUE, p = TRUE)
 ard |> tbl_summary()
 
 # Hide computed columns and change the display without recomputing.
-tbl_summary(ard, include = "AGE", p = FALSE, overall_last = TRUE,
+tbl_summary(ard, variables = "AGE", p = FALSE, overall_last = TRUE,
   statistic = "{median} ({q25}, {q75})")
 
 # Stacked statistics for one variable and no missing rows in the display;
 # missingness remains in the ARD.
-bmi <- ard_summary(adsl, by = "TRT01A", include = "BMIBL") |>
+bmi <- ard_summary(adsl, by = "TRT01A", variables = "BMIBL") |>
   tbl_summary(missing = "no",
     statistic = list(BMIBL = c("{n}", "{mean} ({sd})",
       Range = "{min}, {max}"

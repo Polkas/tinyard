@@ -5,7 +5,7 @@
 \title{Build person-time incidence-rate analysis results}
 \usage{
 ard_person_time(
-  events,
+  data,
   population,
   by = NULL,
   subject,
@@ -17,10 +17,10 @@ ard_person_time(
 )
 }
 \arguments{
-\item{events}{Data frame with one row per event record and a subject
-identifier. Event subjects must belong to \code{population}. If \code{by}
-is supplied and also appears in \code{events}, its values must agree
-with the population assignment.}
+\item{data}{Data frame of events with one row per event record and a
+subject identifier. Event subjects must belong to \code{population}. If
+\code{by} is supplied and also appears in \code{data}, its values must
+agree with the population assignment.}
 
 \item{population}{Subject-level analysis population with exactly one row
 per subject, the subject identifier, follow-up time, and (when
@@ -28,13 +28,16 @@ per subject, the subject identifier, follow-up time, and (when
 the event records, determines arm sizes and person-time.}
 
 \item{by}{Optional name of a treatment or grouping column in
-\code{population} and, optionally, \code{events}. Missing group values
+\code{population} and, optionally, \code{data}. Missing group values
 are not allowed.}
 
 \item{subject}{Name of the subject identifier column in both data frames.}
 
 \item{follow_up}{Name of the numeric follow-up time column in
-\code{population}.}
+\code{population}. Every value must be positive and finite: missing,
+zero, negative, or infinite follow-up is an error, so subjects without
+exposure must be removed from (or given a derived positive exposure in)
+\code{population} upstream.}
 
 \item{follow_up_unit}{Explicit unit label for \code{follow_up}, such as
 \code{"years"} or \code{"days"}. The values are assumed already to be in
@@ -69,7 +72,7 @@ A flat data frame in the tinyard ARD schema with numeric
 }
 \description{
 The subject-level \code{population} defines the analysis population,
-treatment groups, and person-time denominators. Each row of \code{events}
+treatment groups, and person-time denominators. Each row of \code{data}
 is counted as one event record; repeated rows for a subject count as
 separate events. A subject with one or more event records contributes once
 to the subject-incidence count. This function does not select

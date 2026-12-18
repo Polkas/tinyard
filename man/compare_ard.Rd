@@ -4,7 +4,7 @@
 \alias{compare_ard}
 \title{Compare numeric analysis results by key}
 \usage{
-compare_ard(actual, expected, tolerance = 1e-10)
+compare_ard(actual, expected, tolerance = 1e-10, relative = FALSE)
 }
 \arguments{
 \item{actual, expected}{Data frames containing the seven character key
@@ -15,18 +15,28 @@ columns (\code{group_var}, \code{group_level}, \code{strata_var},
 unstratified results; \code{strata_level} may be missing for an
 observed missing stratum when \code{strata_var} is present.
 \code{variable}, \code{context}, and \code{stat_name} cannot be missing.
-Extra columns are ignored.}
+Key columns that are entirely missing logical vectors, as CSV readers
+return for empty text columns, are treated as missing character keys.
+Extra columns are ignored. Pass a data frame, not a
+\code{\linkS4class{tinyard}} table: use its \code{$ard}.}
 
-\item{tolerance}{Nonnegative finite absolute tolerance for differences
-between finite values. Defaults to \code{1e-10}.}
+\item{tolerance}{Nonnegative finite tolerance for differences between
+finite values. Defaults to \code{1e-10}.}
+
+\item{relative}{If \code{FALSE} (the default), finite values match when
+\code{abs(actual - expected) <= tolerance}. If \code{TRUE}, they match
+when \code{abs(actual - expected) <= tolerance * abs(expected)}, so an
+expected zero must be matched exactly.}
 }
 \value{
-A list of three data frames: \code{missing} contains expected
-  results absent from \code{actual}; \code{extra} contains actual results
-  absent from \code{expected}; \code{changed} contains keys present in
-  both, with differing values in the \code{actual} and \code{expected}
-  columns. Missing rows follow expected order; the others follow actual
-  order. All three are empty when there are no discrepancies.
+A list with three data frames and a flag: \code{missing}
+  contains expected results absent from \code{actual}; \code{extra}
+  contains actual results absent from \code{expected}; \code{changed}
+  contains keys present in both, with differing values in the
+  \code{actual}, \code{expected}, and \code{difference}
+  (\code{actual - expected}) columns; \code{ok} is \code{TRUE} when all
+  three data frames are empty. Missing rows follow expected order; the
+  others follow actual order.
 }
 \description{
 Compare production ARD to independently calculated results, regardless
@@ -36,10 +46,32 @@ of row order or display metadata.
 Missing key components are distinct from literal strings such as
   \code{"NA"}. For values, \code{NA} matches only \code{NA}, \code{NaN}
   matches only \code{NaN}, and infinities match only with the same sign.
+
+  Compare like with like. The full ARD returned by a producer such as
+  \code{\link{ard_summary}()} or \code{\link{ard_ae}()} includes layout
+  (design) rows, while a table's \code{$ard} holds only its results.
+  Comparing one with the other reports the layout rows as \code{missing}
+  or \code{extra}; compare two full ARDs or two \code{$ard} slots, or
+  drop the layout rows first: rows with \code{variable} \code{"design"}
+  and ungrouped rows (missing \code{group_var} and \code{group_level})
+  with \code{stat_name} \code{"order"} or \code{"continuous"}. A
+  base-R reference usually covers only some results, so subset the
+  production ARD to those results.
+
+  Only \code{stat_value} is compared. \code{stat_label} and \code{fmt_fn}
+  are display hints: for example \code{fmt_fn = "percent"} means "format
+  as a percentage", not that the value lies between 0 and 100 (a
+  coefficient of variation can exceed 100).
 }
 \examples{
 expected <- ard_continuous(adsl, by = "TRT01A", variables = "AGE")
 actual <- expected[-1L, ]
 actual$stat_value[1L] <- actual$stat_value[1L] + 1
-compare_ard(actual, expected)
+qc <- compare_ard(actual, expected)
+qc$ok
+qc$changed
+
+# Relative tolerance for large values
+compare_ard(transform(expected, stat_value = stat_value * (1 + 1e-12)),
+  expected, tolerance = 1e-10, relative = TRUE)$ok
 }

@@ -6,7 +6,7 @@
 \alias{as_flextable.tinyard}
 \title{Render a clinical table}
 \usage{
-as_tinytable(x, ...)
+as_tinytable(x, ..., multipage = TRUE)
 
 as_rtf(
   x,
@@ -113,7 +113,7 @@ Unicode escapes. Text must be valid UTF-8.
 itt <- adsl[adsl$ITTFL == "Y", ]
 tab <- ard_summary(itt,
   by = "TRT01A",
-  include = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
+  variables = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
   label = c(
     AGE = "Age (years)", AGEGR1 = "Age group",
     SEX = "Sex", RACE = "Race",

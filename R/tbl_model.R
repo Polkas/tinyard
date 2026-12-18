@@ -11,10 +11,12 @@
 #'   estimates and confidence limits. P-values keep the default bounded display of
 #'   [tbl_from_ard()].
 #' @param column_labels Optional character vector of headers named by the
-#'   display column IDs `"estimate"`, `"ci"`, and `"p.value"`.
+#'   column keys `"estimate"`, `"ci"`, and `"p.value"`, or by their display
+#'   column IDs `"result_1"`, `"result_2"`, and `"result_3"` (the IDs used by
+#'   [modify_header()]). Columns not named keep their default header.
 #' @details Term labels are the coefficient names stored in the ARD design
 #'   rows, including the intercept; use [modify_header()] or
-#'   [tbl_from_ard()] to relabel or select terms. Aliased terms show `"-"`.
+#'   [tbl_from_ard()] to relabel or select terms. Aliased terms show `"NE"`.
 #'   The CI header uses the stored confidence level. Linear models
 #'   (`"model:coefficient:response:student-t"`) show coefficients on the
 #'   response scale with Student t intervals. Logistic models
@@ -24,6 +26,13 @@
 #'
 #'   The result equals the corresponding [tbl_from_ard()] call with a
 #'   `cells` map followed by [add_footnote()].
+#'
+#'   Headers do not include `"(N = x)"` by design: coefficients describe
+#'   one fit, not treatment-arm columns, and the ARD stores no column
+#'   population. To show the number of observations, add it with
+#'   [modify_header()], for example
+#'   `modify_header(result_1 = "Estimate\n(N = 254)")`, or with
+#'   [add_footnote()].
 #' @returns A `tinyard` table whose `ard` holds the displayed results at
 #'   full precision.
 #' @examples
@@ -70,7 +79,7 @@ tbl_model <- function(ard, digits = NULL, column_labels = NULL) {
   labels <- .tbl_column_labels(c(
     estimate = if (logistic) "Estimate (log-odds)" else "Estimate",
     ci = ci, p.value = "p-value"
-  ), column_labels)
+  ), .tbl_column_keys(c("estimate", "ci", "p.value"), column_labels))
   note <- if (logistic) {
     sprintf(paste("Logistic regression coefficients on the log-odds scale",
       "(not odds ratios); %s: Wald interval using the normal",

@@ -121,7 +121,9 @@
 #' )
 #' tab <- tbl_from_ard(results, layout, column_labels = "Estimate (95% CI)")
 #' tab$table_body
-#' @seealso [tbl_from_analysis()], [compare_ard()], [as_tinytable()], [as_rtf()]
+#' @seealso `vignette("custom-analyses", package = "tinyard")` for a worked
+#'   custom analysis (compute, store as ARD, lay out, and QC);
+#'   [tbl_from_analysis()], [compare_ard()], [as_tinytable()], [as_rtf()]
 #' @md
 #' @export
 tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,

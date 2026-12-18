@@ -1,0 +1,288 @@
+---
+title: "Custom analyses with tbl_from_ard()"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Custom analyses with tbl_from_ard()}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+When tinyard does not have a builder for your analysis, you can still use its
+table layout and export tools. Calculate the statistics with base R or another
+package, put the unrounded results in an Analysis Results Data (ARD) data
+frame, then use `tbl_from_ard()` to display them. tinyard checks and renders
+the results; it does not choose or calculate the statistical method.
+
+## If you already have calculated results
+
+Suppose another program has already estimated odds ratios for responders,
+each active arm against Placebo. The results are a small table:
+
+```{r}
+library(tinyard)
+
+results <- data.frame(
+  comparison = c("Low Dose vs Placebo", "High Dose vs Placebo"),
+  odds_ratio = c(1.696, 4.588),
+  conf.low = c(0.425, 1.268),
+  conf.high = c(6.767, 16.604),
+  p.value = c(0.455, 0.020)
+)
+results
+```
+
+Three steps turn this into a table.
+
+**1. Reshape into an ARD**, one row per statistic. Every row has the same
+eleven columns; `stat_value` holds the number and `fmt_fn` says how to
+format it. With two comparisons and four statistics, `stat_value` is the
+four result columns joined together, and the other columns repeat to match.
+
+```{r}
+or_ard <- data.frame(
+  group_var = "comparison",
+  group_level = rep(results$comparison, times = 4),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "RESPONSE",
+  variable_label = "Responder at Week 8",
+  context = "odds_ratio",
+  stat_name = rep(c("estimate", "conf.low", "conf.high", "p.value"), each = 2),
+  stat_label = rep(c("Odds ratio", "95% CI lower", "95% CI upper", "p-value"),
+    each = 2),
+  stat_value = c(results$odds_ratio, results$conf.low, results$conf.high,
+    results$p.value),
+  fmt_fn = rep(c("decimal", "decimal", "decimal", "pvalue"), each = 2)
+)
+or_ard
+```
+
+**2. Describe the rows.** Each `{placeholder}` in `template` is a
+`stat_name` from the ARD.
+
+```{r}
+or_rows <- data.frame(
+  variable = "RESPONSE",
+  context = "odds_ratio",
+  label = c("Odds ratio (95% CI)", "p-value"),
+  template = c("{estimate} ({conf.low}, {conf.high})", "{p.value}"),
+  digits = c(2L, NA)
+)
+```
+
+**3. Render**, with one column per comparison.
+
+```{r}
+or_table <- tbl_from_ard(or_ard, or_rows, by = "comparison",
+  stub_label = "Responder at Week 8") |>
+  add_footnote("Odds ratios from logistic regression, active vs Placebo.")
+as_tinytable(or_table)
+```
+
+That is the whole pattern. The same object exports to RTF with
+`as_rtf(or_table, file = "odds-ratios.rtf")`.
+
+If the results live in a file, read them first, for example with
+`read.csv()` or `readRDS()`, then reshape as in step 1. Keep full numeric
+precision in `stat_value`; rounding happens only in the display through
+`digits`.
+
+## Full example: change from baseline at Week 8
+
+This example calculates the results itself from the shipped `adqs` data.
+For each arm it shows the number of subjects and the mean (SD) change from
+baseline in ADAS-Cog at Week 8. For each active arm it adds the difference
+from Placebo with a 95% CI and p-value from a Welch two-sample t-test. The
+analysis is only an illustration; in a study, the statistical analysis plan
+defines it.
+
+### 1. Calculate
+
+Select one record per subject: efficacy population, ADAS-Cog, Week 8, LOCF
+analysis records.
+
+```{r}
+pop <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+
+arms <- levels(pop$TRT01P)
+arms
+stopifnot(!anyDuplicated(pop$USUBJID), arms[1] == "Placebo")
+```
+
+Summary statistics per arm, using `tapply()`:
+
+```{r}
+n <- as.vector(tapply(pop$CHG, pop$TRT01P, length))
+mean_chg <- as.vector(tapply(pop$CHG, pop$TRT01P, mean))
+sd_chg <- as.vector(tapply(pop$CHG, pop$TRT01P, sd))
+```
+
+`t.test()` gives the confidence interval and p-value for each active arm
+against Placebo. The difference is active minus Placebo.
+
+```{r}
+placebo <- pop$CHG[pop$TRT01P == "Placebo"]
+low <- t.test(pop$CHG[pop$TRT01P == arms[2]], placebo)
+high <- t.test(pop$CHG[pop$TRT01P == arms[3]], placebo)
+```
+
+### 2. Put the results in an ARD
+
+The same pattern as in the first example: one data frame for the arm
+results (three arms, three statistics) and one for the comparisons (two
+comparisons, four statistics). The comparisons get their own `group_var`
+and `context`, so their keys never clash with the arm results.
+
+```{r}
+arm_ard <- data.frame(
+  group_var = "TRT01P",
+  group_level = rep(arms, times = 3),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "CHG",
+  variable_label = "Change from baseline",
+  context = "summary",
+  stat_name = rep(c("n", "mean", "sd"), each = 3),
+  stat_label = rep(c("n", "Mean", "SD"), each = 3),
+  stat_value = c(n, mean_chg, sd_chg),
+  fmt_fn = rep(c("integer", "decimal", "decimal"), each = 3)
+)
+
+comparisons <- paste(arms[2:3], "vs Placebo")
+
+diff_ard <- data.frame(
+  group_var = "comparison",
+  group_level = rep(comparisons, times = 4),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "CHG",
+  variable_label = "Change from baseline",
+  context = "difference",
+  stat_name = rep(c("estimate", "conf.low", "conf.high", "p.value"), each = 2),
+  stat_label = rep(c("Difference", "95% CI lower", "95% CI upper",
+    "p-value"), each = 2),
+  stat_value = c(mean_chg[2:3] - mean_chg[1],
+    low$conf.int[1], high$conf.int[1],
+    low$conf.int[2], high$conf.int[2],
+    low$p.value, high$p.value),
+  fmt_fn = rep(c("decimal", "decimal", "decimal", "pvalue"), each = 2)
+)
+
+ard <- rbind(arm_ard, diff_ard)
+ard[, c("group_level", "stat_name", "stat_value")]
+```
+
+### 3. Display
+
+For the arm results alone, `by = "TRT01P"` gives one column per arm:
+
+```{r}
+arm_rows <- data.frame(
+  variable = "CHG",
+  context = "summary",
+  label = c("n", "Mean (SD)"),
+  template = c("{n}", "{mean} ({sd})"),
+  digits = 1L
+)
+
+as_tinytable(tbl_from_ard(arm_ard, arm_rows, by = "TRT01P"))
+```
+
+To show the comparisons under the active arms, add two rows and say which
+ARD group fills each cell. That is the `cells` map: one line per table cell,
+four rows by three columns. The Placebo cells of the comparison rows stay
+empty with `blank = TRUE`.
+
+```{r}
+full_rows <- data.frame(
+  variable = "CHG",
+  context = c("summary", "summary", "difference", "difference"),
+  label = c("n", "Mean (SD)", "Difference vs Placebo (95% CI)", "p-value"),
+  template = c("{n}", "{mean} ({sd})",
+    "{estimate} ({conf.low}, {conf.high})", "{p.value}"),
+  digits = c(1L, 1L, 1L, NA)
+)
+
+cells <- data.frame(
+  row = rep(1:4, each = 3),
+  column = rep(c("pbo", "low", "high"), times = 4),
+  group_var = c(rep("TRT01P", 6), NA, "comparison", "comparison",
+    NA, "comparison", "comparison"),
+  group_level = c(arms, arms, NA, comparisons, NA, comparisons),
+  blank = c(rep(FALSE, 6), TRUE, FALSE, FALSE, TRUE, FALSE, FALSE)
+)
+cells
+
+full_table <- tbl_from_ard(ard, full_rows,
+  cells = cells,
+  column_labels = c(pbo = "Placebo", low = "Xanomeline Low Dose",
+    high = "Xanomeline High Dose"),
+  stub_label = "ADAS-Cog change from baseline"
+) |>
+  add_title("ADAS-Cog change from baseline at Week 8 (LOCF)") |>
+  add_footnote(c(
+    "A negative change indicates improvement.",
+    "Difference is active minus Placebo; 95% CI and p-value from a Welch two-sample t-test."
+  ))
+
+as_tinytable(full_table)
+```
+
+### 4. Check
+
+The unrounded results stay in `full_table$ard`. To check them, recalculate
+with different code, here `aggregate()` instead of `tapply()`, and compare
+with `compare_ard()`. It lists missing, extra, and changed results; all
+three should be empty. This check covers the arm statistics; check the
+comparisons the same way with an independent `t.test()` program.
+
+```{r}
+qc_n <- aggregate(CHG ~ TRT01P, data = pop, FUN = length)
+qc_mean <- aggregate(CHG ~ TRT01P, data = pop, FUN = mean)
+qc_sd <- aggregate(CHG ~ TRT01P, data = pop, FUN = sd)
+
+qc_ard <- data.frame(
+  group_var = "TRT01P",
+  group_level = rep(as.character(qc_n$TRT01P), times = 3),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "CHG",
+  context = "summary",
+  stat_name = rep(c("n", "mean", "sd"), each = 3),
+  stat_value = c(qc_n$CHG, qc_mean$CHG, qc_sd$CHG)
+)
+
+prod_ard <- full_table$ard[full_table$ard$group_var == "TRT01P", ]
+qc <- compare_ard(prod_ard, qc_ard)
+vapply(qc, nrow, integer(1))
+```
+
+A typo in a template is an error, not an empty cell:
+
+```{r, error = TRUE}
+arm_rows$template[2] <- "{mean} ({std})"
+tbl_from_ard(arm_ard, arm_rows, by = "TRT01P")
+```
+
+## Common things to check
+
+- **Order:** the values in `stat_value` must follow the same order as
+  `group_level` and `stat_name`. Print the ARD and read a few rows.
+- **Names:** placeholders such as `{p.value}` must match `stat_name`
+  exactly.
+- **Keys:** duplicate result keys are rejected. Use different `context` or
+  `group_var` values for different result types.
+- **Scale:** `fmt_fn = "percent"` expects values from 0 to 100, not 0 to 1.
+- **Columns:** `by` displays one grouping variable. Use `cells` when a table
+  combines results keyed by different groups.
+- **Blanks and missing values:** `blank = TRUE` means a cell is intentionally
+  empty; an `NA` statistic is a missing result and displays as `"-"`.
+- **Calculation:** `tbl_from_ard()` displays results; it does not calculate
+  p-values or differences. Compute those before rendering.
+
+For further examples and options, see the help page `?tbl_from_ard`.

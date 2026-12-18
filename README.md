@@ -146,47 +146,43 @@ for details.
 
 ## Render your own results
 
-Use `tbl_from_ard()` to display results you computed elsewhere. This example
-puts mock adjusted means and 95% confidence limits into a plain data frame,
-then shows them side by side by treatment arm. No tinyard analysis function or
-subject-level data is needed.
+Builders cover common tables. For every other analysis, compute the results
+yourself (base R or any package), store them as a flat numeric ARD, and
+display them with `tbl_from_ard()`. This example computes ADAS-Cog
+responders at Week 8 (LOCF, efficacy population) with Wilson 95% CIs:
 
 ```r
 library(tinyard)
 
-# One ARD row per statistic and treatment arm; keep the numeric precision.
-efficacy_ard <- data.frame(
-  group_var = "TRT01P",
-  group_level = rep(c("Placebo", "Active"), each = 3L),
-  strata_var = NA_character_,
-  strata_level = NA_character_,
-  variable = "CHG",
-  variable_label = "Change from baseline",
-  context = "adjusted_mean",
-  stat_name = c("estimate", "ci_low", "ci_high"),
-  stat_label = c("Adjusted mean", "Lower 95% limit", "Upper 95% limit"),
-  stat_value = c(-1.237, -2.482, 0.008, -3.568, -4.792, -2.344),
-  fmt_fn = "decimal"
-)
+pop <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+arms <- levels(pop$TRT01P)
+n <- as.vector(tapply(pop$CRIT1FL == "Y", pop$TRT01P, sum))
+N <- as.vector(table(pop$TRT01P))
+ci <- binom_interval(n, N, method = "wilson")
 
-# The layout controls what is displayed, not what is calculated.
-layout <- data.frame(
-  variable = "CHG",
-  context = "adjusted_mean",
-  label = "Adjusted mean change (95% CI)",
-  template = "{estimate} ({ci_low}, {ci_high})",
-  digits = 1L
-)
-efficacy_table <- tbl_from_ard(efficacy_ard, layout, by = "TRT01P")
-as_tinytable(efficacy_table)
+# One ARD row per arm and statistic, unrounded; percentages on a 0-100 scale.
+ard <- data.frame(group_var = "TRT01P", group_level = rep(arms, each = 5L),
+  strata_var = NA_character_, strata_level = NA_character_,
+  variable = "CRIT1FL", variable_label = "ADAS-Cog improvement >= 4 points",
+  context = "responder", stat_name = c("n", "N", "pct", "ci_low", "ci_high"),
+  stat_label = "", stat_value = as.vector(rbind(n, N, 100 * ci$estimate,
+    100 * ci$conf.low, 100 * ci$conf.high)),
+  fmt_fn = c("integer", "integer", rep("percent", 3L)))
+
+layout <- data.frame(variable = "CRIT1FL", context = "responder",
+  label = c("Responders, n/N (%)", "95% CI (Wilson)"),
+  template = c("{n}/{N} ({pct}%)", "({ci_low}, {ci_high})"), digits = 1L)
+as_tinytable(tbl_from_ard(ard, layout, by = "TRT01P"))
 ```
 
-The table keeps the matched results at full precision in `efficacy_table$ard`
-for QC and supports the same display verbs and RTF export as other tables.
-To render later, save both the ARD and its layout.
-For a table that combines arm results, treatment contrasts, or global tests,
-use `cells` to map each display cell to its exact ARD key; explicitly mark
-structural blanks while leaving missing requested results as errors.
+The layout controls what is displayed, not what is calculated: the table
+keeps the matched results at full precision in its `ard` for QC, and supports
+the same display verbs and RTF export as other tables. A requested key that
+does not exist is an error, never a silently blank cell. The
+[custom analyses guide](vignettes/custom-analyses.Rmd) extends this example
+with treatment differences and p-values in one table (using `cells` and
+structural blanks), independent QC with `compare_ard()`, and common pitfalls.
 
 ## Safety and laboratory tables
 
@@ -218,7 +214,7 @@ shows which records to select and how to export the results.
 | ADAE | [Treatment-emergent adverse event incidence](vignettes/safety-tables.Rmd#adverse-event-incidence) |
 | ADLB | [Baseline-to-post-baseline laboratory shifts](vignettes/safety-tables.Rmd#laboratory-shifts) |
 | ADVS | [Blood pressure and change from baseline](vignettes/clinical-tables.Rmd#vital-signs-from-advs) |
-| ADQS | [Change in cognitive score and treatment differences](vignettes/clinical-tables.Rmd#cognitive-scores-from-adqs) |
+| ADQS | [Cognitive score change and ANCOVA from analysis flags](vignettes/clinical-tables.Rmd#cognitive-scores-from-adqs) |
 | ADEX | [Treatment duration and RTF export](vignettes/clinical-tables.Rmd#treatment-duration-from-adex) |
 
 ## ARD and rendering
@@ -233,7 +229,11 @@ follow-up. Paired t-tests and Wilcoxon signed-rank tests are available in
 `as_tinytable()` returns a native `tinytable`, so it works with `tinytable`
 verbs such as `tinytable::save_tt()` and with `tinytable`-based packages such
 as `modelsummary`. Use `ard_model()` to extract numeric ARD from a
-supported `lm()` or logistic `glm()` fit with base R only. With `flextable`
+supported `lm()` or logistic `glm()` fit with base R only, and `ard_ancova()`
+to compute covariate-adjusted LS means and treatment differences from an
+ANCOVA. `ard_person_time()`, `ard_model()`, and `ard_ancova()` only compute
+results; display them with `tbl_from_ard()`
+([example](vignettes/clinical-tables.Rmd#adjusted-analysis-with-ancova)). With `flextable`
 installed, `flextable::as_flextable()`
 converts a table for `flextable` outputs and `gridify` page layouts.
 
@@ -244,6 +244,7 @@ installed guides are:
 
 - `clinical-tables`: quick start and the parts of a result.
 - `object-model`: composed parts, copy-returning verbs, and renderer adapters.
+- `custom-analyses`: compute any analysis yourself and display it with `tbl_from_ard()`.
 - `ard-qc`: reuse a saved analysis and reconcile numeric ARD against an independent calculation.
 - `hypothesis-tests`: choose tests and compare p-values with base R.
 - `safety-tables`: adverse-event incidence and laboratory shifts.
@@ -256,6 +257,7 @@ After installing a package archive built with vignettes (see the
 
 ```r
 vignette("clinical-tables", package = "tinyard")
+vignette("custom-analyses", package = "tinyard")
 vignette(package = "tinyard")  # List all installed vignettes
 browseVignettes("tinyard")     # Browse them as HTML
 ```

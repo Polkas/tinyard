@@ -26,7 +26,8 @@ A flat ARD data frame as in \code{\link{ard_continuous}}. Both
   unrounded \code{estimate}, \code{std.error}, \code{p.value},
   \code{conf.low}, \code{conf.high}, and \code{conf.level} rows. Aliased
   terms retain their rows with missing results except for the confidence
-  level. Fit-level \code{nobs}, \code{AIC}, \code{BIC}, and \code{logLik}
+  level. \code{fmt_fn} is \code{"pvalue"} for \code{p.value} rows and
+  \code{"decimal"} for the other coefficient rows. Fit-level \code{nobs}, \code{AIC}, \code{BIC}, and \code{logLik}
   rows use \code{variable = "model"} and \code{context = "model:gof"}.
   The result key is local to this one fit; it does not identify fits
   across calls.

@@ -69,6 +69,9 @@ check_ard <- function(ard, fit, context, ci, level, n) {
     i <- match(terms, rows$variable)
     expect_equal(rows$stat_value[i], unname(expected[, stat]), tolerance = 1e-10)
   }
+  # P-values carry the bounded p-value format; other coefficient results do not.
+  expect_identical(co$fmt_fn,
+    ifelse(co$stat_name == "p.value", "pvalue", "decimal"))
   # Aliased terms keep explicit missing rows; the confidence level is still
   # recorded.
   aliased <- co[co$variable %in% names(cf)[is.na(cf)], ]

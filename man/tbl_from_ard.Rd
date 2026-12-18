@@ -147,5 +147,7 @@ tab <- tbl_from_ard(results, layout, column_labels = "Estimate (95\% CI)")
 tab$table_body
 }
 \seealso{
+\code{vignette("custom-analyses", package = "tinyard")} for a worked
+custom analysis (compute, store as ARD, lay out, and QC);
 \code{\link[=tbl_from_analysis]{tbl_from_analysis()}}, \code{\link[=compare_ard]{compare_ard()}}, \code{\link[=as_tinytable]{as_tinytable()}}, \code{\link[=as_rtf]{as_rtf()}}
 }

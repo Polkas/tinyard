@@ -220,9 +220,191 @@ adex <- label(data.frame(
   AVAL = "Analysis Value"
 ))
 
+# ---------------------------------------------------------------------------
+# Additions. Everything above reproduces the original draws exactly; all new
+# randomness comes after this second seed so earlier values never change.
+# ---------------------------------------------------------------------------
+set.seed(20261218)
+
+# Study day without day 0: day 1 is TRTSDT.
+study_date <- function(start, ady) start + ifelse(ady > 0L, ady - 1L, ady)
+
+# ADSL: populations, end of treatment, and disposition ---------------------
+dropouts <- adsl$USUBJID[c(11L, 37L, 78L)]
+no_post <- adsl$USUBJID[adsl$SAFFL == "N"] # randomized, never dosed
+adsl$RANDFL <- "Y"
+adsl$EFFFL <- ifelse(adsl$ITTFL == "Y" & !adsl$USUBJID %in% no_post, "Y", "N")
+adsl$TRTEDT <- adex$AENDT[match(adsl$USUBJID, adex$USUBJID)]
+adsl$EOSSTT <- ifelse(
+  adsl$USUBJID %in% c(dropouts, no_post), "DISCONTINUED", "COMPLETED"
+)
+adsl$DCSREAS <- ""
+adsl$DCSREAS[match(dropouts, adsl$USUBJID)] <- c(
+  "WITHDRAWAL BY SUBJECT", "LACK OF EFFICACY", "ADVERSE EVENT"
+)
+adsl$DCSREAS[adsl$USUBJID %in% no_post] <- "WITHDRAWAL BY SUBJECT"
+adsl <- label(adsl, c(
+  RANDFL = "Randomized Population Flag", EFFFL = "Efficacy Population Flag",
+  TRTEDT = "Date of Last Exposure to Treatment",
+  EOSSTT = "End of Study Status",
+  DCSREAS = "Reason for Discontinuation from Study"
+))
+
+# ADAE: onset dates inside each subject's treatment period ------------------
+ae_start <- adsl$TRTSDT[match(adae$USUBJID, adsl$USUBJID)]
+ae_days <- as.integer(adsl$TRTEDT[match(adae$USUBJID, adsl$USUBJID)] -
+  ae_start) + 1L
+adae$ASTDY <- vapply(ae_days, function(d) sample.int(d, 1L), integer(1L))
+adae$ASTDT <- study_date(ae_start, adae$ASTDY)
+adae <- adae[c(setdiff(names(adae), c("ASTDT", "ASTDY")), "ASTDT", "ASTDY")]
+adae <- label(adae, c(
+  ASTDT = "Analysis Start Date", ASTDY = "Analysis Start Relative Day"
+))
+
+# ADQS: ADAS-Cog 11 at baseline, week 4, week 8 plus CIBIC+ -----------------
+itt <- adsl[adsl$ITTFL == "Y", ]
+completers <- !itt$USUBJID %in% c(dropouts, no_post)
+week4_score <- pmin(70, pmax(0, ifelse(
+  is.na(week8_score),
+  score + round(stats::rnorm(n_itt, expected_change / 2, 3)),
+  round((score + week8_score) / 2 + stats::rnorm(n_itt, 0, 2))
+)))
+week4_day <- 29L + sample(-3:3, n_itt, TRUE)
+week8_day <- 57L + sample(-3:3, n_itt, TRUE)
+qs_record <- function(i, visit, visitn, ady, aval) {
+  data.frame(
+    USUBJID = itt$USUBJID[i], AVISIT = visit, AVISITN = visitn,
+    ADY = as.integer(ady), AVAL = aval, DTYPE = "",
+    stringsAsFactors = FALSE
+  )
+}
+observed <- seq_len(n_itt)
+post <- observed[!itt$USUBJID %in% no_post]
+week8 <- observed[completers]
+# Unscheduled assessments mapped to the week 8 window, farther from target.
+extra <- sort(sample(week8, 4L))
+extra_day <- 57L + sample(c(-10:-6, 6:10), length(extra), TRUE)
+extra_score <- pmin(70, pmax(0, week8_score[extra] +
+  sample(c(-2, -1, 1, 2), length(extra), TRUE)))
+locf <- match(dropouts, itt$USUBJID)
+locf <- qs_record(locf, "Week 8", 3L, week4_day[locf], week4_score[locf])
+locf$DTYPE <- "LOCF"
+cog <- rbind(
+  qs_record(observed, "Baseline", 0L, 1L, score),
+  qs_record(post, "Week 4", 2L, week4_day[post], week4_score[post]),
+  qs_record(week8, "Week 8", 3L, week8_day[week8], week8_score[week8]),
+  locf,
+  qs_record(extra, "Week 8", 3L, extra_day, extra_score)
+)
+unscheduled <- seq_len(nrow(cog)) > nrow(cog) - length(extra)
+cog$PARAMCD <- "ADASCOG"
+cog$PARAM <- "ADAS-Cog 11 Total Score"
+cog$PARAMN <- 1L
+cog$AVALC <- ""
+cog$BASE <- score[match(cog$USUBJID, itt$USUBJID)]
+cog$CHG <- ifelse(cog$AVISITN > 0L, cog$AVAL - cog$BASE, NA_real_)
+cog$ABLFL <- ifelse(cog$AVISITN == 0L, "Y", "")
+cog$CRIT1 <- ifelse(cog$AVISITN > 0L, "ADAS-Cog improvement >= 4 points", "")
+cog$CRIT1FL <- ifelse(cog$AVISITN > 0L, ifelse(cog$CHG <= -4, "Y", "N"), "")
+
+cibic_text <- c(
+  "MARKED IMPROVEMENT", "MODERATE IMPROVEMENT", "MINIMAL IMPROVEMENT",
+  "NO CHANGE", "MINIMAL WORSENING", "MODERATE WORSENING", "MARKED WORSENING"
+)
+# CIBIC+ is rated at the scheduled visits only, never imputed.
+cibic <- cog[cog$DTYPE == "" & cog$AVISITN > 0L & !unscheduled, ]
+cibic_arm <- as.integer(itt$TRT01P[match(cibic$USUBJID, itt$USUBJID)])
+cibic$AVAL <- pmin(7, pmax(1, round(
+  4 + c(0.3, 0, -0.4)[cibic_arm] + 0.15 * cibic$CHG +
+    stats::rnorm(nrow(cibic), 0, 0.8)
+)))
+cibic$AVALC <- cibic_text[cibic$AVAL]
+cibic$PARAMCD <- "CIBIC"
+cibic$PARAM <- "CIBIC+ Global Change (1-7)"
+cibic$PARAMN <- 2L
+cibic$BASE <- NA_real_
+cibic$CHG <- NA_real_
+cibic$CRIT1 <- ""
+cibic$CRIT1FL <- ""
+
+adqs <- rbind(cog, cibic)
+adqs <- adqs[order(
+  adqs$USUBJID, adqs$PARAMN, adqs$AVISITN, adqs$DTYPE, adqs$ADY
+), ]
+qs_subject <- match(adqs$USUBJID, adsl$USUBJID)
+adqs$ADT <- study_date(adsl$TRTSDT[qs_subject], adqs$ADY)
+# ANL01FL: one observed record per subject, parameter, and visit (closest to
+# the target day). ANL02FL: the ADAS-Cog LOCF analysis record per visit.
+target <- c(1L, NA, 29L, 57L)[adqs$AVISITN + 1L]
+qs_key <- paste(adqs$USUBJID, adqs$PARAMCD, adqs$AVISITN, adqs$DTYPE)
+closest <- stats::ave(abs(adqs$ADY - target), qs_key, FUN = function(d) {
+  seq_along(d) == which.min(d)
+})
+adqs$ANL01FL <- ifelse(adqs$DTYPE == "" & closest == 1, "Y", "")
+adqs$ANL02FL <- ifelse(
+  adqs$PARAMCD == "ADASCOG" & closest == 1, "Y", ""
+)
+adqs <- data.frame(
+  STUDYID = "TINYARD01", USUBJID = adqs$USUBJID,
+  TRT01P = adsl$TRT01P[qs_subject], ITTFL = adsl$ITTFL[qs_subject],
+  EFFFL = adsl$EFFFL[qs_subject],
+  adqs[c(
+    "PARAMCD", "PARAM", "PARAMN", "AVISIT", "AVISITN", "ADT", "ADY",
+    "AVAL", "AVALC", "BASE", "CHG", "ABLFL", "DTYPE", "ANL01FL", "ANL02FL",
+    "CRIT1", "CRIT1FL"
+  )],
+  row.names = NULL, stringsAsFactors = FALSE
+)
+adqs <- label(adqs, c(
+  STUDYID = "Study Identifier", USUBJID = "Unique Subject Identifier",
+  TRT01P = "Planned Treatment for Period 01",
+  ITTFL = "Intent-To-Treat Population Flag",
+  EFFFL = "Efficacy Population Flag", PARAMCD = "Parameter Code",
+  PARAM = "Parameter", PARAMN = "Parameter (N)", AVISIT = "Analysis Visit",
+  AVISITN = "Analysis Visit (N)", ADT = "Analysis Date",
+  ADY = "Analysis Relative Day", AVAL = "Analysis Value",
+  AVALC = "Analysis Value (C)", BASE = "Baseline Value",
+  CHG = "Change from Baseline", ABLFL = "Baseline Record Flag",
+  DTYPE = "Derivation Type", ANL01FL = "Analysis Flag 01 (Observed)",
+  ANL02FL = "Analysis Flag 02 (LOCF)", CRIT1 = "Analysis Criterion 1",
+  CRIT1FL = "Criterion 1 Evaluation Result Flag"
+))
+
+# ADTTE: time to first dermatologic adverse event --------------------------
+saf <- adsl[adsl$SAFFL == "Y", ]
+skin <- adae[adae$AEBODSYS == "SKIN AND SUBCUTANEOUS TISSUE DISORDERS", ]
+skin <- skin[order(skin$USUBJID, skin$ASTDT, skin$AESEQ), ]
+first_skin <- skin$ASTDT[match(saf$USUBJID, skin$USUBJID)]
+event <- !is.na(first_skin)
+adtte <- data.frame(
+  STUDYID = saf$STUDYID, USUBJID = saf$USUBJID, TRT01A = saf$TRT01A,
+  SAFFL = saf$SAFFL, SITEID = saf$SITEID, AGEGR1 = saf$AGEGR1,
+  SEX = saf$SEX, PARAMCD = "TTDE",
+  PARAM = "Time to First Dermatologic Event (Days)",
+  STARTDT = saf$TRTSDT,
+  ADT = saf$TRTEDT, row.names = NULL, stringsAsFactors = FALSE
+)
+adtte$ADT[event] <- first_skin[event]
+adtte$AVAL <- as.numeric(adtte$ADT - adtte$STARTDT) + 1
+adtte$AVALU <- "DAYS"
+adtte$CNSR <- ifelse(event, 0L, 1L)
+adtte$EVNTDESC <- ifelse(event, "DERMATOLOGIC EVENT", "")
+adtte$CNSDTDSC <- ifelse(event, "", "END OF TREATMENT")
+adtte <- label(adtte, c(
+  STUDYID = "Study Identifier", USUBJID = "Unique Subject Identifier",
+  TRT01A = "Actual Treatment for Period 01", SAFFL = "Safety Population Flag",
+  SITEID = "Study Site Identifier", AGEGR1 = "Pooled Age Group 1",
+  SEX = "Sex", PARAMCD = "Parameter Code", PARAM = "Parameter",
+  STARTDT = "Time-to-Event Origin Date for Subject", ADT = "Analysis Date",
+  AVAL = "Analysis Value", AVALU = "Analysis Value Unit",
+  CNSR = "Censor", EVNTDESC = "Event or Censoring Description",
+  CNSDTDSC = "Censor Date Description"
+))
+
 save(adsl, file = "data/adsl.rda", compress = "xz")
 save(adae, file = "data/adae.rda", compress = "xz")
 save(adlb, file = "data/adlb.rda", compress = "xz")
 save(advs, file = "data/advs.rda", compress = "xz")
 save(adqs, file = "data/adqs.rda", compress = "xz")
 save(adex, file = "data/adex.rda", compress = "xz")
+save(adtte, file = "data/adtte.rda", compress = "xz")

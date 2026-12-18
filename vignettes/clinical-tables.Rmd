@@ -69,26 +69,120 @@ vitals
 
 ## Cognitive scores from ADQS
 
-For this example, group the ITT subjects by **planned** treatment (`TRT01P`).
-Keep missing week 8 scores as records: the headers show the ITT counts,
-while the change estimates and Welch confidence intervals use only observed
-changes. This is an unadjusted observed-case example, not a missing-data
-strategy for an efficacy analysis.
+ADQS holds several parameters and, at a visit, can hold more than one record
+per subject, so select records with the analysis flags. `EFFFL == "Y"` is
+the efficacy population: randomized subjects with a post-baseline ADAS-Cog
+score. `ANL01FL == "Y"` marks one observed record (`DTYPE == ""`) per
+subject, parameter, and visit, and `ANL02FL == "Y"` marks one ADAS-Cog
+record per subject and visit for the last observation carried forward
+(LOCF) analysis, where imputed records have `DTYPE == "LOCF"`. The primary
+analysis below uses the week 8 LOCF records, grouped by **planned**
+treatment (`TRT01P`); the change estimates use Welch confidence intervals.
 
 ```{r}
-qs8 <- adqs[adqs$PARAMCD == "ADASCOG" & adqs$AVISIT == "Week 8" &
-  adqs$ITTFL == "Y", ]
-cognition_analysis <- analyze_summary(qs8,
+wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+cognition_analysis <- analyze_summary(wk8,
   by = "TRT01P", include = "CHG", label = c(CHG = "Change from baseline"),
   difference = TRUE, reference = "Placebo"
 )
 cognition <- tbl_from_analysis(cognition_analysis) |>
-  add_title("ADAS-Cog 11 total score at week 8")
+  add_title("ADAS-Cog 11 total score at week 8 (LOCF)")
 cognition
 
 subset(cognition_analysis$ard, context == "difference" & stat_name == "estimate",
   select = c(group_level, stat_value))
 ```
+
+### Adjusted analysis with ANCOVA
+
+The differences above are unadjusted. For covariate-adjusted ones,
+`ard_ancova()` fits `lm(CHG ~ TRT01P + BASE)` to the same week 8 LOCF
+records and returns least-squares (LS) means, differences from placebo, and
+an overall F test as numeric ARD. `tbl_from_ard()` then displays them; the
+`cells` map puts LS means and differences in the same arm columns and leaves
+the placebo difference cells as structural blanks. The
+[custom analyses vignette](custom-analyses.html) describes this pattern in
+general.
+
+```{r}
+ancova_ard <- ard_ancova(wk8, "CHG", "TRT01P",
+  covariates = "BASE", reference = "Placebo"
+)
+ancova_rows <- data.frame(variable = "CHG",
+  context = rep(c("ancova:lsmean:equal", "ancova:difference"), each = 3L),
+  label = c("n", "LS mean (SE)", "95% CI",
+    "Difference vs Placebo (SE)", "95% CI", "p-value"),
+  template = c("{n}", "{estimate} ({std.error})", "({conf.low}, {conf.high})",
+    "{estimate} ({std.error})", "({conf.low}, {conf.high})", "{p.value}"),
+  digits = c(NA, 2, 2, 2, 2, NA)
+)
+arms <- levels(wk8$TRT01P)
+ancova_cells <- expand.grid(row = seq_len(nrow(ancova_rows)), column = arms,
+  stringsAsFactors = FALSE
+)
+difference <- ancova_rows$context[ancova_cells$row] == "ancova:difference"
+ancova_cells$blank <- difference & ancova_cells$column == "Placebo"
+ancova_cells$group_var <- ifelse(ancova_cells$blank, NA_character_, "TRT01P")
+ancova_cells$group_level <- ifelse(ancova_cells$blank, NA_character_,
+  ifelse(difference, paste(ancova_cells$column, "vs Placebo"),
+    ancova_cells$column)
+)
+ancova <- tbl_from_ard(ancova_ard, ancova_rows, cells = ancova_cells,
+  stub_label = "ADAS-Cog 11 change from baseline"
+) |>
+  add_title("ANCOVA of ADAS-Cog 11 change at week 8 (LOCF)")
+ancova
+```
+
+The ARD keeps the unrounded results, so you can check them against base R:
+
+```{r}
+fit <- lm(CHG ~ TRT01P + BASE, data = wk8)
+term <- "TRT01PXanomeline High Dose"
+high <- subset(ancova_ard, context == "ancova:difference" &
+  group_level == "Xanomeline High Dose vs Placebo")
+high <- setNames(high$stat_value, high$stat_name)
+f_p <- subset(ancova_ard, context == "ancova:test" &
+  stat_name == "p.value")$stat_value
+stopifnot(
+  abs(high[["estimate"]] - coef(fit)[[term]]) < 1e-10,
+  abs(high[["std.error"]] - coef(summary(fit))[term, "Std. Error"]) < 1e-10,
+  abs(high[["conf.low"]] - confint(fit)[term, 1]) < 1e-10,
+  abs(high[["conf.high"]] - confint(fit)[term, 2]) < 1e-10,
+  abs(high[["p.value"]] - coef(summary(fit))[term, "Pr(>|t|)"]) < 1e-10,
+  abs(f_p - anova(lm(CHG ~ BASE, data = wk8), fit)[2, "Pr(>F)"]) < 1e-10
+)
+```
+
+As an observed-case sensitivity analysis, use the `ANL01FL` records at each
+post-baseline visit. With `visit = "AVISIT"`, `ard_ancova()` fits one
+independent model per visit and keys the results by visit stratum; this is
+not a mixed model for repeated measures (MMRM).
+
+```{r}
+observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+by_visit <- ard_ancova(observed, "CHG", "TRT01P",
+  covariates = "BASE", reference = "Placebo", visit = "AVISIT"
+)
+visits <- unique(observed$AVISIT[order(observed$AVISITN)])
+tbl_from_ard(by_visit,
+  data.frame(variable = "CHG", context = "ancova:difference",
+    strata_var = "AVISIT", strata_level = visits, label = visits,
+    template = "{estimate} ({conf.low}, {conf.high})", digits = 2
+  ),
+  by = "TRT01P", stub_label = "Difference vs Placebo (95% CI)",
+  column_labels = setNames(arms[-1], paste(arms[-1], "vs Placebo"))
+)
+```
+
+`weights` sets how categorical covariate levels are averaged in the LS
+means (`"equal"` or `"proportional"`); differences do not depend on it.
+Each fit uses complete cases, assumes a common variance and no
+treatment-by-covariate interaction, and makes no multiplicity adjustment.
+LOCF and observed cases are illustrations here; the statistical analysis
+plan defines the missing-data strategy.
 
 ## Treatment duration from ADEX
 

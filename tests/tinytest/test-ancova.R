@@ -1,0 +1,229 @@
+library(tinyard)
+
+dat <- expand.grid(
+  arm = factor(c("B", "A", "C"), levels = c("B", "A", "C")),
+  id = seq_len(8L)
+)
+dat$x <- dat$id + c(B = 0, A = 1, C = -1)[dat$arm]
+# Unbalanced site with an unused level: proportions differ from 1/2.
+dat$site <- factor(ifelse(dat$id %% 3L == 0L | (dat$arm == "C" & dat$id < 4L),
+  "South", "North"), levels = c("North", "South", "Unused"))
+dat$y <- 5 + c(B = 2, A = 0, C = -1)[dat$arm] + 0.6 * dat$x +
+  c(North = 1.5, South = -0.8)[dat$site] + sin(seq_len(nrow(dat)) * 1.3)
+dat$z <- cos(seq_len(nrow(dat)))
+dat$y[2L] <- NA_real_
+dat$x[5L] <- NA_real_
+dat$site[12L] <- NA
+dat$arm[20L] <- NA
+dat$z[c(1L, 4L)] <- NA_real_
+attr(dat$z, "label") <- "Z score"
+
+level <- 0.9
+cc <- dat[complete.cases(dat[c("y", "arm", "x", "site")]), ]
+cc$site <- droplevels(cc$site)
+fit <- stats::lm(y ~ arm + x + site, data = cc)
+V <- stats::vcov(fit)
+df <- stats::df.residual(fit)
+critical <- stats::qt((1 + level) / 2, df)
+
+# One value per group (several groups, one stat) or per stat (one group).
+value <- function(ard, group, context, stat, variable = "y") {
+  keys <- data.frame(group = group, stat = stat)
+  i <- match(paste(keys$group, keys$stat, sep = "\r"),
+    paste(ard$group_level, ard$stat_name, sep = "\r")[
+      ard$variable == variable & ard$context == context])
+  expect_false(anyNA(i))
+  ard$stat_value[ard$variable == variable & ard$context == context][i]
+}
+
+# LS means: average predict() over the reference grid (x at its analysis-set
+# mean), weighting site levels equally or by observed proportions.
+site_w <- list(
+  equal = c(North = 0.5, South = 0.5),
+  proportional = c(table(cc$site) / nrow(cc))
+)
+lsmeans <- list()
+for (w in names(site_w)) {
+  res <- ard_ancova(dat, "y", "arm", c("x", "site"), reference = "A",
+    weights = w, conf.level = level)
+  context <- paste0("ancova:lsmean:", w)
+  lsmeans[[w]] <- value(res, levels(cc$arm), context, "estimate")
+  for (arm in levels(cc$arm)) {
+    grid <- data.frame(arm = factor(arm, levels(cc$arm)), x = mean(cc$x),
+      site = factor(names(site_w[[w]]), levels(cc$site)))
+    L <- colSums(site_w[[w]] * stats::model.matrix(
+      stats::delete.response(stats::terms(fit)), grid,
+      contrasts.arg = fit$contrasts))
+    est <- sum(site_w[[w]] * stats::predict(fit, grid))
+    se <- sqrt(drop(L %*% V %*% L))
+    expect_equal(
+      value(res, arm, context, c("n", "estimate", "std.error", "conf.low",
+        "conf.high", "conf.level", "parameter")),
+      c(sum(cc$arm == arm), est, se, est - critical * se, est + critical * se,
+        level, df), tolerance = 1e-10)
+  }
+  if (w == "equal") equal_res <- res else prop_res <- res
+}
+expect_true(max(abs(lsmeans$equal - lsmeans$proportional)) > 1e-3)
+
+# Differences are invariant to the weighting.
+diff_rows <- function(ard) ard[ard$context == "ancova:difference", ]
+expect_identical(diff_rows(equal_res), diff_rows(prop_res))
+
+# Differences equal treatment coefficients with the reference first.
+cc_a <- transform(cc, arm = stats::relevel(arm, "A"))
+fit_a <- stats::lm(y ~ arm + x + site, data = cc_a)
+coefs <- stats::coef(summary(fit_a))
+ci <- stats::confint(fit_a, level = level)
+expect_identical(
+  unique(equal_res$group_level[equal_res$context == "ancova:difference"]),
+  c("B vs A", "C vs A"))
+for (arm in c("B", "C")) {
+  term <- paste0("arm", arm)
+  expect_equal(
+    value(equal_res, paste(arm, "vs A"), "ancova:difference",
+      c("estimate", "std.error", "conf.low", "conf.high", "conf.level",
+        "parameter", "statistic", "p.value")),
+    unname(c(coefs[term, 1:2], ci[term, ], level, df, coefs[term, 3:4])),
+    tolerance = 1e-10)
+}
+
+# Overall F test against anova(reduced, full).
+aov <- stats::anova(stats::lm(y ~ x + site, data = cc), fit)
+test <- equal_res[equal_res$context == "ancova:test", ]
+expect_true(all(is.na(test$group_level)))
+expect_identical(test$stat_name,
+  c("p.value", "statistic", "parameter_1", "parameter_2"))
+expect_identical(test$stat_label, c("p-value", "F", "num df", "denom df"))
+expect_equal(test$stat_value,
+  c(aov[["Pr(>F)"]][2L], aov$F[2L], aov$Df[2L], aov$Res.Df[2L]),
+  tolerance = 1e-10)
+
+# Describe: per-arm n/mean/sd over the analysis set, ignoring NA in the
+# described column without shrinking the analysis set.
+described <- ard_ancova(dat, "y", "arm", c("x", "site"),
+  describe = c("z", Outcome = "y"))
+desc <- described[described$context == "ancova:descriptive", ]
+expect_identical(unique(desc$variable_label), c("Z score", "Outcome"))
+for (arm in levels(cc$arm)) {
+  z <- cc$z[cc$arm == arm & !is.na(cc$z)]
+  expect_equal(value(described, arm, "ancova:descriptive",
+    c("n", "mean", "sd"), "z"), c(length(z), mean(z), stats::sd(z)),
+    tolerance = 1e-10)
+}
+expect_identical(value(described, levels(cc$arm), "ancova:lsmean:equal", "n"),
+  as.numeric(table(cc$arm)))
+expect_true(sum(value(described, levels(cc$arm), "ancova:descriptive", "n",
+  "z")) < nrow(cc))
+expect_true(all(is.na(equal_res$strata_var) & is.na(equal_res$strata_level)))
+expect_identical(anyDuplicated(described[c("group_var", "group_level",
+  "variable", "context", "stat_name")]), 0L)
+
+# Visits: one independent fit per level, keyed by strata.
+two <- rbind(transform(dat, visit = "Week 2"),
+  transform(dat, visit = "Week 1", y = y + dat$x^2 / 10))
+two$visit <- factor(two$visit, levels = c("Week 1", "Week 2", "Week 9"))
+by_visit <- ard_ancova(two, "y", "arm", c("x", "site"), visit = "visit",
+  describe = c(Z = "z"))
+expect_identical(unique(by_visit$strata_level), c("Week 1", "Week 2"))
+expect_true(all(by_visit$strata_var == "visit"))
+for (v in c("Week 1", "Week 2")) {
+  single <- ard_ancova(two[two$visit == v, ], "y", "arm", c("x", "site"),
+    describe = c(Z = "z"))
+  part <- by_visit[by_visit$strata_level == v, ]
+  single$strata_var <- "visit"
+  single$strata_level <- v
+  rownames(part) <- NULL
+  expect_identical(part, single)
+}
+two_bad <- two
+two_bad$arm[two_bad$visit == "Week 2"] <- "B"
+expect_error(ard_ancova(two_bad, "y", "arm", "x", visit = "visit"),
+  "Visit \"Week 2\": .*two observed treatment arms")
+two_bad <- two
+two_bad$arm[two_bad$visit == "Week 2" & two_bad$arm %in% "A"] <- "B"
+expect_error(ard_ancova(two_bad, "y", "arm", "x", reference = "A",
+  visit = "visit"), "Visit \"Week 2\": `reference` arm \"A\"")
+two_bad$visit[1L] <- NA
+expect_error(ard_ancova(two_bad, "y", "arm", visit = "visit"),
+  "`visit` values cannot be missing")
+
+# Default reference is the first observed arm; unadjusted LS means are raw means.
+raw_cc <- dat[!is.na(dat$y) & !is.na(dat$arm), ]
+raw <- ard_ancova(dat, "y", "arm")
+expect_identical(
+  unique(raw$group_level[raw$context == "ancova:difference"]),
+  c("A vs B", "C vs B"))
+expect_equal(value(raw, levels(raw_cc$arm), "ancova:lsmean:equal", "estimate"),
+  as.vector(tapply(raw_cc$y, raw_cc$arm, mean)), tolerance = 1e-10)
+
+# Errors.
+bad <- dat
+bad$alias <- as.character(bad$arm)
+expect_error(ard_ancova(bad, "y", "arm", "alias"), "full-rank")
+expect_error(ard_ancova(dat[dat$arm %in% "A", ], "y", "arm"),
+  "two observed treatment arms")
+expect_error(ard_ancova(dat, "y", "arm", reference = "missing"), "reference")
+expect_error(ard_ancova(dat[4:6, ], "y", "arm"),
+  "positive residual degrees of freedom")
+bad <- dat
+bad$x[1L] <- Inf
+expect_error(ard_ancova(bad, "y", "arm", "x"), "`x` must be finite")
+bad <- dat
+bad$y <- 2 * bad$x
+expect_error(ard_ancova(bad, "y", "arm", "x"), "residual variance")
+expect_error(ard_ancova(dat, "y", "arm", weights = "observed"), "weights")
+expect_error(ard_ancova(dat, "y", "arm", weights = c("equal", "equal")),
+  "weights")
+expect_error(ard_ancova(dat, "y", "arm", describe = c(a = "z", b = "z")),
+  "describe")
+bad <- dat
+levels(bad$arm)[1L] <- "B vs A"
+expect_error(ard_ancova(bad, "y", "arm"), "vs")
+expect_error(ard_ancova(dat, "y", "arm", conf.level = 1), "conf.level")
+
+# A scalar non-character reference is matched as text (numeric `by`).
+num <- transform(raw_cc, dose = c(B = 1, A = 2, C = 3)[as.character(arm)])
+num_res <- ard_ancova(num, "y", "dose", reference = 2)
+expect_identical(
+  unique(num_res$group_level[num_res$context == "ancova:difference"]),
+  c("1 vs 2", "3 vs 2"))
+expect_error(ard_ancova(num, "y", "dose", reference = NA), "reference")
+expect_error(ard_ancova(num, "y", "dose", reference = c(1, 2)), "reference")
+
+# Two unbalanced categorical covariates (character, logical), a numeric
+# covariate, and unbalanced arms.
+n2 <- 41L
+mix <- data.frame(
+  trt = factor(rep(c("P", "L", "H"), c(11L, 13L, 17L)),
+    levels = c("P", "L", "H")),
+  f = c("a", "b", "c")[(seq_len(n2) * 7L) %% 5L %% 3L + 1L],
+  g = (seq_len(n2) %% 4L) == 0L,
+  w = cos(seq_len(n2) * 0.7) * 3
+)
+mix$y <- c(P = 0, L = 1, H = 2.5)[as.character(mix$trt)] + 0.4 * mix$w +
+  c(a = 0, b = 1.2, c = -0.7)[mix$f] + 0.9 * mix$g + sin(seq_len(n2) * 2.1)
+mfit <- stats::lm(y ~ trt + f + g + w, data = mix)
+mterms <- stats::delete.response(stats::terms(mfit))
+mrow <- function(newdata) {
+  colMeans(stats::model.matrix(mterms, newdata, xlev = mfit$xlevels,
+    contrasts.arg = mfit$contrasts))
+}
+for (w in c("equal", "proportional")) {
+  res <- ard_ancova(mix, "y", "trt", c("f", "g", "w"), weights = w)
+  for (arm in levels(mix$trt)) {
+    newdata <- if (w == "equal") {
+      expand.grid(trt = factor(arm, levels(mix$trt)), f = c("a", "b", "c"),
+        g = c(FALSE, TRUE), w = mean(mix$w), stringsAsFactors = FALSE)
+    } else {
+      transform(mix, trt = factor(arm, levels(mix$trt)))
+    }
+    L <- mrow(newdata)
+    expect_equal(
+      value(res, arm, paste0("ancova:lsmean:", w), c("estimate", "std.error"),
+        variable = "y"),
+      c(mean(stats::predict(mfit, newdata)),
+        sqrt(drop(L %*% stats::vcov(mfit) %*% L))),
+      tolerance = 1e-10)
+  }
+}

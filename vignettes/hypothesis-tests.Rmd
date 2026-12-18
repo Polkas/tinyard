@@ -76,8 +76,10 @@ tryCatch(add_p(tab2, test = bad), error = conditionMessage)
 Rank tests address stochastic superiority, not means or medians in general.
 `"brunner.munzel"` (Brunner and Munzel, 2000) estimates per-arm rank variances
 with Welch-Satterthwaite degrees of freedom, so it does not assume equal
-distribution shapes as the rank-sum test does. Its t approximation can be
-unreliable with fewer than about 10 observations per arm:
+distribution shapes as the rank-sum test does. It assumes independent
+observations and is not appropriate for paired, repeated-measures, or
+clustered data. Its t approximation can be unreliable with fewer than about
+10 observations per arm:
 
 ```{r}
 bm <- add_p(tab2, test = list(AGE = "brunner.munzel"))

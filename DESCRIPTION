@@ -12,13 +12,15 @@ Authors@R: c(
 Description: Builds clinical trial summary tables from data organized to the
     Clinical Data Interchange Standards Consortium (CDISC) Analysis Data
     Model (ADaM) <https://www.cdisc.org/standards/foundational/adam>. Every
-    table retains unrounded statistics, hypothesis tests, and treatment
-    differences as flat numeric Analysis Results Data (ARD) for independent
-    quality control before formatting display rows. Tables render through
-    'tinytable' to 'HTML', 'LaTeX', 'Typst', and 'Word', or export natively
-    to Rich Text Format (RTF) with repeating headers, page titles, and
-    footnotes. Built on base R with a single non-base dependency.
+    table retains statistics at full precision, hypothesis tests, and
+    treatment differences as flat numeric Analysis Results Data (ARD) for
+    independent quality control before formatting display rows. Tables
+    render through 'tinytable' to 'HTML', 'LaTeX', 'Typst', and 'Word', or
+    export directly to Rich Text Format (RTF) with repeating headers, page
+    titles, and footnotes. Built on base R with a single non-base dependency.
 License: GPL-3
+URL: https://polkas.github.io/tinyard/, https://github.com/Polkas/tinyard
+BugReports: https://github.com/Polkas/tinyard/issues
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports:

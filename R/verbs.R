@@ -173,8 +173,10 @@
 #' arm are excluded as a complete pair. The first and second treatment arms
 #' follow the grouped table's arm order.
 #' The Brunner-Munzel test (base R; Brunner and Munzel, 2000) needs at
-#' least two observations per arm and accepts only \code{alternative}. It
-#' tests stochastic equality, \eqn{P(X < Y) + P(X = Y)/2 = 1/2}, using
+#' least two independent observations per arm and accepts only
+#' \code{alternative}. It is not appropriate for paired, repeated-measures,
+#' or clustered data. It tests stochastic equality,
+#' \eqn{P(X < Y) + P(X = Y)/2 = 1/2}, using
 #' rank-based variance estimates per arm and Welch-Satterthwaite degrees of
 #' freedom, so unlike the rank-sum test it does not assume equal
 #' distribution shapes. Neither test compares means or medians in general.

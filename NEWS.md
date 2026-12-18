@@ -3,7 +3,8 @@
 * Add the base-R Brunner-Munzel test (`"brunner.munzel"`) to `add_p()` for
   two-arm stochastic superiority comparisons without equal-shape assumptions,
   and document that `"fisher.test"` gives the Fisher-Freeman-Halton test for
-  tables larger than 2 x 2.
+  tables larger than 2 x 2. 
+  Document the independent-observation assumption for the Brunner-Munzel test.
 * Render tables in knitr documents, including pkgdown articles, as embedded
   HTML rather than printed markup text.
 * Clarify that hypothesis tests are opt-in and follow the protocol,

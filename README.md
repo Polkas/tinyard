@@ -1,21 +1,13 @@
-<p align="center">
-  <img src="man/figures/tinyard-logo.svg"
-       alt="tinyard: a hexagonal logo with a table and check mark"
-       width="152">
-</p>
-
-# tinyard
-
-<p align="center"><strong>Clinical trial tables, backed by auditable
-results.</strong></p>
-
-[![R CMD check](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
+# tinyard <a href='https://github.com/Polkas/tinyard'><img src='man/figures/tinyard-logo.svg' align="right" width="200px" /></a>
+[![R build status](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
 [![codecov](https://codecov.io/gh/Polkas/tinyard/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Polkas/tinyard)
 
-Clinical trial summaries from ADaM-style data, with unrounded numeric ARD
-available for independent quality control. The analysis uses base R;
-`tinytable` renders the tables, and the native RTF exporter needs no
-additional package.
+<p><strong>Clinical trial tables, backed by auditable results.</strong></p>
+
+Clinical trial summaries from ADaM-style data, with unrounded numeric
+Analysis Results Data (ARD) for independent quality control. The analysis
+uses base R; `tinytable` renders the tables, and the native RTF exporter
+needs no additional package.
 
 `tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
 tables, and reusable numeric results. It offers a lightweight, minimal-
@@ -48,28 +40,43 @@ package directory.
 ## Quick start
 
 Start with `adsl`, the synthetic subject-level dataset (`?adam`).
+Compute the numeric ARD first, then build a display table from those same
+results without recomputing them.
 
 ```r
 library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
-demographics <- analyze_summary(itt,
+
+# Compute and inspect the unrounded Analysis Results Data (ARD) for QC.
+demographics_analysis <- analyze_summary(itt,
   by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 )
-tab <- tbl_from_analysis(demographics) |>
-  add_title("Demographics")
+demographics_ard <- demographics_analysis$ard
+head(demographics_ard)
 
-tab            # Render in the current R session
-head(demographics$ard)  # Inspect unrounded results for QC
-as_rtf(tab, file.path(tempdir(), "demographics.rtf"))
-tinytable::save_tt(as_tinytable(tab),
-                   file.path(tempdir(), "demographics.html"),
-                   overwrite = TRUE)
+# Format the same results as a clinical table.
+demographics_table <- tbl_from_analysis(demographics_analysis) |>
+  add_title("Demographics")
+demographics_table
 ```
 
 ![Styled demographics table with overall and treatment-arm summaries for age, sex, and BMI, plus p-values.](man/figures/readme-demographics.png)
+
+To export the table, run this optional step. It writes both files to your
+current working directory, replacing files with the same names, and prints
+their full paths.
+
+```r
+rtf_path <- file.path(getwd(), "demographics.rtf")
+html_path <- file.path(getwd(), "demographics.html")
+
+as_rtf(demographics_table, rtf_path)
+tinytable::save_tt(as_tinytable(demographics_table), html_path, overwrite = TRUE)
+message("Saved:\n  ", rtf_path, "\n  ", html_path)
+```
 
 [Style and save the demographics table](vignettes/clinical-tables.Rmd#save-tables-and-ard).
 

@@ -112,7 +112,7 @@ expect_true(setequal(adtte$USUBJID, saf$USUBJID))
 tte_subj <- match(adtte$USUBJID, adsl$USUBJID)
 skin <- adae[adae$AEBODSYS == "SKIN AND SUBCUTANEOUS TISSUE DISORDERS", ]
 first <- tapply(skin$ASTDT, skin$USUBJID, min)
-onset <- as.Date(as.numeric(first[adtte$USUBJID]))
+onset <- as.Date(as.numeric(first[adtte$USUBJID]), origin = "1970-01-01")
 expect_identical(plain(adtte$CNSR), ifelse(is.na(onset), 1L, 0L))
 expected_adt <- plain(adsl$TRTEDT)[tte_subj]
 expected_adt[!is.na(onset)] <- onset[!is.na(onset)]

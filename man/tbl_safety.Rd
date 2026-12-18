@@ -3,136 +3,106 @@
 \name{tbl_ae}
 \alias{tbl_ae}
 \alias{tbl_lab_shift}
-\title{Build adverse event and laboratory shift tables}
+\title{Display adverse event and laboratory shift tables}
 \usage{
-tbl_ae(
-  data,
-  by = NULL,
-  subject,
-  soc,
-  pt,
-  population,
-  sort = c("levels", "frequency"),
-  grade = NULL
-)
+tbl_ae(ard, difference = NULL, difference_digits = NULL)
 
-tbl_lab_shift(
-  data,
-  population,
-  by = NULL,
-  subject,
-  parameter,
-  baseline,
-  post_baseline,
-  breaks = NULL,
-  categories,
-  post_rule = NULL
-)
+tbl_lab_shift(ard)
 }
 \arguments{
-\item{data}{A data frame of adverse-event or laboratory records. For
-\code{tbl_ae()}, restrict adverse-event records to the treatment-emergent
-analysis window before calling the function. For \code{tbl_lab_shift()},
-select records and derive baseline and post-baseline values according
-to the analysis plan.}
+\item{ard}{An analysis results data frame. For \code{tbl_ae()}, the result of
+\code{\link[=ard_ae]{ard_ae()}}; for \code{tbl_lab_shift()}, the result of \code{\link[=ard_lab_shift]{ard_lab_shift()}}.
+It must keep the group and display-order design rows those functions
+add.}
 
-\item{by}{Name of the treatment grouping column in \code{population}.
-Use \code{NULL} for one unstratified safety population. The column
-need not be present in \code{data}; if present, it must agree with
-the population assignments.}
+\item{difference}{Whether to show the treatment differences stored by
+\code{ard_ae(difference = TRUE)}. With \code{NULL} (the default) they are shown
+when present. Requesting differences that were not computed is an
+error.}
 
-\item{subject}{Name of the subject identifier column.}
-
-\item{soc, pt}{Names of the system organ class and preferred term columns.}
-
-\item{population}{A safety population data frame containing subject
-identifiers and, when supplied, the grouping column.}
-
-\item{sort}{Row order for adverse events, by level or by descending
-frequency; see \code{\link{ard_ae}}.}
-
-\item{grade}{Optional name of a grade or severity column. Subjects are
-then also counted by their maximum grade within each term; see
-\code{\link{ard_ae}}.}
-
-\item{parameter}{Name of the laboratory parameter column.}
-
-\item{baseline, post_baseline}{Names of the baseline and post-baseline
-columns: numeric results with \code{breaks}, or categories such as
-ADaM \code{BNRIND} and \code{ANRIND} without.}
-
-\item{breaks}{Optional numeric endpoints defining laboratory categories;
-see \code{\link{ard_lab_shift}}.}
-
-\item{categories}{Ordered character labels for the laboratory
-categories.}
-
-\item{post_rule}{Rule for selecting among distinct non-missing
-post-baseline values for a subject and parameter; see
-\code{\link{ard_lab_shift}}.}
+\item{difference_digits}{Decimal places for treatment differences: one
+nonnegative whole number, or a vector named by \code{estimate}, \code{conf.low},
+and \code{conf.high}. Defaults to one decimal place.}
 }
 \value{
-A \code{\linkS4class{tinyard}} object.
+A \code{\linkS4class{tinyard}} object. Its \code{ard} holds the
+displayed results (and differences, when shown) without design rows.
 }
 \description{
-Build display tables and numeric analysis results for subject-level
-adverse event incidence or laboratory category transitions.
+Lay out subject-level adverse-event incidence computed by \code{\link[=ard_ae]{ard_ae()}} or
+laboratory category transitions computed by \code{\link[=ard_lab_shift]{ard_lab_shift()}}. These
+functions only format stored results: they need no input records and
+recompute no statistics.
 }
 \details{
-Adverse event tables start with an any-event row, then nest preferred
-term rows under system organ class rows. With \code{grade}, each of
-these rows is followed by maximum-grade rows, indented one level further
-with leading no-break spaces. Laboratory shift tables
-summarize baseline to post-baseline
-transitions by parameter. Both use unique subjects in \code{population}
-for each header \code{N} and each cell denominator, including subjects
-without records. Missing treatment assignments are rejected when
-\code{by} is supplied. A treatment group with safety subjects but no
-events has zero incidence for reported adverse event rows; for lab
-shifts, subjects without records for a represented parameter contribute
-to the missing-to-missing transition.
+Adverse event tables start with an any-event row, then nest
+preferred term rows under system organ class rows. With
+\code{ard_ae(grade = )}, each of these rows is followed by maximum-grade rows,
+indented one level further with leading no-break spaces. Laboratory
+shift tables show one heading per parameter followed by its baseline to
+post-baseline transitions; with no parameters, a single heading reads
+\code{"No parameters to summarize"}.
 
-Both tables retain numeric analysis results separately from the
-formatted display. Use \code{\link{modify_header}()} and
-\code{\link{add_footnote}()} to customize the display; \code{add_overall()},
-\code{add_n()}, and \code{add_p()} are only for \code{\link{tbl_summary}()}.
+Cells read \verb{n (p\%)} with one decimal place, or \code{0} when the group has
+no safety subjects. Column headers show the safety population \code{N} of
+each group. Row order, row labels, group order and group \code{N} all come
+from the design rows of \code{ard}, so a saved ARD (for example with
+\code{\link[=saveRDS]{saveRDS()}} or as CSV) rebuilds the same table.
+
+Treatment differences appear as one column per non-reference group,
+headed \code{"Difference (95\% CI)"} above \code{"<group> vs <reference>"}, with
+cells \code{"estimate (conf.low, conf.high)"} in percentage points, or
+\code{"NE"} when not estimable. A footnote names the interval method.
+
+Use \code{\link[=modify_header]{modify_header()}}, \code{\link[=add_title]{add_title()}} and \code{\link[=add_footnote]{add_footnote()}} to customize
+the display.
 }
 \examples{
 # Denominators come from the ADSL safety population, not from ADAE
 saf <- adsl[adsl$SAFFL == "Y", ]
-ae <- tbl_ae(adae,
+ae_ard <- ard_ae(adae,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf, grade = "AESEV"
 )
+ae <- tbl_ae(ae_ard)
 head(ae$table_body)
 # QC: headache subjects, deduplicated in base R
 ids <- unique(adae$USUBJID[adae$AEDECOD == "HEADACHE"])
-n <- subset(ae$ard, stat_name == "n" &
+n <- subset(ae_ard, stat_name == "n" &
   context == "ae:pt:24:NERVOUS SYSTEM DISORDERS8:HEADACHE")
 stopifnot(n$stat_value == table(saf$TRT01A[saf$USUBJID \%in\% ids]))
 
+# Risk differences against placebo, computed with the ARD
+ard_ae(adae,
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf,
+  difference = TRUE, reference = "Placebo"
+) |>
+  tbl_ae()
+
 # Categorical shift from ADaM BNRIND to the highest post-baseline ANRIND
 lb <- adlb[adlb$AVISITN > 0, ]
-shift <- tbl_lab_shift(lb,
+shift <- ard_lab_shift(lb,
   population = saf, by = "TRT01A",
   subject = "USUBJID", parameter = "PARAMCD",
   baseline = "BNRIND", post_baseline = "ANRIND",
   categories = c("LOW", "NORMAL", "HIGH"),
   post_rule = "max"
-)
+) |>
+  tbl_lab_shift()
 subset(shift$table_body, variable == "ALT" & grepl("NORMAL ->", label))
 
 # Numeric mode: categorize BASE and AVAL with breaks
-tbl_lab_shift(lb[lb$PARAMCD == "ALT", ],
+ard_lab_shift(lb[lb$PARAMCD == "ALT", ],
   population = saf, by = "TRT01A",
   subject = "USUBJID", parameter = "PARAMCD",
   baseline = "BASE", post_baseline = "AVAL",
   breaks = c(-Inf, 34, Inf),
   categories = c("<= ULN", "> ULN"),
   post_rule = "max"
-)$table_body
+) |>
+  tbl_lab_shift()
 }
 \seealso{
-\code{\link{ard_ae}}, \code{\link{ard_lab_shift}},
-  \code{\link{analyze_ae}}, \code{\link{analyze_lab_shift}}
+\code{\link[=ard_ae]{ard_ae()}}, \code{\link[=ard_lab_shift]{ard_lab_shift()}}, \code{\link[=compare_ard]{compare_ard()}}
 }

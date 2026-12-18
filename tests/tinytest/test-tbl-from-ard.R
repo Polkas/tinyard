@@ -102,10 +102,6 @@ for (text in c(html, rtf)) {
     grepl, logical(1), x = text, fixed = TRUE
   )))
 }
-expect_error(add_p(tab))
-expect_error(add_n(tab))
-expect_error(add_overall(tab))
-expect_error(add_difference(tab))
 
 # by = NULL accepts both canonical ungrouped encodings, in separate sources.
 overall_ard <- ard_continuous(data.frame(score = c(1, 1, 2)), variables = "score")

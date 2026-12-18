@@ -4,11 +4,15 @@ stack_data <- data.frame(
   sex = factor(c("F", "M", "F", "M", "M", "F", "F", "M")),
   done = factor(c("Yes", "No", "Yes", "Yes", "Yes", "Yes", "No", "Yes"))
 )
-demo <- tbl_summary(stack_data, by = "arm", include = c("age", "sex")) |>
+demo_ard <- ard_summary(stack_data, by = "arm", include = c("age", "sex"),
+  n = TRUE)
+demo <- tbl_summary(demo_ard, n = FALSE) |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2")) |>
   add_title("Table 1") |>
   add_footnote("Safety population.")
-dispo <- tbl_summary(stack_data, by = "arm", include = "done") |>
+dispo_ard <- ard_summary(stack_data, by = "arm", include = "done",
+  n = TRUE, p = TRUE)
+dispo <- tbl_summary(dispo_ard, n = FALSE, p = FALSE) |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2")) |>
   add_title(c("Table 1", "Disposition")) |>
   add_footnote(c("Safety population.", "Completed study."))
@@ -46,8 +50,14 @@ expect_identical(titled$ard, stacked$ard)
 expect_identical(titled$meta$titles, c("Table 1", "Disposition", "Listing"))
 
 # Column order follows the first table.
-with_n <- add_n(dispo)
-reordered <- add_n(demo)
+display <- function(x, ard, ...) {
+  tbl_summary(ard, ...) |>
+    modify_spanning_header(Treatment = c("stat_1", "stat_2")) |>
+    add_title(x$meta$titles) |>
+    add_footnote(x$meta$footnotes)
+}
+with_n <- display(dispo, dispo_ard, p = FALSE)
+reordered <- display(demo, demo_ard)
 expect_identical(
   names(tbl_stack(reordered, with_n)$table_body),
   c(
@@ -56,33 +66,26 @@ expect_identical(
   )
 )
 
-# A stacked table is not a summary result.
-for (verb in c("add_p", "add_overall", "add_n")) {
-  expect_error(get(verb)(stacked),
-    sprintf("`%s()` requires a `tbl_summary()` result.", verb),
-    fixed = TRUE
-  )
-}
-
 # Incompatible inputs fail clearly.
 expect_error(tbl_stack(), "one or more tinyard objects")
 expect_error(tbl_stack(demo, stack_data), "one or more tinyard objects")
 expect_error(
-  tbl_stack(demo, add_p(dispo)),
+  tbl_stack(demo, display(dispo, dispo_ard, n = FALSE)),
   "Table 2 has display columns label, stat_1, stat_2, p.value"
 )
 expect_error(
-  tbl_stack(demo, tbl_summary(stack_data, include = "done")),
+  tbl_stack(demo, tbl_summary(ard_summary(stack_data, include = "done"))),
   "Table 2 has display columns"
 )
-fewer <- tbl_summary(stack_data[-1L, ], by = "arm", include = "done")
+fewer <- tbl_summary(ard_summary(stack_data[-1L, ], by = "arm",
+  include = "done"))
 expect_error(tbl_stack(demo, fewer), "Table 2 has column Ns that differ")
 relabelled <- modify_header(dispo, stat_1 = "Arm A")
 expect_error(
   tbl_stack(demo, relabelled),
   "Table 2 has column headers or spanning headers that differ"
 )
-unspanned <- tbl_summary(stack_data, by = "arm", include = "done")
+unspanned <- tbl_summary(dispo_ard, n = FALSE, p = FALSE)
 expect_error(
   tbl_stack(demo, unspanned),
   "Table 2 has column headers or spanning headers that differ"
@@ -93,9 +96,9 @@ expect_error(
   "Table 2 has column headers or spanning headers that differ"
 )
 
-# "[k] " footnotes are reserved for add_p() markers that tbl_stack() renumbers.
+# "[k] " footnotes are reserved for p-value markers that tbl_stack() renumbers.
 expect_error(add_footnote(demo, "[1] Source: CRF."),
-  "reserved for `add_p()` test markers",
+  "reserved for p-value test markers",
   fixed = TRUE
 )
 expect_identical(
@@ -112,19 +115,20 @@ expect_error(
 )
 
 # A missing group variable and an actual column named "NA" are distinct keys.
-pooled <- tbl_summary(stack_data, include = "age")
+pooled <- tbl_summary(ard_summary(stack_data, include = "age"))
 na_group <- stack_data
 na_group[["NA"]] <- "Overall"
-grouped <- tbl_summary(na_group, by = "NA", include = "age")
+grouped <- tbl_summary(ard_summary(na_group, by = "NA", include = "age"))
 expect_identical(
   tbl_stack(pooled, grouped)$ard,
   `rownames<-`(rbind(pooled$ard, grouped$ard), NULL)
 )
 
-p_age <- add_p(tbl_summary(stack_data, by = "arm", include = "age"))
-p_sex <- add_p(tbl_summary(stack_data, by = "arm", include = "sex"),
-  test = "fisher.test"
-)
+p_age <- tbl_summary(ard_summary(stack_data, by = "arm", include = "age",
+  p = TRUE))
+p_sex <- tbl_summary(ard_summary(stack_data, by = "arm", include = "sex",
+  p = TRUE, test = "fisher.test"
+))
 # Markers are renumbered so every cell points at its own test.
 p_both <- tbl_stack(p_age, p_sex)
 expect_true(methods::validObject(p_both))
@@ -152,22 +156,20 @@ expect_identical(
 )
 
 # Identical tests share one marker; plain notes keep their positions.
-p_wt <- tbl_summary(transform(stack_data, wt = age / 2),
-  by = "arm",
-  include = "wt"
-) |>
-  add_footnote("Weight in kg.") |>
-  add_p()
+p_wt <- tbl_summary(ard_summary(transform(stack_data, wt = age / 2),
+  by = "arm", include = "wt", p = TRUE
+)) |>
+  add_footnote("Weight in kg.")
 expect_identical(
   p_wt$meta$footnotes,
-  c("Weight in kg.", "[2] Welch Two Sample t-test")
+  c("[1] Welch Two Sample t-test", "Weight in kg.")
 )
 p_three <- tbl_stack(p_sex, p_wt, p_age)
 expect_identical(
   p_three$meta$footnotes,
   c(
     "[1] Fisher's Exact Test for Count Data",
-    "Weight in kg.", "[3] Welch Two Sample t-test"
+    "[2] Welch Two Sample t-test", "Weight in kg."
   )
 )
 marks <- sub(
@@ -175,9 +177,10 @@ marks <- sub(
   p_three$table_body$p.value[p_three$table_body$row_type ==
     "label"]
 )
-expect_identical(marks, c("1", "3", "3"))
-expect_true(grepl("[3] Welch", as_rtf(p_three), fixed = TRUE))
-expect_true(methods::validObject(tbl_stack(p_age, add_p(unspanned))))
+expect_identical(marks, c("1", "2", "2"))
+expect_true(grepl("[2] Welch", as_rtf(p_three), fixed = TRUE))
+expect_true(methods::validObject(tbl_stack(p_age,
+  tbl_summary(dispo_ard, n = FALSE))))
 
 # Safety and summary blocks stack when their populations agree.
 ae <- data.frame(
@@ -185,10 +188,11 @@ ae <- data.frame(
   AEBODSYS = "Skin", AEDECOD = "Rash"
 )
 pop <- data.frame(USUBJID = as.character(1:8), arm = stack_data$arm)
-ae_tbl <- tbl_ae(ae,
+ae_tbl <- ard_ae(ae,
   by = "arm", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = pop
 ) |>
+  tbl_ae() |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2"))
 mixed <- tbl_stack(demo, ae_tbl)
 expect_true(methods::validObject(mixed))

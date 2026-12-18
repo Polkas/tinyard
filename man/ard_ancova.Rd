@@ -43,9 +43,9 @@ supplied, are display labels; otherwise the column's \code{"label"}
 attribute or its name is used.}
 
 \item{weights}{Weighting of categorical covariate levels for LS means:
-\code{"equal"} (each observed level weighted equally; SAS \code{LSMEANS} and
-emmeans default) or \code{"proportional"} (observed level proportions in the
-analysis set; SAS \code{OM}).}
+\code{"equal"} (each observed level weighted equally; the usual LS-means
+default, as in emmeans) or \code{"proportional"} (observed level proportions
+in the analysis set).}
 
 \item{conf.level}{Confidence level, strictly between 0 and 1.}
 }
@@ -67,6 +67,14 @@ non-missing values in the analysis set (\code{NA} when unavailable).
 \item \code{"ancova:test"}: \code{group_level} missing; \code{p.value}, \code{statistic} (F),
 \code{parameter_1} (numerator df), \code{parameter_2} (denominator df) from
 \code{anova()} of the model without versus with treatment.
+\item \code{"design:group"}: \code{variable} \code{"design"}; per arm (and visit) the
+display \code{order}, the analysis-set \code{N}, and \code{reference} (1 for the
+reference arm, otherwise 0), so \code{\link[=tbl_ancova]{tbl_ancova()}} never infers the
+reference from comparison labels.
+\item \code{"design:variable"}: one \code{order} row per \code{describe} column (per
+visit), giving its display order and label.
+\item \code{"design:strata"}: with \code{visit}, one \code{strata_order} row per visit
+(\code{variable} \code{"design"}, group missing) giving the visit display order.
 }
 
 All values are unrounded.
@@ -123,7 +131,10 @@ by_visit <- ard_ancova(observed, response = "CHG", by = "TRT01P",
   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
   select = c(strata_level, group_level, stat_value))
+
+# Display the established ANCOVA layout.
+tbl_ancova(results)
 }
 \seealso{
-\code{\link[=ard_model]{ard_model()}}
+\code{\link[=tbl_ancova]{tbl_ancova()}} to display the results; \code{\link[=ard_model]{ard_model()}}
 }

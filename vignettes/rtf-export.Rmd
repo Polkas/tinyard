@@ -9,12 +9,14 @@ vignette: >
 
 `as_rtf()` writes Rich Text Format in base R from the display table and its
 metadata; it does not recompute statistics or call external programs.
+Compute results with an `ard_*()` function, display them with the matching
+`tbl_*()` function, add titles and footnotes, then export.
 
 ```{r}
 library(tinyard)
 
 saf <- adsl[adsl$SAFFL == "Y", ]
-tab <- analyze_summary(saf,
+tab <- ard_summary(saf,
   by = "TRT01A",
   include = c("AGE", "SEX", "BMIBL"),
   label = c(
@@ -22,7 +24,7 @@ tab <- analyze_summary(saf,
     BMIBL = "BMI (kg/m\u00b2)"
   )
 ) |>
-  tbl_from_analysis() |>
+  tbl_summary() |>
   add_title(c(
     "Table 14.1.2",
     "Demographic and Baseline Characteristics",
@@ -81,11 +83,11 @@ column headers repeated, as in this adverse event summary:
 
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y", ]
-ae <- analyze_ae(teae,
+ae <- ard_ae(teae,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf
 ) |>
-  tbl_from_analysis() |>
+  tbl_ae() |>
   add_title(c(
     "Table 14.3.1",
     "Treatment-Emergent Adverse Events by System Organ Class",

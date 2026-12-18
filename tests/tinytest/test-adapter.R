@@ -40,7 +40,7 @@ data <- data.frame(
   ),
   SEX = factor(c("Female", "Male", NA, "Female", "Female", "Male"))
 )
-base <- tbl_summary(data, by = "ARM", label = c(SEX = "Sex"))
+base <- tbl_summary(ard_summary(data, by = "ARM", label = c(SEX = "Sex")))
 base <- add_footnote(base, "Missing values are shown separately.")
 meta <- base$meta
 meta$alignments <- c(stat_2 = "r", label = "l", stat_1 = "c")
@@ -133,13 +133,13 @@ tricky <- c(
   "<b>x</b>", "a_b_", "*bold*", "[1]", "# of subjects", "-",
   "1. Mild", "2^3^", "$5$", "@key", "a|b", "&amp;", "x---y"
 )
-lit <- tbl_summary(
+lit <- tbl_summary(ard_summary(
   data.frame(
     ARM = c("Placebo", "Active <18"), SEX = c(path, NA),
     LAB = factor(tricky[1:2], levels = tricky)
   ),
-  by = "ARM", label = c(SEX = "<Grade>", LAB = "Lab"), missing = "always"
-)
+  by = "ARM", label = c(SEX = "<Grade>", LAB = "Lab")
+), missing = "always")
 lit <- add_footnote(lit, "Eligibility: <Grade> &lt; **N/A**")
 lit_out <- as_tinytable(
   lit,
@@ -217,6 +217,6 @@ expect_true(has_text(render(
 
 # In knitr documents, tables are embedded as markup rather than echoed text.
 if (requireNamespace("knitr", quietly = TRUE)) {
-  embedded <- knitr::knit_print(tbl_summary(adsl, include = "AGE"))
+  embedded <- knitr::knit_print(tbl_summary(ard_summary(adsl, include = "AGE")))
   expect_inherits(embedded, "knit_asis")
 }

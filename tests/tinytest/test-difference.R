@@ -43,8 +43,8 @@ boundary <- data.frame(
   arm = factor(c("A", "A", "A", "B", "B"), levels = c("A", "B", "Empty")),
   response = factor(c("No", "No", NA, "Yes", "Yes"), levels = c("Yes", "No"))
 )
-newcombe_tab <- add_difference(
-  tbl_summary(boundary, by = "arm"), method = "newcombe"
+newcombe_tab <- tbl_summary(
+  ard_summary(boundary, by = "arm", difference = TRUE, method = "newcombe")
 )
 for (category in c("Yes", "No")) {
   counts <- c(
@@ -100,7 +100,8 @@ dat <- data.frame(
     "No", "Yes", "Yes"
   ))
 )
-tab <- add_difference(tbl_summary(dat, by = "arm"), conf.level = 0.9)
+tab <- tbl_summary(ard_summary(dat, by = "arm", difference = TRUE,
+  conf.level = 0.9))
 arms <- split(dat$score, dat$arm)
 stats_of <- function(x, ref) {
   t <- t.test(x, ref, conf.level = 0.9)
@@ -175,15 +176,16 @@ expect_identical(unique(body$diff_4[body$row_type != "missing" &
   (body$row_type == "level" |
     body$variable == "score")]), "NE")
 
-# Result keys stay unique and the ARD keeps every earlier row.
+# Result keys stay unique and the ARD keeps every summary row.
 key <- c(
   "group_var", "group_level", "strata_var", "strata_level",
   "variable", "context", "stat_name"
 )
 expect_false(anyDuplicated(tab$ard[key]) > 0L)
+plain_ard <- tbl_summary(ard_summary(dat, by = "arm"))$ard
 expect_identical(
-  tab$ard[seq_len(nrow(tbl_summary(dat, by = "arm")$ard)), ],
-  tbl_summary(dat, by = "arm")$ard
+  `rownames<-`(tab$ard[seq_len(nrow(plain_ard)), ], NULL),
+  `rownames<-`(plain_ard, NULL)
 )
 
 # Zero counts use the Wald formula; a singleton arm has no Welch interval.
@@ -191,8 +193,8 @@ zero <- data.frame(
   arm = c("A", "A", "B", "B"), x = c(1, 2, 5, NaN),
   y = factor(c("No", "No", "Yes", "No"))
 )
-z <- add_difference(tbl_summary(zero, by = "arm", missing = "no"),
-  reference = "B", digits = 2
+z <- tbl_summary(ard_summary(zero, by = "arm", difference = TRUE,
+  reference = "B"), missing = "no", difference_digits = 2
 )
 near(vapply(c("estimate", "conf.low", "conf.high"), function(s) {
   diff_value(z, "A vs B", "y", "difference:Yes", s)
@@ -211,7 +213,7 @@ flat <- data.frame(
   arm = rep(c("A", "B"), each = 2), x = c(1, 1, 2, 2),
   all_zero = rep(0, 4), near_flat = 1e12 + c(0, 2^-10, 1, 1 + 2^-10)
 )
-f <- add_difference(tbl_summary(flat, by = "arm"))
+f <- tbl_summary(ard_summary(flat, by = "arm", difference = TRUE))
 flat_estimates <- c(x = 1, all_zero = 0, near_flat = 1)
 for (v in names(flat_estimates)) {
   expect_identical(
@@ -229,15 +231,16 @@ nonfinite <- data.frame(
   score = c(1, 2, -1e200, 1e200)
 )
 expect_error(
-  add_difference(tbl_summary(nonfinite, by = "arm"), reference = "Placebo"),
+  ard_summary(nonfinite, by = "arm", difference = TRUE, reference = "Placebo"),
   "`score`.*Active vs Placebo.*Welch standard error is not finite"
 )
 
-# Composes with other verbs.
-both <- add_p(add_overall(add_difference(tbl_summary(dat, by = "arm"))),
-  test = list(score = "kruskal.test")
-)
-expect_identical(tail(names(both$meta$headers), 1L), "p.value")
+# Composes with the other computed columns.
+both <- tbl_summary(ard_summary(dat, by = "arm", difference = TRUE,
+  overall = TRUE, p = TRUE, test = list(score = "kruskal.test")
+))
+expect_identical(tail(names(both$meta$headers), 4L),
+  c("p.value", paste0("diff_", 2:4)))
 expect_true(all(paste0("diff_", 2:4) %in% names(both$meta$headers)))
 
 # Adverse events: risk difference against the safety population.
@@ -246,9 +249,9 @@ ae <- data.frame(
   id = c(1, 2, 2, 4, 6), soc = c("S1", "S1", "S2", "S1", "S2"),
   pt = c("a", "a", "b", "c", "b")
 )
-a <- add_difference(tbl_ae(ae, "arm", "id", "soc", "pt", pop),
-  reference = "Pbo"
-)
+a <- tbl_ae(ard_ae(ae, "arm", "id", "soc", "pt", pop,
+  difference = TRUE, reference = "Pbo"
+))
 expect_identical(names(a$meta$headers), c(
   "label", "stat_1", "stat_2",
   "diff_1"
@@ -270,22 +273,20 @@ expect_true(any(grepl("Low vs Pbo", readLines(rtf, warn = FALSE),
 unlink(rtf)
 
 # Validation.
-summary_tab <- tbl_summary(dat, by = "arm")
-expect_error(add_difference(tbl_summary(subset(dat, !is.na(arm)))), "grouped")
-stack <- tbl_stack(
-  tbl_summary(dat, by = "arm", include = "score"),
-  tbl_summary(dat, by = "arm", include = "resp")
-)
-expect_error(add_difference(stack), "grouped")
-expect_error(add_difference(summary_tab, reference = "Nope"), "one of")
-expect_error(add_difference(summary_tab, reference = 1), "one of")
-expect_error(add_difference(summary_tab, conf.level = 1), "between 0 and 1")
-expect_error(add_difference(summary_tab, conf.level = NA), "between 0 and 1")
-expect_error(add_difference(summary_tab, digits = c(p = 1)), "unknown")
-expect_error(add_difference(summary_tab, digits = -1), "nonnegative")
-expect_error(add_difference(tab), "already been added")
-expect_error(add_difference(data.frame()), "tinyard")
+expect_error(ard_summary(subset(dat, !is.na(arm)), difference = TRUE),
+  "grouping column")
+expect_error(ard_summary(dat, by = "arm", difference = TRUE,
+  reference = "Nope"), "one of")
+expect_error(ard_summary(dat, by = "arm", difference = TRUE,
+  reference = 1), "one of")
+expect_error(ard_summary(dat, by = "arm", difference = TRUE,
+  conf.level = 1), "between 0 and 1")
+expect_error(ard_summary(dat, by = "arm", difference = TRUE,
+  conf.level = NA), "between 0 and 1")
+diff_ard <- ard_summary(dat, by = "arm", difference = TRUE)
+expect_error(tbl_summary(diff_ard, difference_digits = c(p = 1)), "unknown")
+expect_error(tbl_summary(diff_ard, difference_digits = -1), "nonnegative")
 expect_error(
-  add_difference(tbl_ae(ae, NULL, "id", "soc", "pt", pop)),
+  ard_ae(ae, NULL, "id", "soc", "pt", pop, difference = TRUE),
   "two treatment groups"
 )

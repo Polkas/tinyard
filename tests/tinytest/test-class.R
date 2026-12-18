@@ -82,13 +82,10 @@ expect_error(
 
 # A real arm can be called Overall, and response labels are not reserved.
 # Pooled and test results legitimately omit different grouping fields.
-grouped <- tbl_summary(data.frame(
+grouped <- tbl_summary(ard_summary(data.frame(
   ARM = rep(c("Overall", "B"), each = 4L),
   RESPONSE = c("", "variable", "test", NA, "", "variable", "test", "test")
-), by = "ARM") |>
-  add_overall() |>
-  add_n() |>
-  add_p()
+), by = "ARM", overall = TRUE, n = TRUE, p = TRUE))
 expect_true(methods::validObject(grouped))
 g <- grouped$ard
 expect_true(any(is.na(g$group_var) & g$group_level == "Overall", na.rm = TRUE))
@@ -107,13 +104,15 @@ expect_error(new_tlg(body, ard, meta, state = list(TRUE)), "state must be")
 expect_error(new_tlg(body, ard, meta, state = list(kind = 1)), "kind")
 expect_error(new_tlg(body, ard, meta, state = list(kind = "survival")),
   "state kind must be one of")
-for (kind in c("analysis_summary", "ae", "lab_shift", "stack")) {
+for (kind in c("ae", "lab_shift", "stack", "custom")) {
   expect_true(methods::validObject(new_tlg(body, ard, meta, state = list(kind = kind))))
 }
+expect_error(new_tlg(body, ard, meta, state = list(kind = "analysis_summary")),
+  "state kind must be one of")
 expect_error(new_tlg(body, ard, meta, state = list(kind = "summary")),
-  "Invalid direct summary state: missing fields")
+  "Invalid summary state")
 
-for (row_type in c("label", "level", "missing")) {
+for (row_type in c("label", "level", "missing", "term")) {
   orphan <- transform(body[1L, ], variable = "UNANALYZED", row_type = row_type)
   expect_error(new_tlg(orphan, ard, meta), "not represented in ARD.*UNANALYZED")
 }
@@ -167,7 +166,6 @@ expect_identical(updated$table_body, body)
 expect_identical(updated@state, x@state)
 expect_error(modify_header(x, unknown = "A"), "label, stat_1, stat_2")
 expect_error(modify_header(x, "A"), "display column IDs")
-expect_error(add_n(x), "`add_n\\(\\)` requires a `tbl_summary\\(\\)` result")
 expect_identical(add_title(x, "Table 2")$meta$titles, c("Table 1", "Table 2"))
 expect_identical(
   add_footnote(x, c("A", "B"))$meta$footnotes,
@@ -196,66 +194,62 @@ expect_error(
   "uniquely named by spanner labels"
 )
 
-# Added columns sit next to the arms, not between label and n.
+# Computed columns sit next to the arms, not between label and n.
 dat <- data.frame(ARM = rep(c("A", "B"), 3), AGE = c(1:5, NA))
-grouped <- tbl_summary(dat, by = "ARM")
+dat_ard <- ard_summary(dat, by = "ARM", overall = TRUE, n = TRUE, p = TRUE,
+  difference = TRUE)
+grouped <- tbl_summary(dat_ard, overall = FALSE, n = FALSE, p = FALSE,
+  difference = FALSE)
+expect_identical(grouped@state$kind, "summary")
+expect_null(grouped@state$data)
 bad_state <- function(...) {
   state <- grouped@state
   changes <- list(...)
   state[names(changes)] <- changes
   new_tlg(grouped$table_body, grouped$ard, grouped$meta, state)
 }
-expect_error(bad_state(data = NULL), "Invalid direct summary state.*data.frame")
-expect_error(bad_state(by = "absent"), "Invalid direct summary state.*input column")
-expect_error(bad_state(include = "missing"), "Invalid direct summary state.*include")
-expect_error(bad_state(continuous = c(AGE = NA)), "Invalid direct summary state.*continuous")
-expect_error(bad_state(labels = c(WRONG = "Age")), "Invalid direct summary state.*labels")
-expect_error(bad_state(statistic = list(AGE = "{invalid}")),
-  "Invalid direct summary state.*unknown statistic")
-expect_error(bad_state(digits = list(AGE = -1)), "Invalid direct summary state.*digits")
-expect_error(bad_state(show_missing = NULL), "Invalid direct summary state.*show_missing")
-expect_error(bad_state(data = dat[-1L, ]), "Invalid direct summary state.*arm counts")
-forged <- grouped
-forged@state$data <- NULL
-expect_error(methods::validObject(forged), "Invalid direct summary state.*data")
-for (verb in list(add_overall, add_n, add_p, add_difference)) {
-  expect_true(methods::validObject(verb(grouped)))
-  expect_error(verb(forged), "Invalid direct summary state.*data")
+expect_true(methods::validObject(bad_state()))
+expect_error(bad_state(include = "missing"), "Invalid summary state")
+expect_error(bad_state(continuous = c(AGE = NA)), "Invalid summary state")
+expect_error(bad_state(labels = c(WRONG = "Age")), "Invalid summary state")
+for (flag in c("overall", "n", "p", "difference")) {
+  args <- stats::setNames(list(dat_ard, TRUE), c("ard", flag))
+  expect_true(methods::validObject(do.call(tbl_summary, args)))
 }
 expect_identical(
-  names((grouped |> add_n() |> add_overall())$meta$headers),
+  names(tbl_summary(dat_ard, p = FALSE, difference = FALSE)$meta$headers),
   c("label", "n", "stat_0", "stat_1", "stat_2")
 )
 expect_identical(
-  names((grouped |> add_p() |> add_overall(last = TRUE))$meta$headers),
+  names(tbl_summary(dat_ard, n = FALSE, difference = FALSE,
+    overall_last = TRUE)$meta$headers),
   c("label", "stat_1", "stat_2", "stat_0", "p.value")
 )
-expect_error(add_overall(grouped, last = NA), "`last` must be TRUE or FALSE")
+expect_error(tbl_summary(dat_ard, overall_last = NA),
+  "`overall_last` must be TRUE or FALSE")
 expect_error(
-  add_overall(tbl_summary(dat, include = "AGE")),
-  "requires a grouped summary"
+  ard_summary(dat, include = "AGE", overall = TRUE),
+  "require a grouping column"
 )
 expect_identical(
-  (tbl_summary(dat, include = "AGE") |> add_n())$table_body$n,
+  tbl_summary(ard_summary(dat, include = "AGE", n = TRUE))$table_body$n,
   c("5", "")
 )
 
-tested <- add_p(grouped, test = list(AGE = list(
-  method = "t.test",
-  alternative = "less"
-)))
+tested <- tbl_summary(ard_summary(dat, by = "ARM", p = TRUE,
+  test = list(AGE = list(method = "t.test", alternative = "less"))))
 test_ard <- subset(tested$ard, context == "test")
 expect_identical(test_ard$stat_name, c("p.value", "statistic", "parameter"))
 expect_false(anyNA(test_ard$stat_label))
 expect_true(grepl("(alternative: less)", tail(tested$meta$footnotes, 1L),
   fixed = TRUE
 ))
-fisher <- add_p(tbl_summary(
+fisher <- tbl_summary(ard_summary(
   data.frame(
     ARM = rep(c("A", "B"), each = 3),
     SEX = c("F", "F", "M", "F", "M", "M")
   ),
-  by = "ARM"
+  by = "ARM", p = TRUE
 ))
 fisher_ard <- subset(fisher$ard, context == "test")
 expect_identical(fisher_ard$stat_label[-1L], c("statistic", "parameter"))
@@ -264,8 +258,8 @@ expect_true(all(is.na(fisher_ard$stat_value[-1L])))
 p_cell <- function(tab) sub(" \\[[0-9]+\\]$", "", tab$table_body$p.value[[1L]])
 expect_identical(p_cell(fisher), ">0.999")
 p_test <- function(age) {
-  add_p(tbl_summary(data.frame(ARM = rep(c("A", "B"), each = 5), AGE = age),
-    by = "ARM"
+  tbl_summary(ard_summary(data.frame(ARM = rep(c("A", "B"), each = 5), AGE = age),
+    by = "ARM", p = TRUE
   ))
 }
 expect_identical(p_cell(p_test(c(1:5, 101:105))), "<0.001")

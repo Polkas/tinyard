@@ -6,7 +6,7 @@
 #' (\code{advs}), cognitive questionnaire scores (\code{adqs}), treatment
 #' exposure (\code{adex}), and time to first dermatologic adverse event
 #' (\code{adtte}). These simplified examples follow ADaM variable names and
-#' carry SAS-style \code{label} attributes; unset character flags are blank
+#' carry variable \code{label} attributes; unset character flags are blank
 #' strings. They are an internal teaching example, not a validated CDISC
 #' submission. They describe no real subjects; \file{data-raw/adam.R} in the
 #' source repository regenerates them.
@@ -40,7 +40,7 @@
 #'     \code{AVISIT}, \code{AVISITN}, \code{AVAL}, \code{BASE}, \code{CHG},
 #'     \code{ANRLO}, \code{ANRHI}, \code{ANRIND}, \code{BNRIND},
 #'     \code{ABLFL}, and \code{SAFFL}. Missing week 8 indicators are blank
-#'     strings, as in SAS transport files.}
+#'     strings.}
 #'   \item{\code{advs}}{Systolic and diastolic blood pressure (mmHg) at
 #'     baseline and week 8 for every safety subject, keyed by
 #'     \code{USUBJID}, \code{PARAMCD}, and \code{AVISITN}. Includes
@@ -98,10 +98,11 @@
 #' }
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ]
-#' tbl_ae(adae,
+#' ard_ae(adae,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
 #'   pt = "AEDECOD", population = saf
-#' )
+#' ) |>
+#'   tbl_ae()
 #' @name adam
 #' @keywords datasets
 "adsl"

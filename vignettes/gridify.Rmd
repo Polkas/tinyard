@@ -25,8 +25,9 @@ old_defaults <- flextable::set_flextable_defaults(
 
 The pharmaverse package `gridify` places a table on a page with headers,
 titles, notes, and footers. It accepts `flextable` objects, and `tinyard`
-provides a `flextable::as_flextable()` method. Render the saved analysis to a
-table, then convert it for the page layout. Both packages are optional; `tinyard` never
+provides a `flextable::as_flextable()` method. Compute the ARD with
+`ard_summary()`, display it with `tbl_summary()`, then convert the table for
+the page layout. Both packages are optional; `tinyard` never
 imports them.
 
 ```{r}
@@ -34,7 +35,7 @@ library(tinyard)
 library(gridify)
 
 saf <- adsl[adsl$SAFFL == "Y", ]
-tab <- analyze_summary(saf,
+tab <- ard_summary(saf,
   by = "TRT01A",
   include = c("AGE", "AGEGR1", "SEX", "BMIBL"),
   label = c(
@@ -43,7 +44,7 @@ tab <- analyze_summary(saf,
   ),
   overall = TRUE, p = TRUE
 ) |>
-  tbl_from_analysis() |>
+  tbl_summary() |>
   modify_spanning_header(Xanomeline = c("stat_2", "stat_3"))
 ```
 
@@ -71,10 +72,10 @@ default to A4, so set US Letter to match `pharma_layout_letter()`.
 
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
-ae <- analyze_ae(teae,
+ae <- ard_ae(teae,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf, sort = "frequency"
-) |> tbl_from_analysis()
+) |> tbl_ae()
 ae_ft <- flextable::as_flextable(ae)
 ae_page <- gridify(ae_ft, layout = pharma_layout_letter()) |>
   set_cell("output_num", "Table 14.3.1") |>

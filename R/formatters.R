@@ -1,4 +1,4 @@
-# Clinical rounding: half away from zero (as SAS ROUND()) on the decimal
+# Clinical rounding: half away from zero on the decimal
 # value, so 2.675 -> "2.68"; sprintf() alone rounds the binary value and
 # gives "2.67". signif() drops the representation error first.
 #' Format fixed decimals using clinical half-away-from-zero rounding.

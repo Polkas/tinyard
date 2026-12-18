@@ -17,11 +17,11 @@ Analysis Results Data (ARD).
 library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
-analysis <- analyze_summary(itt,
+ard <- ard_summary(itt,
   by = "TRT01A", include = c("SEX", "BMIBL"),
   label = c(SEX = "Sex", BMIBL = "BMI (kg/m2)")
 )
-tab <- tbl_from_analysis(analysis, missing = "ifany") |>
+tab <- tbl_summary(ard, missing = "ifany") |>
   modify_header(
     label = "Characteristic",
     stat_1 = "Placebo\n(N = {N})",
@@ -94,7 +94,7 @@ columns as the summary; bind by position, and keep the model names as a
 header row.
 
 ```{r, eval = requireNamespace("modelsummary", quietly = TRUE)}
-baseline <- tbl_from_analysis(analysis, include = "BMIBL")
+baseline <- tbl_summary(ard, include = "BMIBL")
 fits <- list(
   Unadjusted = lm(BMIBL ~ TRT01A, itt),
   Age = lm(BMIBL ~ TRT01A + AGE, itt),
@@ -140,11 +140,14 @@ escaping is gone, so check labels that contain characters such as `*` or `_`
 in Markdown and DOCX output.
 
 The combined table is display-only. If you also need numeric results from a
-fitted model for QC, use `ard_model()` on the fit, not on the rendered table:
+fitted model for QC, use `ard_model()` on the fit, not on the rendered table.
+`tbl_model()` displays those results as a `tinyard` table, which converts
+to `tinytable` like any other:
 
 ```{r}
 fit_ard <- ard_model(lm(BMIBL ~ TRT01A + AGE, itt))
-head(fit_ard)
+head(fit_ard[c("variable", "stat_name", "stat_value")])
+tbl_model(fit_ard)
 ```
 
 `ard_model()` uses base R only. It does not fit the model or choose the

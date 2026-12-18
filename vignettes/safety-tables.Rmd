@@ -8,7 +8,9 @@ vignette: >
 ---
 
 These examples use the synthetic ADaM datasets shipped with `tinyard`
-(`?adam`). Both tables take arms and denominators from the `population`
+(`?adam`). Each table is built in two steps: `ard_ae()` or
+`ard_lab_shift()` computes a flat numeric Analysis Results Data (ARD) data
+frame, and `tbl_ae()` or `tbl_lab_shift()` only displays it. Both ARDs take arms and denominators from the `population`
 argument, here the ADSL safety population, never from ADAE or ADLB: each
 header `N` and percentage denominator counts unique safety subjects in the
 arm, including subjects with no records. `shown_n()` reads displayed counts
@@ -38,11 +40,11 @@ a missing PT counts only toward its SOC, so resolve coding gaps first.
 
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y", ]
-ae_analysis <- analyze_ae(teae,
+ae_ard <- ard_ae(teae,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf
 )
-ae <- tbl_from_analysis(ae_analysis)
+ae <- tbl_ae(ae_ard)
 as_tinytable(ae)
 ```
 
@@ -69,11 +71,11 @@ grade is missing; it ranks below every observed grade. Grade rows sum to
 their parent row.
 
 ```{r}
-graded <- analyze_ae(teae,
+graded <- ard_ae(teae,
   by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD", population = saf,
   grade = "AESEV"
-) |> tbl_from_analysis()
+) |> tbl_ae()
 as_tinytable(graded)
 ```
 
@@ -85,6 +87,35 @@ top <- tapply(as.integer(teae$AESEV), teae$USUBJID, max)
 arm <- saf$TRT01A[match(names(top), saf$USUBJID)]
 expected <- table(arm, grade = factor(top, 1:3))
 stopifnot(shown_n(graded)[2:4, ] == t(expected))
+```
+
+### Treatment differences
+
+Set `difference = TRUE` in `ard_ae()` to compute, for every row, the
+difference in percentages between each arm and the `reference` arm, with a
+confidence interval (Wald by default, or `method = "newcombe"`). The
+differences are stored in the ARD; `tbl_ae()` shows them, and
+`difference_digits` sets their decimal places.
+
+```{r}
+ae_diff <- ard_ae(teae,
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf,
+  difference = TRUE, reference = "Placebo"
+)
+as_tinytable(tbl_ae(ae_diff, difference_digits = 2))
+```
+
+The estimate is the difference of the stored percentages:
+
+```{r}
+any_p <- subset(ae_diff, context == "ae:any" & stat_name == "p")
+any_p <- setNames(any_p$stat_value, any_p$group_level)
+est <- subset(ae_diff, context == "ae:any" & stat_name == "estimate")
+stopifnot(all.equal(
+  est$stat_value,
+  unname(any_p[sub(" vs Placebo", "", est$group_level)] - any_p["Placebo"])
+))
 ```
 
 ## Laboratory shifts
@@ -99,12 +130,12 @@ analysis plan.
 ```{r}
 lb <- adlb[adlb$AVISITN > 0, ]
 cats <- c("LOW", "NORMAL", "HIGH")
-shift <- analyze_lab_shift(
+shift <- ard_lab_shift(
   lb,
   population = saf, by = "TRT01A", subject = "USUBJID",
   parameter = "PARAMCD", baseline = "BNRIND", post_baseline = "ANRIND",
   categories = cats, post_rule = "max"
-) |> tbl_from_analysis()
+) |> tbl_lab_shift()
 as_tinytable(shift)
 ```
 
@@ -159,13 +190,13 @@ LOW and NORMAL reproduces the categorical shift:
 
 ```{r}
 alt <- lb[lb$PARAMCD == "ALT", ]
-uln <- analyze_lab_shift(
+uln <- ard_lab_shift(
   alt,
   population = saf, by = "TRT01A", subject = "USUBJID",
   parameter = "PARAMCD", baseline = "BASE", post_baseline = "AVAL",
   breaks = c(-Inf, 34, Inf), categories = c("<= ULN", "> ULN"),
   post_rule = "max"
-) |> tbl_from_analysis()
+) |> tbl_lab_shift()
 num <- shown_n(uln)
 cat_alt <- n[shift$table_body$variable == "ALT", ]
 up <- c("LOW -> HIGH", "NORMAL -> HIGH")
@@ -175,48 +206,57 @@ stopifnot(
 )
 ```
 
-## Save and reuse a safety analysis
+## Save and reuse a safety ARD
 
-For a one-off table, `tbl_ae()` and `tbl_lab_shift()` accept the same
-arguments as their analysis counterparts. To reuse results, save the
-analysis you already computed above. It contains flat
-numeric `$ard`, safety row definitions, row and arm order, and safety
-population counts. It does not retain the input records or population data
-frame. Save the whole artifact, not just `$ard`, to rebuild the table
-without the inputs.
+The ARD is the artifact to keep. Besides the results, it holds layout rows:
+`variable = "design"` rows give each arm's display order and `N`, and
+`stat_name = "order"` rows give the order and label of every table row.
+`tbl_ae()` and `tbl_lab_shift()` read only these rows, so a saved ARD
+rebuilds the same table without the input records or population.
 
 ```{r}
+subset(ae_ard, variable == "design",
+  select = c(group_level, stat_name, stat_value)
+)
+
 path <- tempfile(fileext = ".rds")
-saveRDS(ae_analysis, path)
+saveRDS(ae_ard, path)
 saved <- readRDS(path)
 unlink(path)
+stopifnot(identical(tbl_ae(saved)$table_body, ae$table_body))
+```
 
-saved_ae <- tbl_from_analysis(saved)
-as_tinytable(saved_ae)
+A CSV export works too. Read every column except `stat_value` back as
+character:
 
+```{r}
+path <- tempfile(fileext = ".csv")
+write.csv(ae_ard, path, row.names = FALSE)
+csv <- read.csv(path, colClasses = "character")
+unlink(path)
+csv$stat_value <- as.numeric(csv$stat_value)
+stopifnot(identical(tbl_ae(csv)$table_body, ae$table_body))
+```
+
+Use the saved numbers directly for QC or plots, never the formatted cells:
+
+```{r}
 # QC the saved any-event counts against an independent subject recount.
-any_ae <- subset(saved$ard, context == "ae:any" & stat_name == "n")
+any_ae <- subset(saved, context == "ae:any" & stat_name == "n")
 expected <- table(saf$TRT01A[saf$USUBJID %in% teae$USUBJID])
 stopifnot(any_ae$stat_value == expected[any_ae$group_level])
 
 # Plot the same unrounded incidence percentages shown in the table.
-incidence <- subset(saved$ard, context == "ae:any" & stat_name == "p")
+incidence <- subset(saved, context == "ae:any" & stat_name == "p")
 barplot(incidence$stat_value, names.arg = incidence$group_level,
   ylim = c(0, 100), ylab = "Subjects with any adverse event (%)"
 )
 ```
 
-For safety artifacts, call `tbl_from_analysis(artifact)` without
-summary-only rendering arguments (`include`, `label`, `statistic`,
-`digits`, `missing`, `overall`, `p`, `pvalue_fun`, `n`, `difference`, or
-`difference_digits`). Display verbs such as
-`modify_header()`, `modify_spanning_header()`, `add_title()`, and
-`add_footnote()` still work on the rebuilt table. For a grouped AE table
-with at least two arms, `add_difference(saved_ae, reference = "Placebo")`
-uses the stored aggregate counts and denominators, not subject records.
-It does not apply to lab shifts. Precomputed contrasts are available only
-for saved summary analyses, not safety artifacts. Stratified summaries
-remain outside the saved-analysis refactor.
+Display verbs such as `modify_header()`, `modify_spanning_header()`,
+`add_title()`, and `add_footnote()` work on the rebuilt table. To change
+an analysis setting, such as the reference arm for differences, compute a
+new ARD from the data.
 
 ## Save the README safety tables
 

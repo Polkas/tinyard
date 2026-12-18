@@ -29,6 +29,10 @@ A flat ARD data frame as in \code{\link{ard_continuous}}. Both
   level. \code{fmt_fn} is \code{"pvalue"} for \code{p.value} rows and
   \code{"decimal"} for the other coefficient rows. Fit-level \code{nobs}, \code{AIC}, \code{BIC}, and \code{logLik}
   rows use \code{variable = "model"} and \code{context = "model:gof"}.
+  Layout rows with \code{context = "design:variable"} and
+  \code{stat_name = "order"} give the display order (fit order) and
+  label of each term, so \code{\link{tbl_model}()} lists terms without
+  relying on row order.
   The result key is local to this one fit; it does not identify fits
   across calls.
 }
@@ -55,4 +59,13 @@ Uses base R only. Unformatted coefficients, standard errors and
 fit <- stats::lm(mpg ~ wt + am, data = datasets::mtcars)
 results <- ard_model(fit, conf.level = 0.90)
 subset(results, variable == "wt")
+tbl_model(results)
+
+# Logistic regression on the shipped subject-level data.
+adsl$OLDER <- adsl$AGE >= 75
+tbl_model(ard_model(stats::glm(OLDER ~ SEX + BMIBL, family = binomial,
+  data = adsl)))
+}
+\seealso{
+\code{\link{tbl_model}} to display the results.
 }

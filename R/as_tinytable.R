@@ -79,7 +79,7 @@
 #' the output path invisibly otherwise.
 #' @examples
 #' itt <- adsl[adsl$ITTFL == "Y", ]
-#' tab <- analyze_summary(itt,
+#' tab <- ard_summary(itt,
 #'   by = "TRT01A",
 #'   include = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),
 #'   label = c(
@@ -89,7 +89,7 @@
 #'   ),
 #'   overall = TRUE, p = TRUE
 #' ) |>
-#'   tbl_from_analysis() |>
+#'   tbl_summary() |>
 #'   add_title(c(
 #'     "Table 14.1.1",
 #'     "Demographic and Baseline Characteristics",

@@ -14,9 +14,9 @@ reporting guidelines, such as
 recommend descriptive baseline summaries for randomized trials; tinyard
 supports either approach.
 
-`analyze_summary(p = TRUE)` computes one p-value per variable for reuse.
-For on-demand testing on a grouped `tbl_summary()`, use `add_p()`. Both
-are opt-in and use the same test engine. The continuous default is Welch's
+`ard_summary(p = TRUE)` computes one test per variable and stores the
+results in the ARD; `tbl_summary()` then shows them in a p-value column with
+a footnote naming each test. The continuous default is Welch's
 t-test for two arms and Welch's one-way ANOVA
 (`oneway.test`) for more; the categorical default is Fisher's exact test. The
 examples use the synthetic `adsl` safety population (`SAFFL == "Y"`, three
@@ -27,11 +27,11 @@ library(tinyard)
 saf <- adsl[adsl$SAFFL == "Y", ]
 vars <- c("AGE", "BMIBL", "AGEGR1", "SEX")
 labels <- lapply(adsl[vars], attr, "label")
-tested_analysis <- analyze_summary(saf, by = "TRT01A", include = vars,
+tested3 <- ard_summary(saf, by = "TRT01A", include = vars,
   label = labels, p = TRUE)
-tested3 <- tbl_from_analysis(tested_analysis)
-subset(tested3$table_body, row_type == "label", select = c(label, p.value))
-tested3$meta$footnotes
+tab3 <- tbl_summary(tested3)
+subset(tab3$table_body, row_type == "label", select = c(label, p.value))
+tab3$meta$footnotes
 ```
 
 Each test drops subjects missing the arm or that variable, so `BMIBL` is
@@ -41,9 +41,9 @@ use Placebo versus High Dose:
 
 ```{r}
 two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
-tab2 <- tbl_summary(two, by = "TRT01A", include = vars, label = labels)
-tested2 <- add_p(tab2)
-tested2$meta$footnotes
+tested2 <- ard_summary(two, by = "TRT01A", include = vars, label = labels,
+  p = TRUE)
+tbl_summary(tested2)$meta$footnotes
 ```
 
 ## Choosing a test and its options
@@ -59,18 +59,22 @@ beyond 2 x 2): one ID for all variables, or a named
 selection such as `c(AGE = "student")`. Pass options with a per-variable list:
 
 ```{r}
-custom <- add_p(tab2, test = list(
+test_two <- function(test) {
+  ard_summary(two, by = "TRT01A", include = vars, label = labels,
+    p = TRUE, test = test)
+}
+custom <- test_two(list(
   AGE = list(method = "wilcox.test", exact = FALSE, correct = FALSE),
   BMIBL = "student",
   SEX = list(method = "chisq.test", correct = FALSE)
 ))
-cmh <- add_p(tab2, test = list(
+cmh <- test_two(list(
   SEX = list(method = "mantelhaen.test", strata = "SITEID")
 ))
-kw <- analyze_summary(saf, by = "TRT01A", include = vars, label = labels,
-  p = TRUE, test = c(AGE = "kruskal.test")) |> tbl_from_analysis()
+kw <- ard_summary(saf, by = "TRT01A", include = vars, label = labels,
+  p = TRUE, test = c(AGE = "kruskal.test"))
 bad <- list(AGEGR1 = list(method = "fisher.test", alternative = "less"))
-tryCatch(add_p(tab2, test = bad), error = conditionMessage)
+tryCatch(test_two(bad), error = conditionMessage)
 ```
 
 Rank tests address stochastic superiority, not means or medians in general.
@@ -82,14 +86,16 @@ clustered data. Its t approximation can be unreliable with fewer than about
 10 observations per arm:
 
 ```{r}
-bm <- add_p(tab2, test = list(AGE = "brunner.munzel"))
-subset(bm$ard, context == "test",
+bm <- test_two(list(AGE = "brunner.munzel"))
+subset(bm, context == "test" & variable == "AGE",
   c(variable, stat_name, stat_value))
-bm$meta$footnotes
+tbl_summary(bm, include = "AGE")$meta$footnotes
 ```
 
-Unknown options, `paired = TRUE`, and a `var.equal` that contradicts the ID are
-errors. Contingency tables put response levels in rows and arms in columns, so
+Unknown options and a `var.equal` that contradicts the ID are errors.
+`"t.test"` and `"wilcox.test"` also accept `paired = TRUE` with a `pair`
+option naming the subject column, for exactly two arms with one record per
+subject and arm. Contingency tables put response levels in rows and arms in columns, so
 for 2 x 2 Fisher the odds ratio is F-vs-M odds in Placebo relative to High
 Dose. `alternative` and `or` are rejected unless the table is 2 x 2 after
 dropping missing values and unused levels, as `AGEGR1` (3 x 2) shows. A failed
@@ -98,15 +104,14 @@ missing the stratum.
 
 ## Checking unrounded p-values in the ARD
 
-`pvalue_fun` in `tbl_from_analysis()` or `add_p()` changes only the display.
-The ARD keeps unrounded values, which
-match base R to within `1e-10`:
+`pvalue_fun` in `tbl_summary()` changes only the display. The ARD keeps
+unrounded values, which match base R to within `1e-10`:
 
 ```{r}
 ard <- function(x, v, s) {
-  i <- x$ard$variable == v & x$ard$context == "test" & x$ard$stat_name == s
+  i <- x$variable == v & x$context == "test" & x$stat_name == s
   stopifnot(sum(i) == 1L)
-  x$ard$stat_value[i]
+  x$stat_value[i]
 }
 near <- function(a, b) abs(a - b) < 1e-10
 counts <- function(d, v) table(d[[v]], d$TRT01A) # drops NAs
@@ -117,7 +122,7 @@ ranks <- wilcox.test(AGE ~ TRT01A, two, exact = FALSE, correct = FALSE)
 pearson <- chisq.test(counts(two, "SEX"), correct = FALSE)
 mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
 empty <- saf[saf$TRT01A != "Xanomeline Low Dose", ] # Low Dose arm kept, empty
-kept <- add_p(tbl_summary(empty, by = "TRT01A", include = "AGE"))
+kept <- ard_summary(empty, by = "TRT01A", include = "AGE", p = TRUE)
 stopifnot(
   near(ard(tested3, "AGE", "p.value"), welch3$p.value),
   near(ard(tested3, "AGE", "statistic"), welch3$statistic),
@@ -145,20 +150,19 @@ stored. Base R warnings (e.g. sparse Pearson tables) are signalled, not stored.
 
 ## Treatment differences with confidence intervals
 
-`analyze_summary(difference = TRUE)` precomputes the results for one column
-per arm against a reference arm. `add_difference()` computes those results
-on demand for a direct summary table. Both give the mean
+`ard_summary(difference = TRUE)` computes one comparison per arm against a
+reference arm, and `tbl_summary()` shows each in its own column. It gives the mean
 difference with a Welch interval from `t.test()` for continuous variables, and
 the risk difference in percentage points with a Wald interval for categorical
 levels, using the table's denominators. The ARD keeps the unrounded estimate
 and limits. These intervals are descriptive, not confirmatory:
 
 ```{r}
-contrast_analysis <- analyze_summary(saf, by = "TRT01A", include = vars,
+contrast <- ard_summary(saf, by = "TRT01A", include = vars,
   label = labels, difference = TRUE, reference = "Placebo")
-diffs <- tbl_from_analysis(contrast_analysis)
+diffs <- tbl_summary(contrast)
 diffs$table_body[c("label", "diff_2", "diff_3")]
-d <- subset(contrast_analysis$ard, variable == "AGE" & context == "difference" &
+d <- subset(contrast, variable == "AGE" & context == "difference" &
   group_level == "Xanomeline High Dose vs Placebo" &
   stat_name %in% c("conf.low", "conf.high"))
 ci <- t.test(AGE ~ relevel(TRT01A, "Xanomeline High Dose"), two)$conf.int

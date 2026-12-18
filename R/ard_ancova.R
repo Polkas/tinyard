@@ -177,6 +177,12 @@
     "ancova:test", names(values),
     c("p-value", "F", "num df", "denom df"),
     values, c("pvalue", "decimal", "integer", "integer"))
+  # Layout metadata: arm order, analysis-set N and the explicit reference.
+  rows[[length(rows) + 1L]] <- .ard_design_groups(by, arms, n, reference,
+    strata_var = strata_var, strata_level = strata_level)
+  rows[[length(rows) + 1L]] <- .ard_design_order(names(described), labels,
+    .ard_design_variable_context, labels, strata_var = strata_var,
+    strata_level = strata_level)
   do.call(rbind, rows)
 }
 
@@ -207,9 +213,9 @@
 #'   supplied, are display labels; otherwise the column's `"label"`
 #'   attribute or its name is used.
 #' @param weights Weighting of categorical covariate levels for LS means:
-#'   `"equal"` (each observed level weighted equally; SAS `LSMEANS` and
-#'   emmeans default) or `"proportional"` (observed level proportions in the
-#'   analysis set; SAS `OM`).
+#'   `"equal"` (each observed level weighted equally; the usual LS-means
+#'   default, as in emmeans) or `"proportional"` (observed level proportions
+#'   in the analysis set).
 #' @param conf.level Confidence level, strictly between 0 and 1.
 #' @returns A canonical ARD data frame with `group_var = by`. With `visit`,
 #'   every row has `strata_var = visit` and `strata_level` the visit level;
@@ -227,6 +233,15 @@
 #'   * `"ancova:test"`: `group_level` missing; `p.value`, `statistic` (F),
 #'     `parameter_1` (numerator df), `parameter_2` (denominator df) from
 #'     `anova()` of the model without versus with treatment.
+#'
+#'   * `"design:group"`: `variable` `"design"`; per arm (and visit) the
+#'     display `order`, the analysis-set `N`, and `reference` (1 for the
+#'     reference arm, otherwise 0), so [tbl_ancova()] never infers the
+#'     reference from comparison labels.
+#'   * `"design:variable"`: one `order` row per `describe` column (per
+#'     visit), giving its display order and label.
+#'   * `"design:strata"`: with `visit`, one `strata_order` row per visit
+#'     (`variable` `"design"`, group missing) giving the visit display order.
 #'
 #'   All values are unrounded.
 #' @details The analysis set (per visit) is the complete cases across
@@ -272,7 +287,10 @@
 #'   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 #' subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
 #'   select = c(strata_level, group_level, stat_value))
-#' @seealso [ard_model()]
+#'
+#' # Display the established ANCOVA layout.
+#' tbl_ancova(results)
+#' @seealso [tbl_ancova()] to display the results; [ard_model()]
 #' @md
 #' @export
 ard_ancova <- function(data, response, by, covariates = NULL, reference = NULL,
@@ -373,7 +391,8 @@ ard_ancova <- function(data, response, by, covariates = NULL, reference = NULL,
       .ard_stop("Visit \"%s\": %s", visits[[i]], conditionMessage(e))
     })
   })
-  out <- do.call(rbind, rows)
+  out <- do.call(rbind, c(rows,
+    if (!is.null(visit)) list(.ard_design_strata(visit, visits))))
   rownames(out) <- NULL
   out
 }

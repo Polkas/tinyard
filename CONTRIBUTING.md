@@ -9,7 +9,8 @@ with the maintainers before opening a pull request.
 
 - Read the [clinical tables overview](vignettes/clinical-tables.Rmd) and
   [S4 object model](inst/UML/UML_graph.md). Keep numeric analysis results
-  separate from display and rendering.
+  separate from display and rendering: `ard_<x>()` computes, `tbl_<x>(ard)`
+  only displays.
 - Keep changes focused. Prefer base R and public `tinytable` APIs; do not
   add runtime dependencies.
 - Update the relevant help in `man/` and add a focused `tinytest` regression
@@ -32,7 +33,8 @@ number, or `NA_real_` when the statistic is undefined. `fmt_fn` is
 `tbl_summary()` placeholder. Add the statistic to the base-R reference loop
 in `tests/tinytest/test-ard.R` (tolerance `1e-10`), with edge cases such as
 no values, one value, and values where it is undefined. Document it in
-the roxygen2 help for `ard_continuous()` and `tbl_summary()`.
+the roxygen2 help for `ard_continuous()`, `ard_summary()`, and
+`tbl_summary()`.
 
 **Add a hypothesis test.** Append one entry to `.tlg_tests` in
 `R/hypothesis.R`: `list(fun, design, fixed, response, simulate)`, where `fun`
@@ -41,8 +43,31 @@ names the exported `stats` function, `design` is a key of `.tlg_test_designs`,
 `"categorical"`, and `simulate` says whether `simulate.p.value` with a `seed`
 applies. Add a design to `.tlg_test_designs` only if no existing one fits; it
 is a `function(value, group, options, fail)` that returns the data arguments
-of the `stats` call. List the test ID in the roxygen2 help for `add_p()` and add a
-base-R parity test to `tests/tinytest/test-hypothesis.R` (tolerance `1e-10`).
+of the `stats` call. List the test ID in the roxygen2 help for the `test`
+argument of `ard_summary()` and add a base-R parity test to `tests/tinytest/test-hypothesis.R` (tolerance `1e-10`).
+
+**Add a new analysis.** Every analysis is an `ard_<x>()` / `tbl_<x>()` pair:
+
+1. Write `ard_<x>(data, ...)` in `R/ard_<x>.R`. It returns a flat ARD built
+   with `.ard_row()` (`R/ard.R`) holding unrounded results, plus layout rows
+   from `R/design.R`: `.ard_design_groups()` for group order, `N`, and an
+   optional reference, and `.ard_design_order()` for the display order and
+   labels of rows (or of variables). The ARD alone must rebuild the table.
+2. Write `tbl_<x>(ard, ...)` in `R/tbl_<x>.R` on top of `tbl_from_ard()`.
+   Use the `R/design.R` helpers: `.tbl_engine_ard()` to reject raw data and
+   other analyses' ARDs, `.ard_design_group_info()` and
+   `.ard_design_order_info()` to read the layout rows, `.tbl_arm_cells()`
+   for arm and versus-reference cells, `.tbl_digits()` and
+   `.tbl_column_labels()` for display options. Never compute statistics or
+   read input records here.
+3. Add tests in `tests/tinytest/`: `tbl_<x>(ard)` is identical to the
+   equivalent hand-written `tbl_from_ard()` call; raw data, a wrong ARD, and
+   invalid options error clearly; unrounded results match base R `stats`
+   (tolerance `1e-10`); a saved and reloaded ARD rebuilds the same table.
+4. Export both with roxygen2, link them with `@seealso`, and regenerate
+   `man/` and `NAMESPACE`.
+5. Add a `NEWS.md` bullet, mention the pair in the README table and the
+   relevant vignette, and update the [S4 object model](inst/UML/UML_graph.md).
 
 Packages built on `tinytable`, such as `modelsummary`, belong only in
 `Suggests`; guard their use with `requireNamespace()`.
@@ -71,6 +96,7 @@ Use these topic slugs when adding or updating vignettes:
 | --- | --- |
 | `clinical-tables` | Quick start |
 | `object-model` | Composed parts, immutable verbs, and renderer adapters |
+| `custom-analyses` | Custom layouts with `tbl_from_ard()` |
 | `ard-qc` | Analysis Results Data (ARD) and quality control |
 | `hypothesis-tests` | Hypothesis tests |
 | `safety-tables` | Adverse-event incidence and laboratory shifts |
@@ -99,7 +125,7 @@ tools. From the package directory, build and check:
 
 ```sh
 R CMD build .
-R CMD check --no-manual tinyard_0.1.0.tar.gz
+R CMD check --no-manual tinyard_X.Y.Z.tar.gz
 ```
 
 Before a CRAN release, run `R CMD check --as-cran` with every suggested

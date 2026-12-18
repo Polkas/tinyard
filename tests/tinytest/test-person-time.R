@@ -1,5 +1,6 @@
 pt_value <- function(x, arm, stat) {
-  x$stat_value[x$group_level == arm & x$stat_name == stat]
+  x$stat_value[x$context == "person_time" & x$group_level == arm &
+    x$stat_name == stat]
 }
 expect_pt_schema <- function(x) {
   expect_identical(names(x), c(
@@ -36,12 +37,21 @@ ev <- data.frame(
 res <- ard_person_time(ev, pop, by = "arm", subject = "id",
   follow_up = "time", follow_up_unit = "years")
 expect_pt_schema(res)
-expect_identical(unique(res$stat_name), c(
+results <- res[res$context == "person_time", ]
+expect_identical(unique(results$stat_name), c(
   "events", "subjects_with_event", "N", "person_time", "rate",
-  "rate_ci_low", "rate_ci_high"
+  "rate_ci_low", "rate_ci_high", "conf.level"
 ))
-expect_identical(unique(res$group_level), levels(pop$arm))
-expect_identical(res$variable, rep("event", nrow(res)))
+expect_identical(unique(results$group_level), levels(pop$arm))
+expect_identical(results$variable, rep("event", nrow(results)))
+expect_identical(pt_value(res, "A", "conf.level"), 0.95)
+# Layout rows: group order and population N in factor-level order, no
+# reference group.
+design <- res[res$context == "design:group", ]
+expect_identical(nrow(results) + nrow(design), nrow(res))
+expect_identical(unique(design$group_level), levels(pop$arm))
+expect_identical(unique(design$stat_name), c("order", "N"))
+expect_identical(design$stat_value[design$stat_name == "N"], c(2, 1, 1, 0))
 expect_identical(pt_value(res, "A", "events"), 2)
 expect_identical(pt_value(res, "A", "subjects_with_event"), 1)
 expect_identical(pt_value(res, "A", "N"), 2)
@@ -108,6 +118,7 @@ expect_true(any(grepl("per 10 person-days", scaled$stat_label)))
 overall <- ard_person_time(ev, pop, subject = "id", follow_up = "time",
   follow_up_unit = "years")
 expect_identical(unique(overall$group_var), NA_character_)
+expect_identical(pt_value(scaled, "A", "conf.level"), 0.9)
 expect_identical(unique(overall$group_level), "Overall")
 expect_identical(pt_value(overall, "Overall", "events"), 3)
 expect_identical(pt_value(overall, "Overall", "subjects_with_event"), 2)

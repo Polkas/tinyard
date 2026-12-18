@@ -9,6 +9,8 @@ vignette: >
 
 Build clinical tables from the synthetic ADaM datasets shipped with tinyard
 (`?adam`), inspect the unrounded Analysis Results Data (ARD), and save both.
+Each table takes two steps: an `ard_*()` function computes the results, and
+the matching `tbl_*()` function displays them.
 The [safety tables guide](safety-tables.html) covers ADAE and ADLB.
 
 ## Demographics from ADSL
@@ -17,12 +19,12 @@ The [safety tables guide](safety-tables.html) covers ADAE and ADLB.
 library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
-demographics <- analyze_summary(itt,
+demographics <- ard_summary(itt,
   by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 )
-tab <- tbl_from_analysis(demographics) |>
+tab <- tbl_summary(demographics) |>
   add_title("Demographics")
 
 tab
@@ -38,19 +40,24 @@ Arm headers count all eligible records. Each variable's percentages and
 statistics use its non-missing values, and missing values get their own
 row: one subject has no baseline BMI.
 
+`demographics` is a plain data frame with one row per unrounded result. It
+also holds a few layout rows (group order and N, variable order, labels)
+so the table can be rebuilt from the ARD alone. The table's own `$ard` keeps
+only the displayed results:
+
 ```{r}
-head(demographics$ard)
+head(tab$ard)
 ```
 
-Use the analysis object's `$ard` for QC or plots. The table has its own
-`$ard` for the selected results, `$table_body` for the display rows, and
-`$meta` for titles, headers, and footnotes. Display changes do not recompute
-statistics. For a one-off table with on-demand calculations, use
-`tbl_summary()` and verbs such as `add_p()` instead.
+The table also has `$table_body` for the display rows and `$meta` for
+titles, headers, and footnotes. `tbl_summary()` never recomputes
+statistics: it can hide columns, choose variables, or change templates and
+digits, but a column must be computed by `ard_summary()` before it can be
+shown.
 
 ## Vital signs from ADVS
 
-Select one parameter and visit before calling `analyze_summary()`. This leaves
+Select one parameter and visit before calling `ard_summary()`. This leaves
 one record per safety subject, so the column Ns count subjects rather than
 all vital-sign measurements. Use the `BASE`, `AVAL`, and `CHG` already
 derived in ADVS.
@@ -58,11 +65,11 @@ derived in ADVS.
 ```{r}
 sbp8 <- advs[advs$PARAMCD == "SYSBP" & advs$AVISIT == "Week 8" &
   advs$SAFFL == "Y", ]
-vitals_analysis <- analyze_summary(sbp8,
+vitals_ard <- ard_summary(sbp8,
   by = "TRT01A", include = c("BASE", "AVAL", "CHG"),
   label = c(BASE = "Baseline", AVAL = "Week 8", CHG = "Change from baseline")
 )
-vitals <- tbl_from_analysis(vitals_analysis, statistic = "{mean} ({sd})") |>
+vitals <- tbl_summary(vitals_ard, statistic = "{mean} ({sd})") |>
   add_title("Systolic blood pressure (mmHg)")
 vitals
 ```
@@ -82,15 +89,15 @@ treatment (`TRT01P`); the change estimates use Welch confidence intervals.
 ```{r}
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
-cognition_analysis <- analyze_summary(wk8,
+cognition_ard <- ard_summary(wk8,
   by = "TRT01P", include = "CHG", label = c(CHG = "Change from baseline"),
   difference = TRUE, reference = "Placebo"
 )
-cognition <- tbl_from_analysis(cognition_analysis) |>
+cognition <- tbl_summary(cognition_ard) |>
   add_title("ADAS-Cog 11 total score at week 8 (LOCF)")
 cognition
 
-subset(cognition_analysis$ard, context == "difference" & stat_name == "estimate",
+subset(cognition_ard, context == "difference" & stat_name == "estimate",
   select = c(group_level, stat_value))
 ```
 
@@ -99,38 +106,18 @@ subset(cognition_analysis$ard, context == "difference" & stat_name == "estimate"
 The differences above are unadjusted. For covariate-adjusted ones,
 `ard_ancova()` fits `lm(CHG ~ TRT01P + BASE)` to the same week 8 LOCF
 records and returns least-squares (LS) means, differences from placebo, and
-an overall F test as numeric ARD. `tbl_from_ard()` then displays them; the
-`cells` map puts LS means and differences in the same arm columns and leaves
-the placebo difference cells as structural blanks. The
-[custom analyses vignette](custom-analyses.html) describes this pattern in
-general.
+an overall F test as numeric ARD. `tbl_ancova()` displays them in the usual
+efficacy layout: one column per arm with LS means and differences from
+placebo, leaving the placebo difference cells blank. For another layout,
+build it with `tbl_from_ard()` as described in the
+[custom analyses vignette](custom-analyses.html).
 
 ```{r}
 ancova_ard <- ard_ancova(wk8, "CHG", "TRT01P",
   covariates = "BASE", reference = "Placebo"
 )
-ancova_rows <- data.frame(variable = "CHG",
-  context = rep(c("ancova:lsmean:equal", "ancova:difference"), each = 3L),
-  label = c("n", "LS mean (SE)", "95% CI",
-    "Difference vs Placebo (SE)", "95% CI", "p-value"),
-  template = c("{n}", "{estimate} ({std.error})", "({conf.low}, {conf.high})",
-    "{estimate} ({std.error})", "({conf.low}, {conf.high})", "{p.value}"),
-  digits = c(NA, 2, 2, 2, 2, NA)
-)
-arms <- levels(wk8$TRT01P)
-ancova_cells <- expand.grid(row = seq_len(nrow(ancova_rows)), column = arms,
-  stringsAsFactors = FALSE
-)
-difference <- ancova_rows$context[ancova_cells$row] == "ancova:difference"
-ancova_cells$blank <- difference & ancova_cells$column == "Placebo"
-ancova_cells$group_var <- ifelse(ancova_cells$blank, NA_character_, "TRT01P")
-ancova_cells$group_level <- ifelse(ancova_cells$blank, NA_character_,
-  ifelse(difference, paste(ancova_cells$column, "vs Placebo"),
-    ancova_cells$column)
-)
-ancova <- tbl_from_ard(ancova_ard, ancova_rows, cells = ancova_cells,
-  stub_label = "ADAS-Cog 11 change from baseline"
-) |>
+ancova <- tbl_ancova(ancova_ard) |>
+  modify_header(label = "ADAS-Cog 11 change from baseline") |>
   add_title("ANCOVA of ADAS-Cog 11 change at week 8 (LOCF)")
 ancova
 ```
@@ -158,7 +145,8 @@ stopifnot(
 As an observed-case sensitivity analysis, use the `ANL01FL` records at each
 post-baseline visit. With `visit = "AVISIT"`, `ard_ancova()` fits one
 independent model per visit and keys the results by visit stratum; this is
-not a mixed model for repeated measures (MMRM).
+not a mixed model for repeated measures (MMRM). `tbl_ancova()` shows one
+block of rows per visit.
 
 ```{r}
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
@@ -166,15 +154,7 @@ observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 by_visit <- ard_ancova(observed, "CHG", "TRT01P",
   covariates = "BASE", reference = "Placebo", visit = "AVISIT"
 )
-visits <- unique(observed$AVISIT[order(observed$AVISITN)])
-tbl_from_ard(by_visit,
-  data.frame(variable = "CHG", context = "ancova:difference",
-    strata_var = "AVISIT", strata_level = visits, label = visits,
-    template = "{estimate} ({conf.low}, {conf.high})", digits = 2
-  ),
-  by = "TRT01P", stub_label = "Difference vs Placebo (95% CI)",
-  column_labels = setNames(arms[-1], paste(arms[-1], "vs Placebo"))
-)
+tbl_ancova(by_visit)
 ```
 
 `weights` sets how categorical covariate levels are averaged in the LS
@@ -193,11 +173,11 @@ the follow-up time for an event-rate analysis.
 
 ```{r}
 duration <- adex[adex$PARAMCD == "TRTDUR" & adex$SAFFL == "Y", ]
-exposure_analysis <- analyze_summary(duration,
+exposure_ard <- ard_summary(duration,
   by = "TRT01A", include = "AVAL", label = c(AVAL = "Treatment duration (days)"),
   overall = TRUE, p = TRUE
 )
-exposure <- tbl_from_analysis(exposure_analysis,
+exposure <- tbl_summary(exposure_ard,
   statistic = list(AVAL = c("Median (Q1, Q3)" = "{median} ({q25}, {q75})",
     Range = "{min}, {max}"))
 ) |>
@@ -208,10 +188,10 @@ exposure
 ## Save tables and ARD
 
 The HTML example adds the teal header used in the README before saving.
-RTF and the numeric CSV are written separately. Save the full analysis as
-RDS to build another view later; the CSV contains only the numeric ARD
-and its row identifiers and labels. Replace `tempdir()` with your output
-directory to keep the files.
+RTF and the numeric CSV are written separately. The ARD is all you need to
+rebuild a table later, so save it as RDS or CSV. When reading the CSV back,
+read every column as text and convert `stat_value` to numbers. Replace
+`tempdir()` with your output directory to keep the files.
 
 ```{r}
 out <- tempdir()
@@ -220,17 +200,18 @@ display <- as_tinytable(tab) |>
 invisible(tinytable::save_tt(display,
   file.path(out, "demographics.html"), overwrite = TRUE))
 as_rtf(exposure, file.path(out, "exposure.rtf"))
-utils::write.csv(cognition_analysis$ard, file.path(out, "cognition-ard.csv"),
+utils::write.csv(demographics, file.path(out, "demographics-ard.csv"),
   row.names = FALSE)
-path <- file.path(out, "demographics-analysis.rds")
-saveRDS(demographics, path)
-tbl_from_analysis(readRDS(path), include = "AGE", statistic = "{median}", p = FALSE)
+saved <- utils::read.csv(file.path(out, "demographics-ard.csv"),
+  colClasses = "character")
+saved$stat_value <- as.numeric(saved$stat_value)
+tbl_summary(saved, include = "AGE", statistic = "{median}", p = FALSE)
 ```
 
 ## Next steps
 
-- [The tinyard object model](object-model.html): see how composed parts,
-  copy-returning verbs, and renderer adapters fit together.
+- [The tinyard object model](object-model.html): see how the ARD, tables,
+  verbs, and renderers fit together.
 - [Numeric ARD and quality control](ard-qc.html): reconcile counts,
   denominators, and percentages against an independent calculation.
 - [Hypothesis tests and p-values](hypothesis-tests.html): choose tests,

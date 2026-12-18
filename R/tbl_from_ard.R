@@ -11,7 +11,8 @@
 #'   Optional columns are `context` (default `"variable"`), `strata_var`
 #'   and `strata_level` (both default to `NA_character_`), `digits`
 #'   (0 to 15 decimals for non-integer statistics, `NA` for format defaults),
-#'   and `row_type` (`"level"` by default, `"label"` or `"missing"`).
+#'   and `row_type` (`"level"` by default, `"label"`, `"missing"`, or
+#'   `"term"` for an unindented, unbolded row).
 #'   An empty template on a `"label"` row creates a heading with no results;
 #'   other templates must contain at least one statistic placeholder.
 #' @param by One ARD `group_var` to display. Nonmissing `group_level`s appear
@@ -47,7 +48,7 @@
 #'   Supported `fmt_fn` values are `"integer"`, `"decimal"`, `"percent"`,
 #'   and `"pvalue"`. Percent values are already on a 0 to 100 scale; add
 #'   `%` in the template if desired. By default p-values use the display
-#'   bounds of [add_p()]; explicit `digits` instead gives fixed decimals.
+#'   bounds of [tbl_summary()]; explicit `digits` instead gives fixed decimals.
 #'
 #'   The table supports display verbs and all existing renderers, but not
 #'   verbs that compute results or interpolate population counts (`{N}`)
@@ -123,14 +124,14 @@
 #' tab$table_body
 #' @seealso `vignette("custom-analyses", package = "tinyard")` for a worked
 #'   custom analysis (compute, store as ARD, lay out, and QC);
-#'   [tbl_from_analysis()], [compare_ard()], [as_tinytable()], [as_rtf()]
+#'   [ard_summary()], [compare_ard()], [as_tinytable()], [as_rtf()]
 #' @md
 #' @export
 tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
                          stub_label = "Characteristic",
                          cells = NULL) {
   .ard_check_data(ard, "ard")
-  ard <- as.data.frame(ard)
+  ard <- .ard_restore_types(ard)
   problem <- .tlg_ard_problem(ard)
   if (!is.null(problem)) .ard_stop("Invalid `ard`: %s", problem)
   if (!.tlg_text_vector(stub_label) || length(stub_label) != 1L) {
@@ -190,8 +191,10 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
         if (stratum) "" else " without missing values")
     }
   }
-  if (any(!rows$row_type %in% c("label", "level", "missing"))) {
-    .ard_stop('`rows$row_type` must contain only "label", "level", or "missing".')
+  if (any(!rows$row_type %in% c("label", "level", "missing", "term"))) {
+    .ard_stop(paste(
+      '`rows$row_type` must contain only "label", "level", "missing", or "term".'
+    ))
   }
   if (any(!is.na(rows$strata_var) & !nzchar(rows$strata_var)) ||
     any(is.na(rows$strata_var) & !is.na(rows$strata_level))) {

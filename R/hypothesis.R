@@ -16,7 +16,7 @@
 # Users may set the other formals of the function (for a stats function, its
 # default S3 method when one exists), except those the design supplies and
 # `.tlg_test_reserved`; `seed` is added when `simulate.p.value` is a formal.
-# Then document the ID in the roxygen help for add_p() and add a test against
+# Then document the ID in the roxygen help for ard_summary() (`test`) and add a test against
 # base R in tests/tinytest/test-hypothesis.R.
 .tlg_tests <- list(
   t.test = list(

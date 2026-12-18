@@ -21,97 +21,156 @@ CDISC standard.
 duplicate keys. Unstratified rows have both stratum fields missing; an
 observed missing stratum has `strata_var` set and `strata_level = NA`.
 `context` is the category, an opaque SOC/PT or lab-transition identifier,
-`"variable"` for continuous and missing-count rows, or `"test"` for
-`add_p()` rows. Pooled rows have `group_var = NA` and
+`"variable"` for continuous and missing-count rows, `"test"` for
+hypothesis-test rows, or `"difference"` (and `"difference:<level>"`) for
+treatment differences. Pooled rows have `group_var = NA` and
 `group_level = "Overall"`; test rows have `group_level = NA`. Join on the
 full key, never on row position or display labels.
 
-## Save an analysis and reuse its results
+## Layout rows
 
-`analyze_summary()` computes unstratified continuous and categorical
-summaries, optionally grouped by a column. Set `overall = TRUE` to compute
-pooled summaries for a grouped analysis, and `p = TRUE` to compute
-between-group tests. Set `n = TRUE` to compute one pooled non-missing
-count per variable, even without grouping. With at least two groups,
-`difference = TRUE` computes contrasts and confidence intervals for each
-other group versus one reference group. Set `reference`, `conf.level`, and
-the categorical interval `method` at analysis time. Choose which columns
-to analyze with `include`, and use
-`type` or `test` to override the default summary types or tests at this stage.
+An ARD made by `ard_summary()`, `ard_ae()`, `ard_lab_shift()` and the
+other table-level `ard_*()` functions also carries the layout of its table
+as ordinary numeric rows with the same key:
 
-Unlike a legacy `tbl_summary()` result, which keeps input data so verbs such
-as `add_overall()` and `add_p()` can run later, `analyze_summary()` returns a
-versioned list with analysis metadata and a numeric `$ard` data frame, but
-no input records. That does not make the saved analysis safe to share:
-small counts, summaries of small groups, and other aggregates can disclose
-sensitive information. Apply the same disclosure review to the RDS file,
-tables, and plots.
+- `variable = "design"`, `context = "design:group"`: one row per group with
+  `stat_name` `"order"` (display order), `"N"` (header count) and, when
+  differences were computed, `"reference"` (1 for the reference group).
+- `stat_name = "order"` with missing `group_var` and `group_level`: the
+  display order of variables (`context = "design:variable"`) or of the rows
+  within a variable; `stat_label` holds the display label.
+- `context = "design:variable"`, `stat_name = "continuous"`: 1 for a
+  continuous summary, 0 for a categorical one.
 
-Keep a separate analysis manifest with each saved RDS or standalone ARD
-export. Record the source dataset and snapshot identifier, the population
-and eligibility rules (including any record filters), the analysis
-options, and the script or revision that produced the results. The
-artifact's producer version identifies the software, not the source
-records or the analysis plan.
+The matching `tbl_*()` function reads these rows, so the ARD alone rebuilds
+the table. `ard_continuous()` and `ard_categorical()` are building blocks
+and return results only.
+
+## Save an ARD and rebuild the table
+
+`ard_summary()` computes continuous and categorical summaries, optionally
+grouped by a column. All analysis choices are made here: `include` and
+`type` pick variables and summary types, `overall = TRUE` adds pooled
+summaries, `p = TRUE` (with `test`) adds between-group tests, `n = TRUE`
+adds non-missing counts, and `difference = TRUE` adds contrasts against
+`reference` with `conf.level` confidence intervals. `tbl_summary()` then
+only formats what is stored.
+
+The ARD data frame is the artifact to save. It holds aggregate results, not
+input records, but small counts can still disclose sensitive information,
+so review it before sharing. Keep a separate manifest with the source data
+snapshot, population and record filters, analysis options, and the script
+or revision that produced the ARD; the numbers alone cannot recover that
+provenance.
 
 ```{r}
 library(tinyard)
 
-analysis <- analyze_summary(
-  adsl[adsl$ITTFL == "Y", ],
+itt <- adsl[adsl$ITTFL == "Y", ]
+ard <- ard_summary(itt,
   by = "TRT01A", include = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
   overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
   reference = "Placebo", conf.level = 0.95
 )
 path <- tempfile(fileext = ".rds")
-saveRDS(analysis, path)
+saveRDS(ard, path)
 saved <- readRDS(path)
 unlink(path)
 ```
 
-The first table shows both variables and all computed columns. The second
-uses only age, changes its label and summary template, and hides the pooled
-summaries, p-values, non-missing counts, and contrasts. The third shows the
-contrasts with two decimal places, using the same numeric results.
+A CSV export also works. Read every column except `stat_value` back as
+character; the reloaded ARD matches the original key by key and value by
+value:
 
 ```{r}
-tbl_from_analysis(saved)
-
-tbl_from_analysis(saved,
-  include = "AGE", label = c(AGE = "Age at baseline (years)"),
-  statistic = "{median} ({min}, {max})", digits = 1,
-  missing = "no", overall = FALSE, p = FALSE, n = FALSE, difference = FALSE,
-  difference_digits = NULL
-)
-
-tbl_from_analysis(saved, difference_digits = 2)
+path <- tempfile(fileext = ".csv")
+write.csv(ard, path, row.names = FALSE)
+csv <- read.csv(path, colClasses = "character")
+unlink(path)
+csv$stat_value <- as.numeric(csv$stat_value)
+vapply(compare_ard(csv, ard), nrow, integer(1))
 ```
 
-For summary artifacts, `tbl_from_analysis()` selects from the analyzed
-variables and formats stored results. Use `statistic` and `digits` to
-format cells, `missing` to control missing-count rows, and `pvalue_fun`
-to format stored p-values. `overall`, `p`, `n`, and `difference` default
-to `NULL`, which shows the corresponding results if computed. Set a flag
-to `FALSE` to hide those results. When showing contrasts, use
-`difference_digits` to change their display precision without rounding
-the numeric ARD; `NULL` uses the default formatting. These rendering
-options are summary-only. A display cannot request an unanalyzed variable
-or a result that was not computed. To change the reference, confidence
-level, or other analysis settings, run `analyze_summary()` again with the
-input data. Stratified summaries remain outside the saved-summary workflow.
+The first table shows everything that was computed. The second shows only
+age, with a new label and summary template, and hides the pooled column,
+p-values, counts, and contrasts. The third prints contrasts with two
+decimals. None of them recomputes anything; the numeric ARD is unchanged.
+
+```{r}
+tbl_summary(saved)
+
+tbl_summary(saved,
+  include = "AGE", label = c(AGE = "Age at baseline (years)"),
+  statistic = "{median} ({min}, {max})", digits = 1,
+  missing = "no", overall = FALSE, p = FALSE, n = FALSE, difference = FALSE
+)
+
+tbl_summary(saved, difference_digits = 2)
+```
+
+`overall`, `p`, `n`, and `difference` default to `NULL`, which shows those
+results when the ARD has them; `FALSE` hides them, and requesting one that
+was not computed is an error. To change the reference group, confidence
+level, or tests, run `ard_summary()` again on the data.
 
 Read the numeric ARD directly for a plot rather than parsing table cells.
 Select the treatment-arm means by `group_var` so the pooled mean is not
 plotted alongside the arms.
 
 ```{r}
-means <- subset(saved$ard,
+means <- subset(saved,
   group_var %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
 )
 barplot(means$stat_value, names.arg = means$group_level,
   ylab = "Mean age (years)"
 )
+```
+
+## Compare ARDs
+
+`compare_ard()` matches rows by key and reports `missing`, `extra`, and
+`changed` results. Design rows are part of the ARD, so comparing two full
+ARDs checks the layout too. A rerun on the same data matches the saved ARD
+exactly; a rerun without one subject changes the group `N` design row as
+well as the statistics:
+
+```{r}
+rerun <- function(data) {
+  ard_summary(data,
+    by = "TRT01A", include = c("AGE", "SEX"),
+    label = c(AGE = "Age (years)", SEX = "Sex"),
+    overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
+    reference = "Placebo", conf.level = 0.95
+  )
+}
+vapply(compare_ard(rerun(itt), saved), nrow, integer(1))
+
+qc <- compare_ard(rerun(itt[-1, ]), saved)
+head(subset(qc$changed, variable == "design" | stat_name == "mean",
+  select = c(group_level, variable, stat_name, actual, expected)
+))
+```
+
+An independent base-R QC usually recomputes only results, not layout. Subset
+the production ARD to the results you recomputed; otherwise its design rows
+are reported as `extra`.
+
+```{r}
+stats <- c(mean = mean, sd = sd)
+arms <- split(itt$AGE, itt$TRT01A)
+expected <- expand.grid(group_level = names(arms), stat_name = names(stats),
+  stringsAsFactors = FALSE)
+expected$stat_value <- mapply(function(g, s) stats[[s]](arms[[g]]),
+  expected$group_level, expected$stat_name)
+expected <- cbind(expected, group_var = "TRT01A", strata_var = NA_character_,
+  strata_level = NA_character_, variable = "AGE", context = "variable")
+
+production <- subset(saved, group_var %in% "TRT01A" & variable == "AGE" &
+  stat_name %in% names(stats))
+qc <- compare_ard(production, expected)
+stopifnot(all(vapply(qc, nrow, integer(1)) == 0L))
+nrow(compare_ard(saved, expected)$extra)
 ```
 
 ## Reconcile a categorical result
@@ -121,13 +180,11 @@ each group and `p` is `100 * n / N`. `"row"` and `"all"` pool the
 denominator across groups, and `include_na = TRUE` counts missing responses
 in a `"(Missing)"` category that contributes to `N`. Summarize age groups
 in the ADSL safety population (`?adam`), then recompute every cell in base R.
-`compare_ard()` matches rows by key and reports missing, extra, and changed
-results. The reference only needs the keys and numeric `stat_value`. Use
+`compare_ard()` checks the base-R reference by key. `ard_categorical()`
+returns results only, so no subsetting is needed. The reference only needs the keys and numeric `stat_value`. Use
 the same units as production (here, percentages rather than proportions).
 
 ```{r}
-library(tinyard)
-
 saf <- adsl[adsl$SAFFL == "Y", ]
 result <- ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")
 stopifnot(
@@ -207,21 +264,17 @@ str(ard_categorical(dat, by = "arm", variables = character()))
 
 ## Safety results
 
-`analyze_ae()` and `analyze_lab_shift()` use the same named arguments as
-`tbl_ae()` and `tbl_lab_shift()`, respectively. Both analysis functions
-take `population` second. Their artifacts contain the
-same flat numeric `$ard` for keyed QC, plus the safety row definitions,
-ordering, and population counts needed to rebuild the display. They do
-not retain the input data. Pass the whole artifact to
-`tbl_from_analysis(artifact)` without the summary-only rendering arguments
-shown above. The usual display verbs still work, and `add_difference()`
-can use the stored aggregate counts and denominators of a rebuilt AE
-table with at least two treatment arms.
+`ard_ae()` and `ard_lab_shift()` return the same flat numeric ARD, with
+design rows for arm order and population `N` and order rows for every
+displayed SOC, PT, or lab transition. `tbl_ae()` and `tbl_lab_shift()`
+rebuild the display from that ARD alone. AE treatment differences are
+computed by `ard_ae(difference = TRUE, reference = )`.
 
 Adverse event and lab shift results take `N` from unique subjects in the
 supplied population, here ADSL, not from the event records; their `N` rows
-are labelled `"Population N"`. Contexts encode each SOC and PT as its byte
-length and text, so an independent recount of ADAE can rebuild the key:
+are labelled `"Population N"`, and the design `N` rows hold the same
+counts. Contexts encode each SOC and PT as its byte length and text, so an
+independent recount of ADAE can rebuild the key:
 
 ```{r}
 ae <- ard_ae(adae,
@@ -237,7 +290,7 @@ ref <- as.data.frame(table(group_level = arm, soc = soc$AEBODSYS),
 ref$context <- paste0("ae:soc:", enc(ref$soc))
 n <- subset(ae, stat_name == "n" & startsWith(context, "ae:soc:"))
 qc <- merge(n, ref, by = c("group_level", "context"))
-N <- subset(ae, stat_name == "N")
+N <- subset(ae, stat_name == "N") # result and design rows
 stopifnot(
   nrow(qc) == nrow(n), nrow(qc) == nrow(ref),
   qc$stat_value == qc$reference,
@@ -245,6 +298,6 @@ stopifnot(
 )
 ```
 
-See `vignette("safety-tables", package = "tinyard")` for a save-and-reload
-example and display-level reconciliation of adverse event and laboratory
+See `vignette("safety-tables", package = "tinyard")` for saving a safety
+ARD and display-level reconciliation of adverse event and laboratory
 shift tables.

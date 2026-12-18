@@ -134,134 +134,15 @@
   }))
 }
 
-#' Add treatment differences with confidence intervals
-#'
-#' Add one column per treatment group comparing it with a reference group:
-#' the mean difference for continuous variables and the risk difference for
-#' categorical levels and adverse-event rows, each with a confidence
-#' interval.
-#'
-#' @param x A \code{\linkS4class{tinyard}} object from a grouped
-#'   \code{\link{tbl_summary}()} or from \code{\link{tbl_ae}()} with
-#'   \code{by}. A table rendered from a grouped \code{\link{analyze_ae}()}
-#'   result is also supported: AE differences use only aggregate counts.
-#' @param reference The reference treatment group, one of the group levels.
-#'   Defaults to the first group.
-#' @param conf.level Confidence level of the intervals, strictly between 0
-#'   and 1.
-#' @param method Categorical interval method: \code{"wald"} (the default,
-#'   unpooled Wald interval) or \code{"newcombe"} (Newcombe hybrid-score
-#'   interval based on two Wilson score intervals). Continuous variables
-#'   always use the Welch interval.
-#' @param digits Decimal places for display: one nonnegative whole number,
-#'   or a vector named by \code{estimate}, \code{conf.low}, and
-#'   \code{conf.high}. Defaults to one decimal place.
-#' @details Each group other than \code{reference} gets a display column
-#' \code{diff_j}, where \code{stat_j} is that group's column, headed
-#' \code{"Difference (95\% CI)"} above \code{"<group> vs <reference>"} and
-#' appended after the existing columns. Cells read
-#' \code{"estimate (conf.low, conf.high)"}.
-#'
-#' For a continuous variable, shown on its label row, the estimate is
-#' \code{mean(group) - mean(reference)} over non-missing values and the
-#' interval is the Welch interval of \code{stats::t.test(group, reference,
-#' conf.level = conf.level)}. The interval is \code{NA} when either group has
-#' fewer than two values or the standard error is zero or below the Welch
-#' test's numerical threshold. Non-missing values must be finite; numerical
-#' overflow is an error.
-#'
-#' For a categorical level, and for every \code{tbl_ae()} row, the estimate
-#' is \eqn{100(p_1 - p_0)} percentage points, with \eqn{p = n / N} from the
-#' counts and denominators in \code{x$ard}, so the denominators are those the
-#' table shows. By default, the Wald interval is \eqn{100[(p_1 - p_0) \pm z
-#' \sqrt{p_1(1 - p_1)/N_1 + p_0(1 - p_0)/N_0}]}, with
-#' \eqn{z} = \code{qnorm(1 - (1 - conf.level) / 2)}. It is not truncated and
-#' has zero width when both proportions are 0 or 1. With
-#' \code{method = "newcombe"}, the interval is Newcombe's hybrid-score
-#' interval: combine the two independent Wilson score intervals at the same
-#' two-sided confidence level, then multiply the difference and limits by
-#' 100. The point estimate remains \eqn{100(p_1-p_0)}.
-#'
-#' A comparison involving a group with no values or a zero denominator is
-#' not estimable: its ARD values are \code{NA} and the cell shows
-#' \code{"NE"}. Plain footnotes name the methods used; they carry no
-#' \code{add_p()} marker.
-#'
-#' ARD rows have \code{group_level} \code{"<group> vs <reference>"},
-#' \code{context} \code{"difference"} for a continuous variable or
-#' \code{"difference:<context>"} for a level or adverse-event row (its
-#' source context), and \code{stat_name} \code{estimate}, \code{conf.low},
-#' \code{conf.high}, and \code{conf.level}. Values are unrounded and the
-#' \code{stat_label} of \code{estimate} names the method.
-#'
-#' Stacked tables, ungrouped summaries, and laboratory shift tables are not
-#' supported. \code{add_difference()} does not accept
-#' \code{\link{tbl_from_analysis}} results: compute differences with
-#' \code{analyze_summary(difference = TRUE)} (with \code{reference},
-#' \code{conf.level}, and \code{method}) and show or hide them with the \code{difference} and
-#' \code{difference_digits} arguments of \code{tbl_from_analysis()}. Call \code{add_difference()} once per table; a second call
-#' stops because the columns already exist.
-#' @returns A validated \code{\linkS4class{tinyard}} object.
-#' @examples
-#' saf <- adsl[adsl$SAFFL == "Y", ] # safety population, three arms
-#' tab <- tbl_summary(saf, by = "TRT01A", include = c("AGE", "SEX")) |>
-#'   add_difference(reference = "Placebo")
-#' tab$table_body[c("label", "diff_2", "diff_3")]
-#'
-#' ## Unrounded High Dose vs Placebo results match base R
-#' d <- subset(tab$ard, group_level == "Xanomeline High Dose vs Placebo")
-#' ci <- function(ctx) d$stat_value[d$context == ctx][1:3] # est, low, high
-#' s <- split(saf, saf$TRT01A)
-#' hi <- s[["Xanomeline High Dose"]]
-#' pl <- s[["Placebo"]]
-#' welch <- t.test(hi$AGE, pl$AGE)
-#' p1 <- mean(hi$SEX == "F")
-#' p0 <- mean(pl$SEX == "F")
-#' se <- sqrt(p1 * (1 - p1) / nrow(hi) + p0 * (1 - p0) / nrow(pl))
-#' wald <- 100 * (p1 - p0 + c(0, -1, 1) * qnorm(0.975) * se)
-#' stopifnot(
-#'   abs(ci("difference") - c(diff(rev(welch$estimate)), welch$conf.int))
-#'   < 1e-10,
-#'   abs(ci("difference:F") - wald) < 1e-10
-#' )
-#' @export
-add_difference <- function(x, reference = NULL, conf.level = 0.95,
-                           digits = NULL, method = c("wald", "newcombe")) {
-  method <- match.arg(method)
-  computed <- .tlg_compute_difference(x, reference, conf.level, method)
-  .tlg_render_difference(x, computed, digits)
-}
-
-#' Compute unrounded contrasts and their display-independent key mappings.
+#' Describe the difference methods used, named by method ID.
 #' @noRd
-.tlg_compute_difference <- function(x, reference = NULL, conf.level = 0.95,
-                                    method = "wald") {
-  .tlg_assert(x)
-  state <- x@state
-  if (identical(state$kind, "custom")) {
-    .ard_stop("`add_difference()` is not supported on `tbl_from_ard()` results.")
-  }
-  if (identical(state$kind, "analysis_summary")) {
-    stop("`add_difference()` is not supported on `tbl_from_analysis()` results.",
-      call. = FALSE
-    )
-  }
-  ae <- identical(state$kind, "ae")
-  if (!ae && !(identical(state$kind, "summary") && !is.null(state$by))) {
-    stop(paste(
-      "`add_difference()` requires a grouped `tbl_summary()` or a",
-      "`tbl_ae()` result."
-    ), call. = FALSE)
-  }
-  ard <- x@ard
-  by <- if (ae) ard$group_var[[1L]] else state$by
-  groups <- if (ae) {
-    list(levels = unique(ard$group_level[ard$stat_name == "n"]))
-  } else {
-    .tlg_groups(state$data, by)
-  }
-  .tlg_difference_ard(ard, .tlg_diff_targets(x, ae), by, groups,
-    state$data, reference, conf.level, method)
+.tlg_diff_footnotes <- function(methods_used, method, conf.level) {
+  stats::setNames(sprintf(
+    "Difference: %s with %s CI.",
+    ifelse(methods_used == "categorical" & method == "newcombe",
+      .tlg_diff_methods[["newcombe"]], .tlg_diff_methods[methods_used]),
+    sprintf("%s%%", format(100 * conf.level))
+  ), methods_used)
 }
 
 #' Calculate contrasts from target descriptors, counts, and continuous observations.
@@ -274,7 +155,7 @@ add_difference <- function(x, reference = NULL, conf.level = 0.95,
   }
   arms <- groups$levels
   if (is.na(by) || length(arms) < 2L) {
-    stop("`add_difference()` requires at least two treatment groups.",
+    stop("Treatment differences require at least two treatment groups.",
       call. = FALSE
     )
   }
@@ -314,13 +195,7 @@ add_difference <- function(x, reference = NULL, conf.level = 0.95,
   context <- .tlg_diff_context(targets)
   level <- sprintf("%s%%", format(100 * conf.level))
 
-  methods_used <- unique(method_ids)
-  footnotes <- stats::setNames(sprintf(
-    "Difference: %s with %s CI.",
-    ifelse(methods_used == "categorical" & method == "newcombe",
-      .tlg_diff_methods[["newcombe"]], .tlg_diff_methods[methods_used]),
-    level
-  ), methods_used)
+  footnotes <- .tlg_diff_footnotes(unique(method_ids), method, conf.level)
   js <- setdiff(seq_along(arms), ref)
   columns <- stats::setNames(vector("list", length(js)), paste0("diff_", js))
   pieces <- vector("list", length(js))
@@ -335,7 +210,7 @@ add_difference <- function(x, reference = NULL, conf.level = 0.95,
       est[i, ] <- tryCatch(
         .tlg_diff_mean(values(j, v), values(ref, v), conf.level),
         error = function(e) stop(sprintf(
-          "`add_difference()` for `%s` (%s): %s",
+          "Treatment difference for `%s` (%s): %s",
           v, comparison, conditionMessage(e)
         ), call. = FALSE)
       )

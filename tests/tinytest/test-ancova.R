@@ -130,7 +130,8 @@ expect_true(all(by_visit$strata_var == "visit"))
 for (v in c("Week 1", "Week 2")) {
   single <- ard_ancova(two[two$visit == v, ], "y", "arm", c("x", "site"),
     describe = c(Z = "z"))
-  part <- by_visit[by_visit$strata_level == v, ]
+  part <- by_visit[by_visit$strata_level == v &
+    by_visit$context != "design:strata", ]
   single$strata_var <- "visit"
   single$strata_level <- v
   rownames(part) <- NULL
@@ -227,3 +228,46 @@ for (w in c("equal", "proportional")) {
       tolerance = 1e-10)
   }
 }
+
+# Layout rows store arm order, analysis-set N and the explicit reference,
+# per visit stratum, so displays never parse "<arm> vs <reference>" labels.
+design_rows <- function(x, stat) {
+  rows <- x[x$context == "design:group" & x$stat_name == stat, ]
+  stats::setNames(rows$stat_value, paste(rows$strata_level, rows$group_level))
+}
+expect_true(all(num_res$variable[num_res$context == "design:group"] ==
+  "design"))
+expect_identical(design_rows(num_res, "reference"),
+  c("NA 1" = 0, "NA 2" = 1, "NA 3" = 0))
+expect_identical(design_rows(num_res, "order"),
+  c("NA 1" = 1, "NA 2" = 2, "NA 3" = 3))
+expect_identical(unname(design_rows(num_res, "N")),
+  num_res$stat_value[num_res$context == "ancova:lsmean:equal" &
+    num_res$stat_name == "n"])
+expect_identical(design_rows(raw, "reference"),
+  c("NA B" = 1, "NA A" = 0, "NA C" = 0))
+visit_ref <- ard_ancova(two, "y", "arm", "x", reference = "A",
+  visit = "visit")
+expect_identical(design_rows(visit_ref, "reference"),
+  c("Week 1 B" = 0, "Week 1 A" = 1, "Week 1 C" = 0,
+    "Week 2 B" = 0, "Week 2 A" = 1, "Week 2 C" = 0))
+info <- tinyard:::.ard_design_group_info(visit_ref, "ard_ancova")
+expect_identical(info$group_level[info$reference], c("A", "A"))
+expect_identical(info$strata_level, rep(c("Week 1", "Week 2"), each = 3L))
+
+# Stratum and describe orders are stored as layout rows.
+ordered <- ard_ancova(two, "y", "arm", "x", visit = "visit",
+  describe = c(Z = "z", X = "x"))
+strata_rows <- ordered[ordered$context == "design:strata", ]
+expect_identical(strata_rows$strata_level, c("Week 1", "Week 2"))
+expect_identical(strata_rows$stat_name, rep("strata_order", 2L))
+expect_true(all(is.na(strata_rows$group_var) & is.na(strata_rows$group_level)))
+var_rows <- ordered[ordered$context == "design:variable", ]
+expect_identical(var_rows$variable, rep(c("z", "x"), 2L))
+expect_identical(var_rows$stat_label, rep(c("Z", "X"), 2L))
+expect_identical(var_rows$stat_value, rep(c(1, 2), 2L))
+info <- tinyard:::.ard_design_group_info(ordered[nrow(ordered):1, ],
+  "ard_ancova")
+expect_identical(unique(info$strata_level), c("Week 1", "Week 2"))
+expect_identical(info$group_level, rep(c("B", "A", "C"), 2L))
+expect_false(any(ard_ancova(dat, "y", "arm")$context == "design:strata"))

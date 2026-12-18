@@ -35,24 +35,26 @@ the same result, such as the same variable summarized twice by the same
 groups and strata, is an error. Keys are not renamed: they identify the
 analysed source variables for QC.
 
-Footnotes with identical text appear once. \code{\link{add_p}()} test
-footnotes are merged by test name, so tables using the same test share one
-marker; each marked footnote is renumbered to its position in the merged
-list, as \code{add_p()} numbers new footnotes, and the markers in each
+Footnotes with identical text appear once. Test footnotes from
+\code{\link{tbl_summary}()} p-value columns are merged by test name, so
+tables using the same test share one marker; each marked footnote is
+renumbered to its position in the merged list, as \code{tbl_summary()}
+numbers its footnotes, and the markers in each
 table's \code{p.value} cells are rewritten to match. The ARD is not
 affected. Footnote text starting with a marker such as \code{"[1] "} is
 reserved for these test footnotes, so \code{\link{add_footnote}()} rejects
 it; write \code{"Source [1]: ..."} or similar instead.
 
-The result is not a \code{\link{tbl_summary}()} result, so
-\code{\link{add_overall}()}, \code{\link{add_p}()}, and
-\code{\link{add_n}()} do not apply; add them to each table before
-stacking. Display verbs such as \code{\link{add_title}()} and
+Choose overall, test, count, and difference columns in each
+\code{\link{tbl_summary}()} call before stacking. Display verbs such as
+\code{\link{add_title}()} and
 \code{\link{modify_header}()} work on the stacked table.
 }
 \examples{
-demo <- tbl_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"))
-base <- tbl_summary(adsl, by = "TRT01A", include = c("WEIGHTBL", "BMIBL"))
+demo <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX")) |>
+  tbl_summary()
+base <- ard_summary(adsl, by = "TRT01A", include = c("WEIGHTBL", "BMIBL")) |>
+  tbl_summary()
 stacked <- demo |>
   tbl_stack(base) |>
   add_title("Table 14.1.1 Demographics and baseline characteristics")

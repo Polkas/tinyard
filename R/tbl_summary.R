@@ -173,7 +173,8 @@
   ard$variable_label <- rep(label, nrow(ard))
 
   if (!continuous) {
-    n_miss <- tabulate(groups$index[is.na(data[[variable]])],
+    # A factor can carry NA as a level; such records are missing too.
+    n_miss <- tabulate(groups$index[is.na(as.character(data[[variable]]))],
       nbins = length(groups$levels)
     )
     group_var <- if (is.null(by)) NA_character_ else by
@@ -226,7 +227,7 @@
   body
 }
 
-#' Compute or render a summary using explicit arm and category order.
+#' Compute summary results using explicit arm and category order.
 #' @noRd
 .tlg_summary_compute <- function(data, by, state) {
   indexed <- .tlg_groups(data, by)
@@ -251,32 +252,22 @@
   }))
 }
 
-#' Combine per-variable summaries into table and ARD components.
-#' @noRd
-.tlg_summary_parts <- function(data, by, state) {
-  result <- .tlg_summary_compute(data, by, state)
-  list(
-    body = .tlg_summary_render(result$ard, result$groups, state,
-      result$categories),
-    ard = result$ard,
-    meta = .tlg_meta(result$groups)
-  )
-}
-
-#' Build a clinical summary table
+#' Display a clinical summary table
 #'
-#' Summarize continuous and categorical variables in a clinical table,
-#' optionally stratified by treatment group.
+#' Format the results of \code{\link{ard_summary}()} as a clinical table.
+#' No statistics are computed: the table is laid out from the design rows
+#' stored in the ARD (group order and N, variable order, labels and types,
+#' category order, test descriptions and difference methods) and every
+#' displayed value comes from the ARD.
 #'
-#' @param data A data frame of observations.
-#' @param by Optional name of the column defining the groups. Observations
-#'   with missing group values are excluded, including from overall
-#'   summaries, non-missing counts, and hypothesis tests.
-#' @param include Character vector of columns to summarize. \code{NULL}
-#'   includes all columns except the grouping column and date or time
-#'   columns, such as ADaM \code{TRTSDT}.
-#' @param label Labels named by variable. Unspecified labels fall back to
-#'   the column's \code{label} attribute and then its name.
+#' @param ard A data frame returned by \code{\link{ard_summary}()}, possibly
+#'   saved and reloaded. Its design and result rows must be complete: a
+#'   missing or unexpected result, or a data frame without summary design
+#'   rows (such as raw data), is an error.
+#' @param include Variables to display, in the desired order. Defaults to
+#'   all variables in the ARD.
+#' @param label Labels named by variable. They override the labels stored
+#'   in the ARD in the display only.
 #' @param statistic One template for every variable, or templates named by
 #'   variable. \code{NULL} uses the default templates; an explicitly supplied
 #'   empty value is invalid. Statistics are placeholders in braces, for example
@@ -293,90 +284,164 @@
 #'   places and other statistics one.
 #' @param missing Display missing-count rows when present (\code{"ifany"}),
 #'   for every variable (\code{"always"}), or never (\code{"no"}).
-#'   This does not change the missingness statistics in the returned ARD.
-#' @param type \code{"continuous"} or \code{"categorical"}: one value for
-#'   every variable, or values named by variable. By default, numeric
-#'   columns are continuous and all other columns categorical. Only numeric
-#'   columns can be continuous. Date, date-time, and \code{difftime}
-#'   columns are rejected; convert them to numbers or text first.
-#' @details Continuous variables default to one row, \code{"{mean} ({sd})"}, on the
-#' variable's label row; supply several templates for stacked rows such as
-#' \code{c("{n}", "{mean} ({sd})", "{median} ({q25}, {q75})")}. Their templates
-#' can use \code{N} (records in the group), \code{n} (non-missing),
+#' @param overall,p,n,difference Whether to show the pooled column, the
+#'   test column, the pooled non-missing count column, and the treatment
+#'   difference columns. When \code{NULL}, a column is shown if its results
+#'   are in the ARD; requesting a column whose results were not computed is
+#'   an error.
+#' @param overall_last Place the overall column after the group columns
+#'   instead of before them. Requires showing the overall column.
+#' @param pvalue_fun Optional function to format p-values for display. The
+#'   default displays three decimal places, \code{<0.001} below 0.001, and
+#'   \code{>0.999} above 0.999.
+#' @param difference_digits Decimal places for treatment differences: one
+#'   nonnegative whole number, or a vector named by \code{estimate},
+#'   \code{conf.low}, and \code{conf.high}. Defaults to one decimal place.
+#'   Requires showing the differences.
+#' @details Continuous variables default to one row, \code{"{mean} ({sd})"},
+#' on the variable's label row; supply several templates for stacked rows such
+#' as \code{c("{n}", "{mean} ({sd})", "{median} ({q25}, {q75})")}. Their
+#' templates can use \code{N} (records in the group), \code{n} (non-missing),
 #' \code{n_miss}, \code{p_miss}, \code{mean}, \code{sd}, \code{mean_ci_low}
 #' and \code{mean_ci_high} (95\% t-interval), \code{median},
 #' \code{q25}, \code{q75}, \code{iqr}, \code{min}, \code{max}, \code{cv}
-#' (coefficient of variation, \%), and \code{geo_mean} (geometric mean). Quartiles
-#' use \code{\link[stats]{quantile}} type 2, as in \code{\link{ard_continuous}}.
-#' Confidence limits are \code{NA} for zero standard error or essentially
-#' constant data. For eligible records, continuous measurements must be
-#' finite or missing (\code{NA} or \code{NaN}).
+#' (coefficient of variation, \%), and \code{geo_mean} (geometric mean).
+#' Quartiles use \code{\link[stats]{quantile}} type 2, as in
+#' \code{\link{ard_continuous}}. Confidence limits are \code{NA} for zero
+#' standard error or essentially constant data.
 #'
 #' Categorical variables default to \code{"{n} ({p}\%)"}, one row per level.
 #' Their templates can use \code{n}, \code{N} (the denominator), and \code{p}.
 #' The denominator for each variable is the number of its non-missing
 #' responses in the column, which can be smaller than the header \code{N}
-#' (all records in that column). Factor levels keep their order, including
-#' unused levels; logical columns show \code{FALSE} and \code{TRUE}; other
-#' values are sorted, numbers by value and text in the C locale.
+#' (all records in that column). A category in a group with no evaluable
+#' records displays as \code{"0"}.
 #'
-#' Statistics are rounded half away from zero on their decimal value, as in
-#' SAS \code{ROUND()}, so 2.675 to two places is \code{"2.68"} and 58.5 to
-#' none is \code{"59"}. This differs from \code{\link{sprintf}} and
-#' \code{\link{round}}. Unavailable statistics display as \code{NA}. The ARD
-#' keeps unrounded values.
+#' Statistics are rounded half away from zero on their decimal value, so
+#' 2.675 to two places is \code{"2.68"} and 58.5 to none is \code{"59"}. This
+#' differs from \code{\link{sprintf}} and \code{\link{round}}. Unavailable
+#' statistics display as \code{NA}. The ARD keeps unrounded values.
+#' Displayed missing rows show the count, not the percentage.
 #'
-#' The ARD always includes \code{n_miss} (missing count) and
-#' \code{p_miss} (missing percentage) for both continuous and categorical
-#' variables. The missing percentage uses all records in the group as its
-#' denominator and is undefined for an empty group. Displayed missing rows
-#' show the count, not the percentage.
+#' Columns are, in order: \code{label}, the non-missing count \code{n}, the
+#' overall column \code{stat_0} (unless \code{overall_last = TRUE}), the
+#' group columns \code{stat_j}, \code{stat_0} when last, the test column
+#' \code{p.value}, and one difference column \code{diff_j} per non-reference
+#' group \code{j}. Each p-value cell ends with a marker such as \code{[2]}
+#' pointing at the footnote \code{"[2] <test>"} built from the test
+#' description stored in the ARD; \code{\link{tbl_stack}()} renumbers
+#' markers when it merges footnotes. Difference cells read
+#' \code{"estimate (conf.low, conf.high)"}, or \code{"NE"} when not
+#' estimable, and plain footnotes name the methods used.
 #'
-#' Set \code{by = NULL} for one unstratified column. With \code{by} supplied,
-#' unused factor levels produce empty columns; a missing group value does
-#' not produce a column. Use \code{\link{add_overall}()} to pool the
-#' eligible records from a grouped summary.
-#'
-#' The returned table keeps eligible input records for analysis verbs.
-#' To save a reusable analysis without input records, use
-#' \code{\link{analyze_summary}()} and render it with
-#' \code{\link{tbl_from_analysis}()}.
+#' The \code{ard} of the returned table holds the result rows for the
+#' displayed variables and columns, in display-column order, without the
+#' design rows; display it again with \code{tbl_summary()} by keeping the
+#' ARD from \code{ard_summary()}.
 #' @returns A \code{\linkS4class{tinyard}} object.
 #' @examples
-#' tab <- tbl_summary(adsl,
-#'   by = "TRT01A",
-#'   include = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL")
-#' ) |>
-#'   add_overall() |>
-#'   add_p()
-#' tab$table_body
+#' ard <- ard_summary(adsl, by = "TRT01A", include = c("AGE", "SEX"),
+#'   overall = TRUE, p = TRUE)
+#' ard |> tbl_summary()
+#'
+#' # Hide computed columns and change the display without recomputing.
+#' tbl_summary(ard, include = "AGE", p = FALSE, overall_last = TRUE,
+#'   statistic = "{median} ({q25}, {q75})")
 #'
 #' # Stacked statistics for one variable and no missing rows in the display;
 #' # missingness remains in the ARD.
-#' bmi <- tbl_summary(adsl,
-#'   by = "TRT01A", include = "BMIBL", missing = "no",
-#'   statistic = list(BMIBL = c("{n}", "{mean} ({sd})",
-#'     Range = "{min}, {max}"
-#'   ))
-#' )
+#' bmi <- ard_summary(adsl, by = "TRT01A", include = "BMIBL") |>
+#'   tbl_summary(missing = "no",
+#'     statistic = list(BMIBL = c("{n}", "{mean} ({sd})",
+#'       Range = "{min}, {max}"
+#'     ))
+#'   )
 #' bmi$table_body
 #' subset(bmi$ard, stat_name %in% c("n_miss", "p_miss"),
 #'   select = c(group_level, stat_name, stat_value)
 #' )
-#' @seealso \code{\link{ard_continuous}}, \code{\link{ard_categorical}},
-#'   \code{\link{add_overall}}
+#' @seealso \code{\link{ard_summary}}, \code{\link{modify_header}},
+#'   \code{\link{tbl_stack}}
 #' @export
-tbl_summary <- function(data, by = NULL, include = NULL, label = NULL,
-                        statistic = NULL, digits = NULL,
-                        missing = c("ifany", "always", "no"), type = NULL) {
-  state <- .tlg_summary_input(data, by, include, label, type)
-  state <- c(state, .tlg_summary_display(state, statistic, digits))
+tbl_summary <- function(ard, include = NULL, label = NULL, statistic = NULL,
+                        digits = NULL, missing = c("ifany", "always", "no"),
+                        overall = NULL, overall_last = FALSE, p = NULL,
+                        pvalue_fun = NULL, n = NULL, difference = NULL,
+                        difference_digits = NULL) {
+  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  spec <- .tlg_summary_spec(ard)
+  if (is.null(include)) include <- spec$variables
+  if (!.tlg_text_vector(include) || !length(include) ||
+    anyDuplicated(include) || any(!include %in% spec$variables)) {
+    .ard_stop("`include` must name distinct variables in the ARD.")
+  }
+  include <- unname(include)
+  labels <- .tlg_options(label, include, "label")
+  labels <- vapply(stats::setNames(include, include), function(v) {
+    text <- labels[[v]]
+    if (is.null(text)) return(spec$labels[[v]])
+    if (!.tlg_scalar_text(text)) .ard_stop("The label for `%s` must be one string.", v)
+    text
+  }, character(1))
+  state <- list(kind = "summary", include = include, labels = labels,
+    continuous = spec$continuous[include])
+  display <- .tlg_summary_display(state, statistic, digits)
   missing <- match.arg(missing)
-  state$show_missing <- vapply(state$include, function(v) {
-    missing == "always" || (missing == "ifany" && anyNA(state$data[[v]]))
-  }, logical(1))
-  parts <- .tlg_summary_parts(state$data, by, state)
-  .new_tinyard(parts$body, parts$ard, parts$meta, state)
+  overall <- .tlg_analysis_column(overall, spec$overall, "overall")
+  .tlg_flag(overall_last, "overall_last")
+  if (overall_last && !overall) {
+    .ard_stop("`overall_last` requires showing the overall column.")
+  }
+  p <- .tlg_analysis_column(p, !is.null(spec$tests), "p")
+  n <- .tlg_analysis_column(n, spec$nonmissing, "n")
+  difference <- .tlg_analysis_column(difference, !is.null(spec$contrasts),
+    "difference")
+  if (!difference && !is.null(difference_digits)) {
+    .ard_stop("`difference_digits` requires showing treatment differences.")
+  }
+  if (p) pvalue_fun <- .tlg_check_pvalue_fun(pvalue_fun)
+
+  by <- if (is.null(spec$by)) NA_character_ else spec$by
+  groups <- spec$groups
+  categories <- spec$categories
+  render <- c(state, display)
+  results <- .tlg_analysis_rows(ard,
+    .tlg_summary_keys(by, groups$levels, state, categories))
+  misses <- results[results$stat_name == "n_miss", , drop = FALSE]
+  render$show_missing <- stats::setNames(
+    missing == "always" | (missing == "ifany" &
+      include %in% misses$variable[misses$stat_value > 0]),
+    include
+  )
+  body <- .tlg_summary_render(results, groups, render, categories)
+  out <- .new_tinyard(body, results, .tlg_meta(groups), state)
+  if (overall) {
+    pooled <- .tlg_analysis_rows(ard,
+      .tlg_summary_keys(NA_character_, "Overall", state, categories))
+    pooled_body <- .tlg_summary_render(pooled, list(levels = "Overall"),
+      render, categories)
+    out <- .tlg_summary_add_overall(out, pooled_body$stat_1, pooled,
+      sum(groups$n), last = overall_last, col_label = "Overall\n(N = {N})")
+  }
+  if (p) {
+    keys <- do.call(rbind, lapply(include, function(v) {
+      .tlg_analysis_keys(by, NA_character_, v, "test", spec$test_stats[[v]])
+    }))
+    tests <- .tlg_analysis_rows(ard, keys)
+    out <- .tlg_summary_add_p(out, tests, spec$tests[include], pvalue_fun)
+  }
+  if (n) {
+    counts <- .tlg_analysis_rows(ard,
+      .tlg_analysis_keys(NA_character_, "Overall", include,
+        rep("variable", length(include)), rep("n_nonmiss", length(include))))
+    out <- .tlg_summary_add_n(out, counts)
+  }
+  if (difference) {
+    computed <- spec$contrasts
+    computed$ard <- ard
+    out <- .tlg_render_difference(out, computed, difference_digits)
+  }
+  out
 }
 
 #' Resolve eligible records, summary variables, labels, and types.
@@ -415,7 +480,7 @@ tbl_summary <- function(data, by = NULL, include = NULL, label = NULL,
   continuous <- vapply(include, function(v) {
     .tlg_type(data[[v]], v, type[[v]]) == "continuous"
   }, logical(1))
-  list(kind = "summary", data = data, by = by, include = unname(include),
+  list(data = data, by = by, include = unname(include),
     continuous = continuous, labels = labels)
 }
 

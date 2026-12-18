@@ -1,12 +1,11 @@
 #' Clinical table and analysis results
 #'
 #' An S4 object that keeps numeric analysis results separate from the table's
-#' display data and metadata. Create objects from a saved analysis with
-#' \code{\link{tbl_from_analysis}}, from precomputed ARD with
-#' \code{\link{tbl_from_ard}}, directly from data with
-#' \code{\link{tbl_summary}}, \code{\link{tbl_ae}}, or
-#' \code{\link{tbl_lab_shift}}, and combine them with
-#' \code{\link{tbl_stack}}.
+#' display data and metadata. Create objects from an ARD with the matching
+#' \code{tbl_*()} function, such as \code{\link{tbl_summary}} for
+#' \code{\link{ard_summary}} or \code{\link{tbl_ae}} for
+#' \code{\link{ard_ae}}, or with \code{\link{tbl_from_ard}} for custom
+#' layouts. Combine them with \code{\link{tbl_stack}}.
 #'
 #' @param x,object A \code{tinyard} object.
 #' @param name One of \code{ard}, \code{table_body}, or \code{meta}.
@@ -17,7 +16,8 @@
 #'   \code{variable}, \code{context}, and \code{stat_name}. Unstratified
 #'   results have missing values in both stratum fields.
 #' @slot table_body A display data frame with \code{variable},
-#'   \code{row_type} (\code{label}, \code{level}, or \code{missing}),
+#'   \code{row_type} (\code{label}, \code{level}, \code{missing}, or
+#'   \code{term}),
 #'   \code{label}, and one formatted character column per display column.
 #' @slot meta Display metadata: \code{headers}, \code{alignments},
 #'   \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns}.
@@ -26,8 +26,8 @@
 #' @details Each display row must refer to a variable in the ARD unless it
 #'   is a heading (a \code{label} row with no nonempty cells outside
 #'   \code{label}). This is a variable-level check, not a cell-by-cell
-#'   mapping. Direct summaries also validate the structure of the data and
-#'   options needed by analysis verbs.
+#'   mapping. Summary tables also validate the variable state used to place
+#'   treatment differences.
 #' @section Methods:
 #' \describe{
 #'   \item{\code{$}}{Read-only access to \code{ard}, \code{table_body}, and
@@ -42,15 +42,14 @@
 #' data frames and \code{meta} is a list. \code{$<-} never returns; it signals
 #' an error. \code{show} prints the table and invisibly returns \code{NULL}.
 #' @examples
-#' analysis <- analyze_summary(adsl, by = "TRT01A", include = "AGE")
-#' tab <- tbl_from_analysis(analysis)
+#' tab <- ard_summary(adsl, by = "TRT01A", include = "AGE") |> tbl_summary()
 #' names(tab$meta)
 #' head(tab$ard)
 #' # The $ interface is read-only: verbs return a new, validated object.
 #' try(tab$meta <- list())
 #' relabelled <- modify_header(tab, label = "Parameter")
 #' identical(relabelled$ard, tab$ard)
-#' @seealso \code{\link{add_overall}}, \code{\link{as_rtf}}
+#' @seealso \code{\link{modify_header}}, \code{\link{as_rtf}}
 #' @rdname tinyard-class
 #' @export
 methods::setClass(
@@ -132,8 +131,10 @@ methods::setClass(
   row_type <- body[["row_type"]]
   if (!(is.character(row_type) || is.factor(row_type)) ||
     !is.null(dim(row_type)) ||
-    !all(row_type %in% c("label", "level", "missing"))) {
-    return("table_body$row_type must contain only label, level, or missing.")
+    !all(row_type %in% c("label", "level", "missing", "term"))) {
+    return(paste(
+      "table_body$row_type must contain only label, level, missing, or term."
+    ))
   }
   text <- body[setdiff(names(body), "row_type")]
   if (!all(vapply(text, .tlg_text_vector, logical(1)))) {
@@ -264,7 +265,7 @@ methods::setClass(
 
 #' Table kinds assigned by tinyard constructors (`state$kind`).
 #' @noRd
-.tlg_state_kinds <- c("summary", "analysis_summary", "ae", "lab_shift", "stack", "custom")
+.tlg_state_kinds <- c("summary", "ae", "lab_shift", "stack", "custom")
 
 #' Check the structure of the private verb state.
 #' @noRd
@@ -284,54 +285,20 @@ methods::setClass(
   NULL
 }
 
-#' Check direct-summary prerequisites without recomputing its results.
+#' Check the display state used to place summary differences.
 #' @noRd
 .tlg_summary_state_problem <- function(state, body, meta) {
-  tryCatch({
-    fields <- c("data", "by", "include", "continuous", "labels", "statistic",
-      "digits", "show_missing")
-    if (!all(fields %in% names(state))) {
-      .ard_stop("missing fields: %s.",
-        paste(setdiff(fields, names(state)), collapse = ", "))
-    }
-    data <- state$data
-    vars <- state$include
-    by <- state$by
-    .ard_check_data(data, "state$data")
-    if (!.tlg_text_vector(vars) || !length(vars) || anyDuplicated(vars) ||
-      any(!vars %in% setdiff(names(data), by)) ||
-      !identical(unname(vars), unique(body$variable))) {
-      .ard_stop("include must identify the displayed non-grouping source columns.")
-    }
-    flags <- function(x) {
-      is.logical(x) && is.null(dim(x)) && !anyNA(x) &&
-        identical(names(x), vars)
-    }
-    if (!flags(state$continuous) || !flags(state$show_missing) ||
-      !.tlg_text_vector(state$labels) || !identical(names(state$labels), vars)) {
-      .ard_stop("continuous, show_missing and labels must be keyed by include.")
-    }
-    if (!is.list(state$statistic) || !identical(names(state$statistic), vars) ||
-      !is.list(state$digits) || !.tlg_valid_names(state$digits) ||
-      any(!names(state$digits) %in% vars)) {
-      .ard_stop("statistic and digits must be lists keyed by included variables.")
-    }
-    groups <- .tlg_groups(data, by)
-    arm_ids <- names(meta$Ns)[names(meta$Ns) != "stat_0"]
-    if (!length(groups$levels) || anyNA(groups$index) ||
-      !identical(as.numeric(groups$n), as.numeric(meta$Ns[arm_ids]))) {
-      .ard_stop("eligible source groups must match the displayed arm counts.")
-    }
-    for (v in vars) {
-      column <- .ard_column(data, v, "state$include")
-      kind <- if (state$continuous[[v]]) "continuous" else "categorical"
-      .tlg_type(column, v, kind)
-      .tlg_check_templates(state$statistic[[v]], kind, v)
-      .tlg_check_digits(state$digits[[v]])
-      .tlg_check_stats(names(state$digits[[v]]), .tlg_summary_stats[[kind]], "`digits`")
-    }
-    NULL
-  }, error = function(e) paste("Invalid direct summary state:", conditionMessage(e)))
+  vars <- state$include
+  keyed <- function(x) is.null(dim(x)) && identical(names(x), vars)
+  if (!.tlg_text_vector(vars) || !length(vars) || anyDuplicated(vars) ||
+    !identical(unname(vars), unique(body$variable)) ||
+    !is.logical(state$continuous) || anyNA(state$continuous) ||
+    !keyed(state$continuous) || !.tlg_text_vector(state$labels) ||
+    !keyed(state$labels)) {
+    return(paste("Invalid summary state: include, continuous and labels",
+      "must describe the displayed variables."))
+  }
+  NULL
 }
 
 #' Validate the display, ARD, metadata, and state together.

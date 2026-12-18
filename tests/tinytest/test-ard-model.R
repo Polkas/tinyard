@@ -87,7 +87,13 @@ check_ard <- function(ard, fit, context, ci, level, n) {
     as.numeric(stats::logLik(fit))
   ), tolerance = 1e-10)
   expect_identical(gof$stat_value[gof$stat_name == "nobs"], n)
-  expect_equal(nrow(ard), nrow(co) + nrow(gof))
+  # Design rows give the term display order and labels (fit order).
+  design <- subset(ard, context == "design:variable")
+  expect_identical(design$variable, names(stats::coef(fit)))
+  expect_identical(design$stat_label, names(stats::coef(fit)))
+  expect_identical(design$stat_name, rep("order", nrow(design)))
+  expect_identical(design$stat_value, as.double(seq_len(nrow(design))))
+  expect_equal(nrow(ard), nrow(co) + nrow(gof) + nrow(design))
 }
 
 level <- 0.9

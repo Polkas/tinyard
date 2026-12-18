@@ -8,7 +8,7 @@ trial <- data.frame(
   sex = factor(c("F", "M", NA, "F", "M", "M", "F", "F", "M")),
   age = c(50, 54, 47, 52, 49, 55, 51, 46, 60)
 )
-tab <- tbl_summary(trial, by = "arm", include = c("sex", "age")) |>
+tab <- tbl_summary(ard_summary(trial, by = "arm", include = c("sex", "age"))) |>
   modify_spanning_header(Active = c("stat_2", "stat_3")) |>
   add_title("Table 1") |>
   add_footnote("Source: trial.")

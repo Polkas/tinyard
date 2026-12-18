@@ -28,19 +28,18 @@ an error. \code{show} prints the table and invisibly returns \code{NULL}.
 }
 \description{
 An S4 object that keeps numeric analysis results separate from the table's
-display data and metadata. Create objects from a saved analysis with
-\code{\link{tbl_from_analysis}}, from precomputed ARD with
-\code{\link{tbl_from_ard}}, directly from data with
-\code{\link{tbl_summary}}, \code{\link{tbl_ae}}, or
-\code{\link{tbl_lab_shift}}, and combine them with
-\code{\link{tbl_stack}}.
+display data and metadata. Create objects from an ARD with the matching
+\code{tbl_*()} function, such as \code{\link{tbl_summary}} for
+\code{\link{ard_summary}} or \code{\link{tbl_ae}} for
+\code{\link{ard_ae}}, or with \code{\link{tbl_from_ard}} for custom
+layouts. Combine them with \code{\link{tbl_stack}}.
 }
 \details{
 Each display row must refer to a variable in the ARD unless it
   is a heading (a \code{label} row with no nonempty cells outside
   \code{label}). This is a variable-level check, not a cell-by-cell
-  mapping. Direct summaries also validate the structure of the data and
-  options needed by analysis verbs.
+  mapping. Summary tables also validate the variable state used to place
+  treatment differences.
 }
 \section{Slots}{
 
@@ -52,7 +51,8 @@ Each display row must refer to a variable in the ARD unless it
 results have missing values in both stratum fields.}
 
 \item{\code{table_body}}{A display data frame with \code{variable},
-\code{row_type} (\code{label}, \code{level}, or \code{missing}),
+\code{row_type} (\code{label}, \code{level}, \code{missing}, or
+\code{term}),
 \code{label}, and one formatted character column per display column.}
 
 \item{\code{meta}}{Display metadata: \code{headers}, \code{alignments},
@@ -76,8 +76,7 @@ public \code{$} interface.}
 }
 
 \examples{
-analysis <- analyze_summary(adsl, by = "TRT01A", include = "AGE")
-tab <- tbl_from_analysis(analysis)
+tab <- ard_summary(adsl, by = "TRT01A", include = "AGE") |> tbl_summary()
 names(tab$meta)
 head(tab$ard)
 # The $ interface is read-only: verbs return a new, validated object.
@@ -86,5 +85,5 @@ relabelled <- modify_header(tab, label = "Parameter")
 identical(relabelled$ard, tab$ard)
 }
 \seealso{
-\code{\link{add_overall}}, \code{\link{as_rtf}}
+\code{\link{modify_header}}, \code{\link{as_rtf}}
 }

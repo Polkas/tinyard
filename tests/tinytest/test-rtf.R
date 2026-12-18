@@ -4,11 +4,12 @@ rtf_data <- data.frame(
   age = c(42, 33, 38, 48)
 )
 rtf_label <- paste0("Literal {brace} \\ path caf\u00e9 \uff21 \U0001f600")
-rtf_fixture <- tbl_summary(rtf_data,
+rtf_ard <- ard_summary(rtf_data,
   by = "arm",
   label = list(response = rtf_label),
-  missing = "ifany"
+  n = TRUE
 )
+rtf_fixture <- tbl_summary(rtf_ard, missing = "ifany", n = FALSE)
 rtf_fixture <- modify_header(rtf_fixture, stat_1 = "Arm A\r\nCount\t1")
 rtf_fixture <- add_footnote(rtf_fixture, "Note {one} \\ fin")
 
@@ -121,7 +122,9 @@ expect_identical(
 )
 expect_identical(rtf_rows(titled_rtf), rows)
 
-spanned_fixture <- add_n(rtf_fixture)
+spanned_fixture <- tbl_summary(rtf_ard, missing = "ifany") |>
+  modify_header(stat_1 = "Arm A\r\nCount\t1") |>
+  add_footnote("Note {one} \\ fin")
 spanned_fixture@meta$spanners <- list(
   "Treatment {arms}" = c("stat_1", "stat_2")
 )
@@ -209,7 +212,8 @@ for (variable in block_names) {
     levels = c("First", "Middle", "Last")
   )
 }
-long_fixture <- add_footnote(tbl_summary(long_data, by = "arm"), "Final note")
+long_fixture <- add_footnote(tbl_summary(ard_summary(long_data, by = "arm")),
+  "Final note")
 long_fixture@meta$spanners <- spanned_fixture@meta$spanners
 long_rtf <- as_rtf(long_fixture, orientation = "portrait", font_size = 12)
 long_rows <- rtf_rows(long_rtf)

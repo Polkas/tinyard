@@ -481,11 +481,50 @@ events <- data.frame(
     levels = c("e", "c", "b / c", "Unassigned PT")
   )
 )
-built <- analyze_ae(events, "arm", "id", "soc", "pt", population, "levels")
-ae <- built$ard
-expect_identical(ae, ard_ae(events, "arm", "id", "soc", "pt", population))
+# Results without design rows, and table rows rebuilt from the design rows
+# alone: roles come from the documented context prefixes.
+results <- function(x) tinyard:::.ard_drop_design(x)
+display_order <- function(x) {
+  o <- x[x$stat_name == "order" & is.na(x$group_var) &
+    is.na(x$group_level) & x$context != "design:group", ]
+  o[order(o$stat_value), ]
+}
+ae_rows <- function(x) {
+  o <- display_order(x)
+  n <- nrow(o)
+  out <- data.frame(variable = o$variable, context = o$context,
+    label = o$stat_label, row_type = NA_character_, soc = NA_character_,
+    pt = NA_character_, parent_context = NA_character_,
+    grade = NA_character_, stringsAsFactors = FALSE)
+  term <- NULL
+  for (i in seq_len(n)) {
+    ctx <- out$context[[i]]
+    if (!is.null(term) && startsWith(ctx, paste0(term$context, ":grade:"))) {
+      out[i, c("row_type", "soc", "pt", "parent_context", "grade")] <- list(
+        "grade", term$soc, term$pt, term$context,
+        decode(ctx, paste0(term$context, ":grade:")))
+      next
+    }
+    if (ctx == "ae:any") {
+      out$row_type[[i]] <- "any"
+    } else if (startsWith(ctx, "ae:soc:")) {
+      out$row_type[[i]] <- "soc"
+      out$soc[[i]] <- decode(ctx, "ae:soc:")
+    } else {
+      parts <- decode(ctx, "ae:pt:")
+      out[i, c("row_type", "soc", "pt")] <- list("pt", parts[[1L]], parts[[2L]])
+      out$parent_context[[i]] <- out$context[out$row_type %in% "soc" &
+        out$soc %in% parts[[1L]]][[1L]]
+    }
+    term <- out[i, ]
+  }
+  out
+}
+ae_full <- ard_ae(events, "arm", "id", "soc", "pt", population)
+ae <- results(ae_full)
+expect_schema(ae_full)
 expect_schema(ae)
-rows <- built$rows
+rows <- ae_rows(ae_full)
 expect_identical(
   rows$row_type,
   c("any", "soc", "pt", "pt", "soc", "pt", "pt", "soc")
@@ -500,10 +539,10 @@ expect_identical(
   rows$context[c(2L, 2L, 5L, 5L)]
 )
 expect_identical(unique(ae$stat_label), c("Subjects", "%", "Population N"))
-expect_identical(built$groups, list(
-  levels = levels(population$arm),
-  n = c(3L, 3L, 0L)
-))
+design <- subset(ae_full, context == "design:group")
+expect_identical(unique(design$group_level), levels(population$arm))
+expect_equal(design$stat_value[design$stat_name == "N"], c(3, 3, 0))
+expect_false(any(design$stat_name == "reference"))
 for (i in which(rows$row_type != "any")) {
   parts <- decode(rows$context[[i]], paste0("ae:", rows$row_type[[i]], ":"))
   expect_identical(parts, as.vector(na.omit(c(rows$soc[[i]], rows$pt[[i]]))))
@@ -537,13 +576,13 @@ expect_identical(sum(get_value(ae, "A", "n", soc_rows)), 2)
 events_chr <- transform(events, soc = as.character(soc), pt = as.character(pt))
 identity <- c("variable", "row_type", "soc", "pt")
 for (i in list(rev(seq_len(nrow(events_chr))), c(3L, 5L, 7L), integer())) {
-  rekeyed <- analyze_ae(
+  rekeyed <- ard_ae(
     events_chr[i, ], "arm", "id", "soc", "pt",
     population[nrow(population):1L, ], "levels"
   )
-  expect_schema(rekeyed$ard)
-  expect_same_contexts(rows, rekeyed$rows, identity)
-  expect_identical(rekeyed$ard, ard_ae(
+  expect_schema(rekeyed)
+  expect_same_contexts(rows, ae_rows(rekeyed), identity)
+  expect_identical(rekeyed, ard_ae(
     events_chr[rev(i), ], "arm", "id",
     "soc", "pt", population
   ))
@@ -554,11 +593,12 @@ events_g <- transform(events, grade = factor(
   c("3", NA, "1", "2", "1", "2", NA, "1", NA),
   levels = c("1", "2", "3", "4")
 ))
-graded <- analyze_ae(
+graded_full <- ard_ae(
   events_g, "arm", "id", "soc", "pt", population, "levels",
   "grade"
 )
-expect_schema(graded$ard)
+graded <- list(ard = results(graded_full), rows = ae_rows(graded_full))
+expect_schema(graded_full)
 g_rows <- graded$rows
 grade_levels <- c("1", "2", "3", "4", NA)
 terms <- g_rows[g_rows$row_type != "grade", ]
@@ -621,36 +661,41 @@ for (arm in levels(population$arm)) {
 ungraded <- graded$ard[graded$ard$variable != "grade", ]
 row.names(ungraded) <- NULL
 expect_identical(ungraded, ae)
-expect_identical(analyze_ae(
+expect_identical(ard_ae(
   events_g[9:1, ], "arm", "id", "soc", "pt",
   population, "levels", "grade"
-), graded)
+), graded_full)
 expect_identical(ard_ae(events_g, "arm", "id", "soc", "pt", population,
   grade = "grade"
-), graded$ard)
+), graded_full)
 # Numeric grades sort ascending; no missing grade means no missing row.
-numeric_g <- analyze_ae(
+numeric_g <- ard_ae(
   transform(events_g, grade = c(
     10, 9, 1, 2, 1, 2, 1, 1,
     1
   )),
   "arm", "id", "soc", "pt", population, "levels", "grade"
 )
-expect_identical(unique(na.omit(numeric_g$rows$grade)), c(
+expect_identical(unique(na.omit(ae_rows(numeric_g)$grade)), c(
   "1", "2", "9",
   "10"
 ))
-expect_identical(get_value(numeric_g$ard, "A", "n", "ae:any:grade:2:10"), 1)
+expect_identical(get_value(numeric_g, "A", "n", "ae:any:grade:2:10"), 1)
 expect_error(ard_ae(events_g, "arm", "id", "soc", "pt", population,
   grade = "nope"
 ), "`grade`")
 # Frequency order: descending total subjects, ties in level order.
 reversed <- transform(events, soc = factor(soc, rev(levels(soc))))
-by_levels <- analyze_ae(reversed, "arm", "id", "soc", "pt", population, "levels")
-by_frequency <- analyze_ae(
+by_levels_full <- ard_ae(reversed, "arm", "id", "soc", "pt", population,
+  "levels")
+by_frequency_full <- ard_ae(
   reversed, "arm", "id", "soc", "pt", population,
   "frequency"
 )
+by_levels <- list(ard = results(by_levels_full),
+  rows = ae_rows(by_levels_full))
+by_frequency <- list(ard = results(by_frequency_full),
+  rows = ae_rows(by_frequency_full))
 expect_identical(
   by_levels$rows$label[c(2L, 3L, 6L)],
   c("Unused SOC", "a / b", "a")
@@ -671,7 +716,7 @@ expect_error(
 )
 no_events <- ard_ae(events[FALSE, ], "arm", "id", "soc", "pt", population)
 expect_identical(
-  unique(no_events$context),
+  unique(no_events$context[no_events$stat_name == "n"]),
   c("ae:any", sprintf(
     "ae:soc:%d:%s", c(1L, 5L, 10L),
     levels(events$soc)
@@ -694,7 +739,7 @@ pooled <- ard_ae(events_chr,
   subject = "id", soc = "soc", pt = "pt",
   population = population
 )
-expect_identical(unique(pooled$group_level), "Overall")
+expect_identical(unique(results(pooled)$group_level), "Overall")
 expect_identical(get_value(pooled, "Overall", "N", "ae:any"), 6)
 
 # Laboratory shifts -------------------------------------------------------
@@ -709,10 +754,19 @@ labs <- data.frame(
 categories <- c("Low", "(Missing)", "High")
 shift <- function(data = labs, post_rule = NULL, pop = population,
                   breaks = c(-1, 0, 1, 2), labels = categories) {
-  analyze_lab_shift(
+  full <- ard_lab_shift(
     data, pop, "arm", "id", "lab", "base", "post", breaks, labels,
     post_rule
   )
+  o <- display_order(full)
+  rows <- if (all(startsWith(o$context, "shift:"))) {
+    parts <- lapply(o$context, decode, "shift:")
+    part <- function(k) vapply(parts, function(x) x[k], character(1))
+    data.frame(variable = o$variable, context = o$context,
+      label = o$stat_label, baseline = part(2L), post_baseline = part(3L),
+      stringsAsFactors = FALSE)
+  }
+  list(full = full, ard = results(full), rows = rows, order = o)
 }
 expect_error(shift(), "multiple observed post-baseline")
 expect_error(shift(post_rule = function(x) mean(x)), "select one observed")
@@ -731,13 +785,16 @@ lab <- shift(post_rule = "max")
 lab_ard <- lab$ard
 lab_rows <- lab$rows
 expect_schema(lab_ard)
-expect_identical(lab_ard, ard_lab_shift(
+expect_identical(lab$full, ard_lab_shift(
   labs, population, "arm", "id", "lab",
   "base", "post", c(-1, 0, 1, 2),
   categories, "max"
 ))
 expect_identical(unique(lab_rows$variable), levels(labs$lab))
 expect_identical(unique(lab_ard$context), lab_rows$context)
+expect_identical(lab_rows$variable, vapply(
+  lab_rows$context, function(x) decode(x, "shift:")[[1L]], "",
+  USE.NAMES = FALSE))
 expect_identical(nrow(lab_rows), 48L)
 expect_identical(
   lab_rows$baseline[1:16],
@@ -761,7 +818,7 @@ identity <- c("variable", "baseline", "post_baseline")
 labs_chr <- transform(labs, lab = as.character(lab))
 for (i in list(rev(seq_len(nrow(labs_chr))), 1:7)) {
   rekeyed <- shift(labs_chr[i, ], "max")
-  expect_schema(rekeyed$ard)
+  expect_schema(rekeyed$full)
   expect_same_contexts(lab_rows, rekeyed$rows, identity)
 }
 extra <- "(Missing) [NA]"
@@ -831,23 +888,19 @@ expect_identical(get_value(lab_ard, "A", "n", first_context), 0)
 no_labs <- labs[FALSE, ]
 no_labs$lab <- character()
 lab_empty <- shift(no_labs)
-expect_schema(lab_empty$ard)
+expect_schema(lab_empty$full)
 expect_identical(nrow(lab_empty$ard), 0L)
-expect_identical(nrow(lab_empty$rows), 0L)
+expect_identical(lab_empty$order$context, "lab:empty")
+expect_identical(lab_empty$order$variable, "lab")
 
 # Display builders read the ARD by context and its safety denominators.
-tab <- tbl_ae(reversed, "arm", "id", "soc", "pt", population,
-  sort = "frequency"
-)
+tab <- tbl_ae(by_frequency_full)
 expect_identical(tab$ard, by_frequency$ard)
 expect_identical(tab$table_body$label, by_frequency$rows$label)
 expect_identical(unname(tab$meta$Ns), c(3L, 3L, 0L))
 expect_identical(tab$table_body$row_type[1:3], c("label", "label", "level"))
 expect_identical(tab$table_body$stat_2[[1L]], "3 (100.0%)")
-lab_tab <- tbl_lab_shift(
-  labs, population, "arm", "id", "lab", "base",
-  "post", c(-1, 0, 1, 2), categories, "max"
-)
+lab_tab <- tbl_lab_shift(lab$full)
 expect_identical(lab_tab$ard, lab_ard)
 expect_identical(sum(lab_tab$table_body$row_type == "label"), 3L)
 expect_identical(lab_tab$table_body$stat_1[lab_tab$table_body$row_type ==

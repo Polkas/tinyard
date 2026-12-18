@@ -33,32 +33,31 @@ The [gallery script](data-raw/readme-figures.R) reproduces the PNGs and GIF.
 
 ## Install from source
 
-Requires R 4.1 or later. Install `tinytable` with
-`install.packages("tinytable")`, then run `R CMD INSTALL .` from the
-package directory.
+Requires R 4.1 or later. Install `tinytable` with `install.packages("tinytable")`.
 
 ## Quick start
 
-Start with `adsl`, the synthetic subject-level dataset (`?adam`).
-Compute the numeric ARD first, then build a display table from those same
-results without recomputing them.
+Start with `adsl`, the synthetic subject-level dataset (`?adam`). Every
+table is two steps: an `ard_*()` function computes the unrounded Analysis
+Results Data (ARD) as a plain data frame, and the matching `tbl_*()`
+function displays it without recomputing anything.
 
 ```r
 library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
 
-# Compute and inspect the unrounded Analysis Results Data (ARD) for QC.
-demographics_analysis <- analyze_summary(itt,
+# Compute the unrounded ARD for QC.
+demographics_ard <- ard_summary(itt,
   by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 )
-demographics_ard <- demographics_analysis$ard
 head(demographics_ard)
 
 # Format the same results as a clinical table.
-demographics_table <- tbl_from_analysis(demographics_analysis) |>
+demographics_table <- demographics_ard |>
+  tbl_summary() |>
   add_title("Demographics")
 demographics_table
 ```
@@ -82,97 +81,119 @@ message("Saved:\n  ", rtf_path, "\n  ", html_path)
 
 Add display text with `add_title()`, `add_footnote()`, `modify_header()`,
 and `modify_spanning_header()`; combine tables with `tbl_stack()`.
-The numeric ARD is a plain data frame, not a `cards` or `cardx` object.
-Use `compare_ard()` to report discrepancies against independently calculated
-results.
+The ARD is a plain data frame, not a `cards` or `cardx` object.
 
-## Analyze once, reuse the results
+## Analyses and their tables
 
-Save the whole analysis object, not just its `$ard`: rebuilding a table
-also uses metadata such as group order and counts. Here the analysis also
-precomputes non-missing counts and treatment differences.
+| Compute | Display | Results |
+|---|---|---|
+| `ard_summary()` | `tbl_summary()` | Descriptive statistics, tests, non-missing counts, treatment differences |
+| `ard_ae()` | `tbl_ae()` | Adverse-event incidence by SOC and PT, optional maximum grade and risk differences |
+| `ard_lab_shift()` | `tbl_lab_shift()` | Baseline to post-baseline laboratory category shifts |
+| `ard_ancova()` | `tbl_ancova()` | ANCOVA LS means and differences versus a reference arm |
+| `ard_model()` | `tbl_model()` | Coefficients of a fitted `lm()` or logistic `glm()` |
+| `ard_person_time()` | `tbl_person_time()` | Exposure-adjusted event rates with exact Poisson limits |
+
+The `tbl_*()` functions take only an ARD, never raw data. For any other
+layout, combine `ard_continuous()`, `ard_categorical()`, or your own results
+with `tbl_from_ard()` (see below).
+
+## Compute once, display many times
+
+Each ARD carries its own layout rows (`variable == "design"` for group order,
+`N`, and reference; `stat_name == "order"` for row and variable order and
+labels), so a saved ARD, as RDS or CSV, is all you need to rebuild the table.
+It contains aggregate results only, no input records.
 
 ```r
 library(tinyard)
 
-analysis <- analyze_summary(
-  adsl[adsl$ITTFL == "Y", ],
+ard <- ard_summary(adsl[adsl$ITTFL == "Y", ],
   by = "TRT01A", include = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
   overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
-  reference = "Placebo", conf.level = 0.95
+  reference = "Placebo"
 )
 path <- tempfile(fileext = ".rds")
-saveRDS(analysis, path)
+saveRDS(ard, path)
 saved <- readRDS(path)
 unlink(path)
 
-tbl_from_analysis(saved)
-tbl_from_analysis(saved, difference_digits = 2)
-tbl_from_analysis(saved, include = "AGE",
+tbl_summary(saved)
+tbl_summary(saved, difference_digits = 2)
+tbl_summary(saved, include = "AGE",
   statistic = "{median} ({min}, {max})", digits = 1,
   overall = FALSE, p = FALSE, n = FALSE, difference = FALSE,
   missing = "no"
 )
 
-means <- subset(saved$ard,
+means <- subset(saved,
   group_var %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
 )
 barplot(means$stat_value, names.arg = means$group_level,
   ylab = "Mean age (years)"
 )
+
+# QC: reconcile against an independent base-R calculation.
+itt <- adsl[adsl$ITTFL == "Y", ]
+m <- tapply(itt$AGE, itt$TRT01A, mean)
+expected <- data.frame(group_var = "TRT01A", group_level = names(m),
+  strata_var = NA_character_, strata_level = NA_character_,
+  variable = "AGE", context = "variable", stat_name = "mean",
+  stat_value = as.vector(m))
+compare_ard(means, expected)  # three empty data frames: no discrepancies
 ```
 
-For a one-off table, `tbl_summary()` and verbs such as `add_overall()`,
-`add_p()`, and `add_difference()` are still supported. That workflow
-retains eligible input records for follow-up computations. A saved analysis
-contains no input records. In `analyze_summary()`, `n = TRUE`
-computes a pooled non-missing count for each variable, even in an ungrouped
-summary. `difference = TRUE` requires at least two groups and compares each
-other group with one reference group, with confidence intervals.
-
-In `tbl_from_analysis()`, `n` and `difference` default to `NULL` (show if
-computed), and `FALSE` hides the corresponding column or columns. Pooled
-summaries and tests can be hidden the same way. A display cannot request
-results that were not computed. When showing contrasts, set
-`difference_digits` to change their display precision without changing
-numeric ARD; `NULL` uses the default formatting. These options apply only
-to summary analyses. Stratified summaries remain outside this reuse
-workflow. Aggregates can still disclose sensitive information, especially
-in small groups; review them before sharing.
-
-See the [ARD and QC guide](vignettes/ard-qc.Rmd#save-an-analysis-and-reuse-its-results)
-for details.
+In `tbl_summary()`, `overall`, `p`, `n`, and `difference` default to `NULL`
+(show if computed), and `FALSE` hides the column. A display cannot request
+results that were not computed. `difference_digits` changes only the
+display precision of contrasts, never the ARD. Aggregates can still disclose
+sensitive information, especially in small groups; review them before
+sharing. See the [ARD and QC guide](vignettes/ard-qc.Rmd) for details.
 
 ## Render your own results
 
-Builders cover common tables. For every other analysis, compute the results
-yourself (base R or any package), store them as a flat numeric ARD, and
-display them with `tbl_from_ard()`. This example computes ADAS-Cog
+The `ard_*()`/`tbl_*()` pairs cover common tables. For every other
+analysis, compute the results yourself (base R or any package), store them
+as a flat numeric ARD, and display them with `tbl_from_ard()`. This example
+computes ADAS-Cog
 responders at Week 8 (LOCF, efficacy population) with Wilson 95% CIs:
 
 ```r
+
 library(tinyard)
 
 pop <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+              adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 arms <- levels(pop$TRT01P)
 n <- as.vector(tapply(pop$CRIT1FL == "Y", pop$TRT01P, sum))
 N <- as.vector(table(pop$TRT01P))
 ci <- binom_interval(n, N, method = "wilson")
 
 # One ARD row per arm and statistic, unrounded; percentages on a 0-100 scale.
-ard <- data.frame(group_var = "TRT01P", group_level = rep(arms, each = 5L),
-  strata_var = NA_character_, strata_level = NA_character_,
-  variable = "CRIT1FL", variable_label = "ADAS-Cog improvement >= 4 points",
-  context = "responder", stat_name = c("n", "N", "pct", "ci_low", "ci_high"),
-  stat_label = "", stat_value = as.vector(rbind(n, N, 100 * ci$estimate,
-    100 * ci$conf.low, 100 * ci$conf.high)),
-  fmt_fn = c("integer", "integer", rep("percent", 3L)))
+ard <- data.frame(
+  group_var = "TRT01P",
+  group_level = rep(arms, each = 5L),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "CRIT1FL",
+  variable_label = "ADAS-Cog improvement >= 4 points",
+  context = "responder",
+  stat_name = c("n", "N", "pct", "ci_low", "ci_high"),
+  stat_label = "",
+  stat_value = as.vector(
+    rbind(n, N, 100 * ci$estimate, 100 * ci$conf.low, 100 * ci$conf.high)
+  ),
+  fmt_fn = c("integer", "integer", rep("percent", 3L))
+)
 
-layout <- data.frame(variable = "CRIT1FL", context = "responder",
+layout <- data.frame(
+  variable = "CRIT1FL",
+  context = "responder",
   label = c("Responders, n/N (%)", "95% CI (Wilson)"),
-  template = c("{n}/{N} ({pct}%)", "({ci_low}, {ci_high})"), digits = 1L)
+  template = c("{n}/{N} ({pct}%)", "({ci_low}, {ci_high})"),
+  digits = 1L
+)
 as_tinytable(tbl_from_ard(ard, layout, by = "TRT01P"))
 ```
 
@@ -186,17 +207,23 @@ structural blanks), independent QC with `compare_ard()`, and common pitfalls.
 
 ## Safety and laboratory tables
 
-`tbl_ae()` counts subjects with treatment-emergent adverse events by system
-organ class and preferred term. `tbl_lab_shift()` summarizes transitions
+`ard_ae()` counts subjects with treatment-emergent adverse events by system
+organ class and preferred term; `ard_lab_shift()` summarizes transitions
 from baseline to post-baseline categories. Both use the ADSL safety
-population for denominators. See the [safety tables guide](vignettes/safety-tables.Rmd)
-for the code and independent checks.
+population for denominators.
 
-To reuse the results without the input records, use `analyze_ae()` or
-`analyze_lab_shift()` with the same arguments as the corresponding table
-builder, then pass the saved analysis to `tbl_from_analysis()`. The
-[saved safety analysis example](vignettes/safety-tables.Rmd#save-and-reuse-a-safety-analysis)
-uses the same counts for a table and a plot.
+```r
+saf <- adsl[adsl$SAFFL == "Y", ]
+ard_ae(adae[adae$TRTEMFL == "Y", ],
+  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+  pt = "AEDECOD", population = saf,
+  difference = TRUE, reference = "Placebo"
+) |>
+  tbl_ae()
+```
+
+See the [safety tables guide](vignettes/safety-tables.Rmd) for laboratory
+shifts, plots from the same counts, and independent checks.
 
 ![Treatment-emergent adverse event table with arm denominators, bold system organ classes, and nested preferred terms.](man/figures/readme-safety.png)
 
@@ -221,21 +248,15 @@ shows which records to select and how to export the results.
 
 At the ARD layer, `ard_categorical()` supports one observed stratum and
 explicitly keyed record-count denominators. `binom_interval()` calculates
-Wilson or exact binomial intervals; `ard_person_time()` calculates
-exposure-adjusted event rates with exact Poisson limits from subject-level
-follow-up. Paired t-tests and Wilcoxon signed-rank tests are available in
-`add_p()` when you provide a pair identifier.
+Wilson or exact binomial intervals. Paired t-tests and Wilcoxon signed-rank
+tests are available through the `test` argument of `ard_summary()` when you
+provide a pair identifier.
 
 `as_tinytable()` returns a native `tinytable`, so it works with `tinytable`
 verbs such as `tinytable::save_tt()` and with `tinytable`-based packages such
-as `modelsummary`. Use `ard_model()` to extract numeric ARD from a
-supported `lm()` or logistic `glm()` fit with base R only, and `ard_ancova()`
-to compute covariate-adjusted LS means and treatment differences from an
-ANCOVA. `ard_person_time()`, `ard_model()`, and `ard_ancova()` only compute
-results; display them with `tbl_from_ard()`
-([example](vignettes/clinical-tables.Rmd#adjusted-analysis-with-ancova)). With `flextable`
-installed, `flextable::as_flextable()`
-converts a table for `flextable` outputs and `gridify` page layouts.
+as `modelsummary`. `as_rtf()` writes native RTF with no extra package. With
+`flextable` installed, `flextable::as_flextable()` converts a table for
+`flextable` outputs and `gridify` page layouts.
 
 ## Learn more
 
@@ -245,7 +266,7 @@ installed guides are:
 - `clinical-tables`: quick start and the parts of a result.
 - `object-model`: composed parts, copy-returning verbs, and renderer adapters.
 - `custom-analyses`: compute any analysis yourself and display it with `tbl_from_ard()`.
-- `ard-qc`: reuse a saved analysis and reconcile numeric ARD against an independent calculation.
+- `ard-qc`: reuse a saved ARD and reconcile it against an independent calculation.
 - `hypothesis-tests`: choose tests and compare p-values with base R.
 - `safety-tables`: adverse-event incidence and laboratory shifts.
 - `tinytable-export`: customize, style, and save with `tinytable`.

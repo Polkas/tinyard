@@ -1,0 +1,68 @@
+#' Display person-time incidence rates
+#'
+#' Lays out the results of [ard_person_time()] with one column per group:
+#' population size, subjects with an event, event records, person-time, and
+#' the incidence rate with its exact Poisson confidence interval. It is a
+#' fixed layout over [tbl_from_ard()] and calculates nothing.
+#'
+#' @param ard Results from [ard_person_time()]. Raw data and ARDs from
+#'   other engines are errors.
+#' @param digits `NULL` (2 decimals) or one whole number from 0 to 15 for
+#'   person-time, rates, and confidence limits. Counts are integers.
+#' @param column_labels Optional character vector of headers named by group
+#'   level (the display column IDs); unnamed groups keep their label.
+#' @details Group order and labels come from the ARD design rows. The
+#'   person-time and rate row labels are the stored labels, so they carry
+#'   the follow-up and rate units; the CI label uses the stored confidence
+#'   level. A group with no exposure shows `"-"` for its rate. Footnotes
+#'   describe the counts and the interval method.
+#'
+#'   The result equals the corresponding [tbl_from_ard()] call with a
+#'   `cells` map followed by [add_footnote()].
+#' @returns A `tinyard` table whose `ard` holds the displayed results at
+#'   full precision.
+#' @examples
+#' exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+#' exposure$YEARS <- exposure$AVAL / 365.25
+#' teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+#' ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
+#'   follow_up = "YEARS", follow_up_unit = "years") |>
+#'   tbl_person_time()
+#' @seealso [ard_person_time()] to compute the results; [tbl_from_ard()]
+#' @md
+#' @export
+tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
+  ard <- .tbl_engine_ard(ard, "tbl_person_time", "ard_person_time",
+    "person_time")
+  digits <- .tbl_digits(digits, 2)
+  groups <- .ard_design_group_info(ard, "ard_person_time")
+  results <- ard[ard$context == "person_time", , drop = FALSE]
+  label <- function(stat) unique(results$stat_label[results$stat_name == stat])
+  level <- unique(results$stat_value[results$stat_name == "conf.level"])
+  if (length(level) != 1L || length(label("person_time")) != 1L ||
+    length(label("rate")) != 1L || length(unique(results$variable)) != 1L) {
+    .ard_stop("`ard` must hold the results of one `ard_person_time()` call; recreate it if it lacks `conf.level`.")
+  }
+  rows <- data.frame(variable = results$variable[[1L]],
+    label = c("N", "Subjects with event", "Event records",
+      label("person_time"), label("rate"),
+      sprintf("%s%% CI", format(100 * level))),
+    template = c("{N}", "{subjects_with_event}", "{events}",
+      "{person_time}", "{rate}", "({rate_ci_low}, {rate_ci_high})"),
+    context = "person_time", digits = c(NA, NA, NA, digits, digits, digits),
+    stringsAsFactors = FALSE)
+  cells <- .tbl_arm_cells(cbind(rows, strata_var = NA_character_,
+    strata_level = NA_character_), rep("arm", nrow(rows)), groups)
+  columns <- unique(groups$group_level)
+  labels <- .tbl_column_labels(stats::setNames(columns, columns),
+    column_labels)
+  notes <- c(
+    paste("Subjects with event count each subject once; event records",
+      "count every record. Rate: event records divided by summed",
+      "person-time."),
+    sprintf("%s%% CI: exact (Garwood) Poisson interval for the event count.",
+      format(100 * level))
+  )
+  tbl_from_ard(ard, rows, column_labels = labels, cells = cells) |>
+    add_footnote(notes)
+}

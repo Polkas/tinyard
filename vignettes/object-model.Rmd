@@ -7,123 +7,142 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-## Analysis objects and tables
+tinyard separates computing results from displaying them:
 
-`analyze_summary()`, `analyze_ae()`, and `analyze_lab_shift()` return
-versioned lists with unrounded `$ard` and the metadata needed to rebuild
-a table, but no input records. Save the entire versioned list with
-`saveRDS()` for reuse, or use its `$ard` directly for QC and plots.
-`tbl_from_analysis()` checks the stored summary keys against the metadata
-before applying display selections, including when a contrast column is
-hidden. Keep source versions, upstream filters, and denominator provenance
-in a separate audit manifest.
+1. an `ard_*()` function computes an Analysis Results Data (ARD) frame;
+2. the matching `tbl_*()` function lays out that ARD as a `tinyard` table;
+3. display verbs edit headers, titles, and footnotes;
+4. exporters such as `as_tinytable()` and `as_rtf()` render the table.
 
-`tbl_from_analysis()` and the direct table builders return the S4 class
-`tinyard`. It composes three public parts rather than inheriting from
-`tinytable`:
+| Compute | Display |
+|---------|---------|
+| `ard_summary()` | `tbl_summary()` |
+| `ard_ae()` | `tbl_ae()` |
+| `ard_lab_shift()` | `tbl_lab_shift()` |
+| `ard_ancova()` | `tbl_ancova()` |
+| `ard_model()` | `tbl_model()` |
+| `ard_person_time()` | `tbl_person_time()` |
+| your own results | `tbl_from_ard()` |
 
-- `$ard`: the flat analysis results data, with numeric `stat_value`;
-- `$table_body`: the formatted display rows (`variable`, `row_type`,
-  `label`, and one column per display column);
-- `$meta`: display metadata (exactly `headers`, `alignments`, `spanners`,
-  `titles`, `footnotes`, and `Ns`).
+Tables never read raw data, and they never compute statistics.
 
-A validity method checks these invariants when builders construct an object
-and verbs validate their results: display cells are text, ARD values are
-numeric, and every ARD result
-key (`group_var`, `group_level`, `strata_var`, `strata_level`, `variable`,
-`context`, `stat_name`) is unique. Unstratified results use missing values in
-both stratum fields. Each display row's variable must appear somewhere in
-the ARD, except for a `label` row with all non-label display cells empty.
-This exception allows standalone headings, including the empty lab-shift
-heading and headings carried through a stack. A summary categorical variable
-with no observed or declared levels can have no category ARD rows; its
-missingness ARD still represents the variable. Empty bodies and the empty
-class prototype also satisfy the rule. This is a variable-level check, not
-a guarantee that every formatted cell maps to a particular ARD key or that
-every ARD row is displayed.
+## The ARD: results and layout rows
+
+An ARD is a plain data frame with one row per unrounded number. Each row is
+identified by its group (`group_var`, `group_level`), stratum
+(`strata_var`, `strata_level`), `variable`, `context`, and `stat_name`;
+the number is in `stat_value`.
 
 ```{r}
 library(tinyard)
 
-analysis <- analyze_summary(adsl, by = "TRT01A", include = "AGE", overall = TRUE)
-tab <- tbl_from_analysis(analysis, overall = FALSE)
-with_overall <- tbl_from_analysis(analysis)
-
-names(tab$meta)
-names(with_overall$meta$headers)
+ard <- ard_summary(adsl,
+  by = "TRT01A", include = c("AGE", "SEX"),
+  label = c(AGE = "Age (years)", SEX = "Sex"), overall = TRUE, p = TRUE
+)
+results <- ard$variable != "design" &
+  !ard$stat_name %in% c("order", "continuous")
+head(ard[results, c("group_level", "variable", "context", "stat_name",
+  "stat_value")])
 ```
 
-`$` is read-only access to these three parts; any other name is an error,
-and so is `$<-` assignment. S4 slots remain accessible with `@` and
-`slot()`, and direct edits can bypass validity. The slot layout is not a
-supported editing interface. Change tables with builders and verbs, and
-use `methods::validObject()` for explicit validation.
+Besides results, the ARD holds a few layout rows that describe the table:
+the group order and N (variable `"design"`, context `"design:group"`), the
+variable order, labels, and types (context `"design:variable"`), and the
+order of the category rows (`stat_name == "order"`). The display labels are
+in `stat_label`.
+
+```{r}
+ard[!results, c("group_level", "variable", "context", "stat_name",
+  "stat_label", "stat_value")]
+```
+
+Because the layout travels with the results, the ARD is all you need to
+save. Reading it back rebuilds the same table:
+
+```{r}
+path <- tempfile(fileext = ".rds")
+saveRDS(ard, path)
+tab <- tbl_summary(readRDS(path))
+identical(tab$table_body, tbl_summary(ard)$table_body)
+unlink(path)
+```
+
+`tbl_*()` arguments change only the display, for example hiding a computed
+column or choosing other statistics. A column that was not computed cannot
+be shown:
+
+```{r}
+age <- tbl_summary(ard, include = "AGE", overall = FALSE,
+  statistic = "{median} ({q25}, {q75})")
+tryCatch(tbl_summary(ard, difference = TRUE), error = conditionMessage)
+```
+
+## The tinyard table
+
+`tbl_*()` functions return an S4 object of class `tinyard` with three
+read-only parts:
+
+- `$ard`: the displayed results at full precision, without layout rows;
+- `$table_body`: the formatted display rows (`variable`, `row_type`,
+  `label`, and one text column per display column);
+- `$meta`: display metadata (`headers`, `alignments`, `spanners`,
+  `titles`, `footnotes`, and `Ns`).
+
+```{r}
+names(tab$meta)
+age$table_body
+```
+
+A validity check runs whenever a table is built: display cells are text,
+ARD values are numeric, every ARD result key is unique, and each display
+row refers to a variable in the ARD (headings excepted). It checks
+variables, not that every cell maps to a particular ARD row.
+
+`$` gives read-only access to these parts; any other name is an error, and
+so is assignment with `$<-`. Change tables with verbs instead.
 
 ```{r}
 tryCatch(tab$state, error = conditionMessage)
 tryCatch(tab$meta$footnotes <- "Edited", error = conditionMessage)
 ```
 
-## Verbs return new, validated objects
+## Display verbs return new tables
 
-Every verb validates and returns a new `tinyard`; its input is unchanged.
+Display verbs change only metadata. Each returns a new, validated
+`tinyard`, leaves its input unchanged, and keeps `$ard` identical.
 
-```{r}
-methods::validObject(tab)
-```
-
-Verbs fall into two groups:
-
-| Verb | Adds ARD rows | Changes display |
-|------|---------------|-----------------|
-| `add_overall()` | overall statistics | `stat_0` column |
-| `add_n()` | non-missing n | `n` column |
-| `add_p()` | p-value, statistic, parameter | `p.value` column, footnote |
-| `add_difference()` | estimates and confidence limits | contrast columns and notes |
-| `modify_header()` | no | `meta$headers` |
-| `modify_spanning_header()` | no | `meta$spanners` |
-| `add_title()` | no | `meta$titles` |
-| `add_footnote()` | no | `meta$footnotes` |
-
-On a direct summary table, `add_overall()`, `add_n()`, `add_p()`, and
-`add_difference()` compute results from its eligible input or counts.
-Validation checks the source columns and group counts and the types,
-labels, templates, digits and missing-row flags needed by those verbs; it
-does not prove that the stored results were computed from that source.
-For a saved
-summary, request those results in `analyze_summary()` and choose which
-ones to show in `tbl_from_analysis()`. Grouped AE tables support
-`add_difference()` from the stored aggregate counts, regardless of how
-the table was built.
-The display-only verbs work on any `tinyard` and leave `$ard` identical.
-`tbl_stack()` builds a new `tinyard` from tables that share display columns
-and Ns, concatenating rows and ARD; colliding ARD keys are an error, and the
-summary verbs do not apply to the stack.
+| Verb | Changes |
+|------|---------|
+| `modify_header()` | `meta$headers` |
+| `modify_spanning_header()` | `meta$spanners` |
+| `add_title()` | `meta$titles` |
+| `add_footnote()` | `meta$footnotes` |
 
 ```{r}
 relabelled <- tab |>
   modify_header(label = "Parameter") |>
   modify_spanning_header(Xanomeline = c("stat_2", "stat_3")) |>
-  add_title("Table 14.1.1 Age by arm") |>
+  add_title("Table 14.1.1 Age and sex by arm") |>
   add_footnote("Synthetic ADaM data; see ?adam.")
 identical(relabelled$ard, tab$ard)
 ```
 
-## Renderers are adapters
+`tbl_stack()` combines tables that share display columns and Ns, for
+example a demographics block above a disposition block. It concatenates
+their rows and ARDs; two tables reporting the same result key are an error.
 
-`as_tinytable()` returns a native `tinytable` object built with the public
-`tinytable` API; `as_rtf()` writes RTF with base R; with `flextable`
-installed, `flextable::as_flextable()` returns a `flextable`. All read the
-display rows and metadata only, and none modifies `$ard`. Printing a `tinyard`
-uses `as_tinytable()`.
+## Exporters are adapters
+
+`as_tinytable()` returns a native `tinytable` object; `as_rtf()` writes RTF
+with base R; with `flextable` installed, `flextable::as_flextable()` returns
+a `flextable`. They read the display rows and metadata only and never change
+`$ard`. Printing a `tinyard` uses `as_tinytable()`.
 
 ```{r}
-ard_before <- tab$ard
 tt <- as_tinytable(tab)
 class(tt)
 rtf <- as_rtf(tab)
-identical(tab$ard, ard_before)
 ```
 
 ## Diagram

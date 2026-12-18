@@ -457,7 +457,7 @@
 #'   laboratory intervals. The lowest endpoint is included. All observed
 #'   values must be finite and within the endpoints. With the default
 #'   \code{NULL}, the columns already hold \code{categories}; blank
-#'   strings are missing, as in SAS transport files.
+#'   strings are missing.
 #' @param categories Ordered character labels, one for each interval defined
 #'   by \code{breaks}, or the observed categories in order when
 #'   \code{breaks} is \code{NULL}. \code{"min"} and \code{"max"} rules
@@ -475,6 +475,17 @@
 #'   \code{"last"} in input order, \code{"min"}, \code{"max"}, or a function
 #'   that takes the non-missing values in input order and returns one of those
 #'   values. The default \code{NULL} rejects distinct observed results.
+#' @param difference For \code{ard_ae()}, whether to add treatment
+#'   differences in subject incidence for every row, comparing each group
+#'   with \code{reference}. Requires \code{by} with at least two groups.
+#' @param reference For \code{ard_ae()} with \code{difference = TRUE}, the
+#'   reference treatment group; defaults to the first group.
+#' @param conf.level For \code{ard_ae()} with \code{difference = TRUE}, the
+#'   confidence level of the difference intervals, strictly between 0 and 1.
+#' @param method For \code{ard_ae()} with \code{difference = TRUE}, the
+#'   interval method: \code{"wald"} (unpooled Wald interval, the default) or
+#'   \code{"newcombe"} (Newcombe hybrid-score interval from two Wilson score
+#'   intervals).
 #' @details Continuous results include the group size (\code{N}), observed count
 #' (\code{n}), missing count (\code{n_miss}), and missing percentage
 #' (\code{p_miss}, using all group records), as well as mean, standard
@@ -546,6 +557,29 @@
 #' \code{"Population N"}), not just subjects with records. The population
 #' defines the groups, so a group with population subjects but no event
 #' records has zero incidence, not a missing percentage.
+#'
+#' With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
+#' \eqn{100(p_1 - p_0)} in percentage points for every row, from the same
+#' counts and population denominators. Its rows have \code{group_level}
+#' \code{"<group> vs <reference>"}, \code{context}
+#' \code{"difference:<row context>"}, and \code{stat_name}
+#' \code{estimate}, \code{conf.low}, \code{conf.high}, and
+#' \code{conf.level}; the \code{stat_label} of \code{estimate} names the
+#' method. A comparison with an empty group is not estimable (\code{NA}).
+#'
+#' \code{ard_ae()} and \code{ard_lab_shift()} also return design rows that
+#' let \code{\link{tbl_ae}()} and \code{\link{tbl_lab_shift}()} rebuild the
+#' table from the ARD alone. Group rows have \code{variable}
+#' \code{"design"} and \code{context} \code{"design:group"}, with the
+#' display \code{order}, safety population \code{N} and, with
+#' differences, a \code{reference} flag for each group. Display-order rows
+#' have \code{stat_name} \code{"order"}, missing \code{group_var} and
+#' \code{group_level}, the \code{variable} and \code{context} of each table
+#' row, and the row label in \code{stat_label}. A laboratory shift with no
+#' parameters keeps one order row for the parameter column with
+#' \code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
+#' those with \code{variable} \code{"design"} or \code{stat_name}
+#' \code{"order"}.
 #' @section Result key and row order:
 #' A result is identified by \code{group_var}, \code{group_level},
 #' \code{strata_var}, \code{strata_level}, \code{variable}, \code{context},
@@ -626,12 +660,13 @@
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
 #'   pt = "AEDECOD", population = saf
 #' )
-#' any_ae <- subset(ae, context == "ae:any")
+#' any_ae <- subset(ae, context == "ae:any" & !is.na(group_level))
 #' any_ae[key]
 #' # QC: any-event n against independently deduplicated subjects
 #' ids <- unique(adae$USUBJID)
 #' stopifnot(any_ae$stat_value[any_ae$stat_name == "n"] ==
 #'   table(saf$TRT01A[saf$USUBJID %in% ids]))
+#' tbl_ae(ae)
 #'
 #' # Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
 #' lb <- adlb[adlb$AVISITN > 0, ]
@@ -642,7 +677,9 @@
 #'   categories = c("LOW", "NORMAL", "HIGH"),
 #'   post_rule = "max"
 #' )
-#' subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH")[key]
+#' subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH" &
+#'   stat_name != "order")[key]
+#' tbl_lab_shift(shift)
 #'
 #' # Numeric mode: categorize BASE and AVAL with right-closed breaks
 #' uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
@@ -652,7 +689,7 @@
 #'   breaks = c(-Inf, 34, Inf),
 #'   categories = c("<= ULN", "> ULN"), post_rule = "max"
 #' )
-#' unique(uln$context)
+#' unique(uln$context[uln$stat_name == "n"])
 #'
 #' # Denominator edge cases: for A/Yes, n is 1; N is 2 by column,
 #' # 3 by row, and 4 overall
@@ -1038,11 +1075,48 @@ ard_categorical <- function(data, by = NULL, variables,
 #' @rdname ard
 #' @export
 ard_ae <- function(data, by = NULL, subject, soc, pt, population,
-                   sort = c("levels", "frequency"), grade = NULL) {
-  .ard_ae(
-    data, by, subject, soc, pt, population, match.arg(sort),
-    grade
-  )$ard
+                   sort = c("levels", "frequency"), grade = NULL,
+                   difference = FALSE, reference = NULL, conf.level = 0.95,
+                   method = c("wald", "newcombe")) {
+  .tlg_flag(difference, "difference")
+  if (!difference && (!is.null(reference) || !missing(conf.level) ||
+    !missing(method))) {
+    .ard_stop(paste(
+      "`reference`, `conf.level` and `method` require",
+      "`difference = TRUE` in `ard_ae()`."
+    ))
+  }
+  sort <- match.arg(sort)
+  method <- match.arg(method)
+  built <- .ard_ae(data, by, subject, soc, pt, population, sort, grade)
+  rows <- built$rows
+  groups <- built$groups
+  labels <- built$ard$variable_label[match(rows$context, built$ard$context)]
+  contrasts <- NULL
+  if (difference) {
+    if (is.null(by) || length(groups$levels) < 2L) {
+      .ard_stop(
+        "`difference = TRUE` requires `by` with at least two treatment groups."
+      )
+    }
+    if (is.null(reference)) {
+      reference <- groups$levels[[1L]]
+    }
+    targets <- data.frame(
+      row = seq_len(nrow(rows)), variable = rows$variable,
+      variable_label = labels, context = rows$context, continuous = FALSE,
+      stringsAsFactors = FALSE
+    )
+    contrasts <- .tlg_difference_ard(built$ard, targets,
+      if (is.null(by)) NA_character_ else by, groups, NULL, reference,
+      conf.level, method)$ard
+  }
+  rbind(
+    built$ard, contrasts,
+    .ard_design_groups(by, groups$levels, groups$n,
+      reference = if (difference) reference),
+    .ard_design_order(rows$variable, labels, rows$context, rows$label)
+  )
 }
 
 #' Resolve a named or custom post-baseline selection rule.
@@ -1090,7 +1164,7 @@ ard_ae <- function(data, by = NULL, subject, soc, pt, population,
 }
 
 # Without `breaks`, the column already holds categories (as ADaM BNRIND and
-# ANRIND do); blank SAS character values are missing. Categories become their
+# ANRIND do); blank character values are missing. Categories become their
 # position, so rules such as "max" pick the last category.
 #' Read lab values or encode preclassified categories by position.
 #' @noRd
@@ -1221,8 +1295,24 @@ ard_ae <- function(data, by = NULL, subject, soc, pt, population,
 ard_lab_shift <- function(data, population, by = NULL, subject, parameter,
                           baseline, post_baseline, breaks = NULL, categories,
                           post_rule = NULL) {
-  .ard_lab_shift(
+  built <- .ard_lab_shift(
     data, population, by, subject, parameter, baseline,
     post_baseline, breaks, categories, post_rule
-  )$ard
+  )
+  rows <- built$rows
+  # Parameter headings follow from each row's variable. Without parameters,
+  # one heading row keeps the parameter column name for the empty table.
+  order <- if (nrow(rows)) {
+    .ard_design_order(rows$variable, rows$variable, rows$context, rows$label)
+  } else {
+    .ard_design_order(parameter, parameter, .ard_lab_empty_context,
+      "No parameters to summarize")
+  }
+  rbind(
+    built$ard,
+    .ard_design_groups(by, built$groups$levels, built$groups$n),
+    order
+  )
 }
+
+.ard_lab_empty_context <- "lab:empty"

@@ -58,10 +58,14 @@ A flat data frame in the tinyard ARD schema with numeric
   (\code{subjects_with_event}), population size (\code{N}), summed
   person-time (\code{person_time}), incidence rate (\code{rate}), and
   exact two-sided Poisson rate limits (\code{rate_ci_low},
-  \code{rate_ci_high}). Rates and limits are unrounded. An empty
+  \code{rate_ci_high}) with their confidence level
+  (\code{conf.level}). Rates and limits are unrounded. An empty
   factor-defined group has zero counts and \code{NA} rate/limits because
   its exposure is zero. A group with positive exposure and zero events
   has rate and lower limit zero, and a finite exact upper limit.
+  Layout rows (\code{variable = "design"}, \code{context =
+  "design:group"}) record each group's display \code{order} and
+  population \code{N} for \code{\link{tbl_person_time}()}.
 }
 \description{
 The subject-level \code{population} defines the analysis population,
@@ -97,7 +101,16 @@ pop <- data.frame(
 ev <- data.frame(id = c("s1", "s1", "s3"))
 ard_person_time(ev, pop, by = "arm", subject = "id",
   follow_up = "exposure", follow_up_unit = "years")
+
+# Treatment-emergent adverse events per 100 person-years of exposure.
+exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+exposure$YEARS <- exposure$AVAL / 365.25
+teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
+  follow_up = "YEARS", follow_up_unit = "years") |>
+  tbl_person_time()
 }
 \seealso{
-\code{\link{ard_ae}}, \code{\link{ard_lab_shift}}
+\code{\link{tbl_person_time}} to display the results;
+  \code{\link{ard_ae}}, \code{\link{ard_lab_shift}}
 }

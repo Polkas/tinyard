@@ -2,7 +2,7 @@
 # y has N = 4, n = 3, n_miss = 1, p_miss = 25, mean = 2.25 and sd = 1.25.
 cell <- function(template, digits = NULL, y = c(1, 3.5, 2.25, NA)) {
   if (!is.null(digits)) digits <- list(y = digits)
-  tab <- tbl_summary(data.frame(y = y), statistic = list(y = template),
+  tab <- tbl_summary(ard_summary(data.frame(y = y)), statistic = list(y = template),
     digits = digits
   )
   tab$table_body$stat_1[[1L]]

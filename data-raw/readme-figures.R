@@ -19,31 +19,31 @@ run <- function(command, args) {
   }
 }
 
-demographics <- analyze_summary(adsl[adsl$ITTFL == "Y", ],
+demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
   by = "TRT01A", include = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
 ) |>
-  tbl_from_analysis() |>
+  tbl_summary() |>
   add_title("Demographics") |>
   modify_header(label = "Characteristic")
 
 saf <- adsl[adsl$SAFFL == "Y", ]
-safety <- analyze_ae(adae[adae$TRTEMFL == "Y", ],
+safety <- ard_ae(adae[adae$TRTEMFL == "Y", ],
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD", population = saf
 ) |>
-  tbl_from_analysis() |>
+  tbl_ae() |>
   add_title("Treatment-emergent adverse events") |>
   modify_header(label = "System organ class / preferred term") |>
   add_footnote("n (%) of subjects in the safety population.")
 
-shifts <- analyze_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
+shifts <- ard_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
   population = saf, by = "TRT01A", subject = "USUBJID", parameter = "PARAMCD",
   baseline = "BASE", post_baseline = "AVAL", breaks = c(-Inf, 34, Inf),
   categories = c("<= ULN", "> ULN"), post_rule = "max"
 ) |>
-  tbl_from_analysis() |>
+  tbl_lab_shift() |>
   add_title("ALT shifts from baseline") |>
   modify_header(label = "Baseline to highest post-baseline category") |>
   add_footnote("ULN = upper limit of normal (34 U/L in this example).")

@@ -39,10 +39,14 @@
 #'   (\code{subjects_with_event}), population size (\code{N}), summed
 #'   person-time (\code{person_time}), incidence rate (\code{rate}), and
 #'   exact two-sided Poisson rate limits (\code{rate_ci_low},
-#'   \code{rate_ci_high}). Rates and limits are unrounded. An empty
+#'   \code{rate_ci_high}) with their confidence level
+#'   (\code{conf.level}). Rates and limits are unrounded. An empty
 #'   factor-defined group has zero counts and \code{NA} rate/limits because
 #'   its exposure is zero. A group with positive exposure and zero events
 #'   has rate and lower limit zero, and a finite exact upper limit.
+#'   Layout rows (\code{variable = "design"}, \code{context =
+#'   "design:group"}) record each group's display \code{order} and
+#'   population \code{N} for \code{\link{tbl_person_time}()}.
 #'
 #' @details
 #' The rate is \code{event records / summed follow-up * rate_multiplier}.
@@ -62,7 +66,8 @@
 #' to one clinically distinct event. Each input event row is counted once,
 #' including duplicate rows.
 #'
-#' @seealso \code{\link{ard_ae}}, \code{\link{ard_lab_shift}}
+#' @seealso \code{\link{tbl_person_time}} to display the results;
+#'   \code{\link{ard_ae}}, \code{\link{ard_lab_shift}}
 #' @examples
 #' pop <- data.frame(
 #'   id = c("s1", "s2", "s3"), arm = c("A", "A", "B"),
@@ -71,6 +76,14 @@
 #' ev <- data.frame(id = c("s1", "s1", "s3"))
 #' ard_person_time(ev, pop, by = "arm", subject = "id",
 #'   follow_up = "exposure", follow_up_unit = "years")
+#'
+#' # Treatment-emergent adverse events per 100 person-years of exposure.
+#' exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+#' exposure$YEARS <- exposure$AVAL / 365.25
+#' teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+#' ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
+#'   follow_up = "YEARS", follow_up_unit = "years") |>
+#'   tbl_person_time()
 #' @export
 ard_person_time <- function(events, population, by = NULL, subject,
                             follow_up, follow_up_unit,
@@ -197,26 +210,31 @@ ard_person_time <- function(events, population, by = NULL, subject,
 
   stat_names <- c(
     "events", "subjects_with_event", "N", "person_time", "rate",
-    "rate_ci_low", "rate_ci_high"
+    "rate_ci_low", "rate_ci_high", "conf.level"
   )
   stat_labels <- c(
     "Event records", "Subjects with event", "Population N",
     sprintf("Person-time (%s)", follow_up_unit),
     sprintf("Incidence rate (%s)", unit_text),
     sprintf("Exact Poisson %.1f%% CI lower (%s)", 100 * conf.level, unit_text),
-    sprintf("Exact Poisson %.1f%% CI upper (%s)", 100 * conf.level, unit_text)
+    sprintf("Exact Poisson %.1f%% CI upper (%s)", 100 * conf.level, unit_text),
+    "Confidence level"
   )
   values <- rbind(
     event_count, event_subject_count, groups$n, exposure_by_group,
-    rate, low, high
+    rate, low, high, conf.level
   )
-  .ard_row(
+  results <- .ard_row(
     groups$group_var,
     rep(groups$group_level, each = length(stat_names)),
     "event", "Event records", "person_time",
     rep(stat_names, times = n_groups), rep(stat_labels, times = n_groups),
     as.vector(values),
     rep(c("integer", "integer", "integer", "decimal", "decimal",
-      "decimal", "decimal"), times = n_groups)
+      "decimal", "decimal", "decimal"), times = n_groups)
   )
+  group_var <- groups$group_var
+  rbind(results, .ard_design_groups(
+    if (is.na(group_var)) NULL else group_var, groups$group_level, groups$n
+  ))
 }

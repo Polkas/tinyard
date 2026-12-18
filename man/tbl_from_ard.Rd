@@ -23,7 +23,8 @@ tbl_from_ard(
 Optional columns are \code{context} (default \code{"variable"}), \code{strata_var}
 and \code{strata_level} (both default to \code{NA_character_}), \code{digits}
 (0 to 15 decimals for non-integer statistics, \code{NA} for format defaults),
-and \code{row_type} (\code{"level"} by default, \code{"label"} or \code{"missing"}).
+and \code{row_type} (\code{"level"} by default, \code{"label"}, \code{"missing"}, or
+\code{"term"} for an unindented, unbolded row).
 An empty template on a \code{"label"} row creates a heading with no results;
 other templates must contain at least one statistic placeholder.}
 
@@ -72,7 +73,7 @@ selector is an exact missing key component; only \code{NA} in \code{template} or
 Supported \code{fmt_fn} values are \code{"integer"}, \code{"decimal"}, \code{"percent"},
 and \code{"pvalue"}. Percent values are already on a 0 to 100 scale; add
 \verb{\%} in the template if desired. By default p-values use the display
-bounds of \code{\link[=add_p]{add_p()}}; explicit \code{digits} instead gives fixed decimals.
+bounds of \code{\link[=tbl_summary]{tbl_summary()}}; explicit \code{digits} instead gives fixed decimals.
 
 The table supports display verbs and all existing renderers, but not
 verbs that compute results or interpolate population counts (\code{{N}})
@@ -149,5 +150,5 @@ tab$table_body
 \seealso{
 \code{vignette("custom-analyses", package = "tinyard")} for a worked
 custom analysis (compute, store as ARD, lay out, and QC);
-\code{\link[=tbl_from_analysis]{tbl_from_analysis()}}, \code{\link[=compare_ard]{compare_ard()}}, \code{\link[=as_tinytable]{as_tinytable()}}, \code{\link[=as_rtf]{as_rtf()}}
+\code{\link[=ard_summary]{ard_summary()}}, \code{\link[=compare_ard]{compare_ard()}}, \code{\link[=as_tinytable]{as_tinytable()}}, \code{\link[=as_rtf]{as_rtf()}}
 }

@@ -1,15 +1,15 @@
-# Run one test through the public API: tbl_summary() |> add_p(). Values and
-# base-R names come from the test rows of the ARD; method and alternative
-# from the footnote, which names the alternative only when not two-sided.
+# Run one test through the public API: ard_summary(p = TRUE) |>
+# tbl_summary(). Values and base-R names come from the test rows of the ARD;
+# method and alternative from the footnote, which names the alternative only when not two-sided.
 run_test <- function(data, by, variable, test = NULL,
                      continuous = is.numeric(data[[variable]])) {
   type <- stats::setNames(
     list(if (continuous) "continuous" else "categorical"),
     variable
   )
-  tab <- tbl_summary(data, by = by, include = variable, type = type)
   if (!is.null(test)) test <- stats::setNames(list(test), variable)
-  tab <- add_p(tab, test = test)
+  tab <- tbl_summary(ard_summary(data, by = by, include = variable,
+    type = type, p = TRUE, test = test))
   ard <- tab$ard[tab$ard$context == "test", , drop = FALSE]
   pick <- function(stat) grepl(sprintf("^%s(_[0-9]+)?$", stat), ard$stat_name)
   name <- function(stat) {
@@ -262,9 +262,9 @@ test_locale_order <- function() {
   )
   expected_arms <- sort(unique(unicode$arm), method = "radix")
   expect_identical(expected_arms, c("Zulu", "\u00c4ther"))
-  un <- analyze_summary(unicode, by = "arm", include = "score", p = TRUE,
+  un <- ard_summary(unicode, by = "arm", include = "score", p = TRUE,
     test = list(score = list(method = "t.test", alternative = "less")))
-  score_p <- un$ard$stat_value[un$ard$stat_name == "p.value"]
+  score_p <- un$stat_value[un$stat_name == "p.value"]
   expect_equal(score_p, stats::t.test(
     unicode$score[unicode$arm == expected_arms[[1L]]],
     unicode$score[unicode$arm == expected_arms[[2L]]],
@@ -332,8 +332,8 @@ directional <- list(method = "fisher.test", alternative = "greater", or = 2)
 odds_ref <- stats::fisher.test(odds_counts, alternative = "greater", or = 2)
 expect_true(unname(odds_ref$estimate) > 1)
 expect_test(run_test(odds_data, "arm", "status", directional), odds_ref)
-odds_table <- tinyard::tbl_summary(odds_data, by = "arm")
-odds_ard <- tinyard::add_p(odds_table, test = list(status = directional))$ard
+odds_ard <- tinyard::ard_summary(odds_data, by = "arm", p = TRUE,
+  test = list(status = directional))
 odds_test <- subset(odds_ard, context == "test")
 expect_true(abs(odds_test$stat_value[odds_test$stat_name == "p.value"] -
   odds_ref$p.value) <= 1e-10)
@@ -514,7 +514,7 @@ expect_error(run_test(catdat, "arm", "status", "student"), "must be numeric")
 expect_error(run_test(dat, "arm", "missing"), "`include` must name")
 expect_error(
   run_test(subset(dat, !is.na(arm)), NULL, "score"),
-  "requires a grouped summary"
+  "require a grouping column"
 )
 # The documented test IDs are exactly those accepted.
 expect_error(
@@ -566,10 +566,10 @@ paired_w_reference <- capture_warnings(
 )
 expect_test(paired_w_result$value, paired_w_reference$value)
 expect_identical(paired_w_result$warnings, paired_w_reference$warnings)
-paired_table <- tinyard::tbl_summary(
-  paired_data, by = "arm", include = "score"
-)
-paired_result <- tinyard::add_p(paired_table, test = list(score = paired_t))
+paired_result <- tinyard::tbl_summary(tinyard::ard_summary(
+  paired_data, by = "arm", include = "score", p = TRUE,
+  test = list(score = paired_t)
+))
 paired_ard <- subset(paired_result$ard, variable == "score" &
   context == "test")
 expect_true(abs(
@@ -690,14 +690,15 @@ expect_error(
   "Unsupported option"
 )
 
-# add_p() with three arms: one footnote per method and keyed ARD rows.
-kw_table <- tinyard::tbl_summary(transform(kw, grp = score > 4), by = "arm")
-kw_p <- tinyard::add_p(kw_table, test = list(score = "kruskal.test"))
+# Tests with three arms: one footnote per method and keyed ARD rows.
+kw_data <- transform(kw, grp = score > 4)
+kw_p <- tinyard::tbl_summary(tinyard::ard_summary(kw_data, by = "arm",
+  p = TRUE, test = list(score = "kruskal.test")))
 kw_ard <- subset(kw_p$ard, context == "test" & variable == "score")
 expect_identical(kw_ard$stat_name, c("p.value", "statistic", "parameter"))
 expect_identical(
   kw_ard$stat_label,
-  c("p-value", "Kruskal-Wallis chi-squared", "df")
+  c("Kruskal-Wallis rank sum test", "Kruskal-Wallis chi-squared", "df")
 )
 expect_true(all(abs(kw_ard$stat_value -
   c(kw_ref$p.value, kw_ref$statistic, kw_ref$parameter))
@@ -747,13 +748,17 @@ expect_error(run_test(
   transform(ow, score = 1), "arm", "score",
   "oneway.test"
 ), "No finite p-value")
-ow_p <- tinyard::add_p(kw_table, test = list(score = "oneway.test"))
+ow_p <- tinyard::tbl_summary(tinyard::ard_summary(kw_data, by = "arm",
+  p = TRUE, test = list(score = "oneway.test")))
 ow_ard <- subset(ow_p$ard, context == "test" & variable == "score")
 expect_identical(
   ow_ard$stat_name,
   c("p.value", "statistic", "parameter_1", "parameter_2")
 )
-expect_identical(ow_ard$stat_label, c("p-value", "F", "num df", "denom df"))
+expect_identical(ow_ard$stat_label, c(
+  "One-way analysis of means (not assuming equal variances)", "F",
+  "num df", "denom df"
+))
 expect_true(all(abs(ow_ard$stat_value - c(
   ow_ref$p.value, ow_ref$statistic,
   ow_ref$parameter
@@ -840,17 +845,18 @@ expect_error(
   "Unsupported option"
 )
 
-# add_p() reaches a strata column that tbl_summary() did not display.
+# Tests reach a strata column that is not summarized.
 cmh_data <- data.frame(
   arm = rep(c("A", "B"), each = 12L),
   resp = factor(rep(c("Y", "N", "Y", "Y", "N", "N"), 4L)),
   site = rep(c("S1", "S2"), 12L)
 )
-cmh_tbl <- tbl_summary(cmh_data, by = "arm", include = "resp") |>
-  add_p(test = list(resp = list(
+cmh_tbl <- ard_summary(cmh_data, by = "arm", include = "resp", p = TRUE,
+  test = list(resp = list(
     method = "mantelhaen.test",
     strata = "site"
-  )))
+  ))) |>
+  tbl_summary()
 cmh_ref <- stats::mantelhaen.test(
   table(cmh_data$resp, cmh_data$arm, cmh_data$site)
 )
@@ -861,9 +867,9 @@ expect_equal(
 )
 
 # Default continuous test on ADSL's three arms is Welch one-way ANOVA.
-adsl_p <- tinyard::add_p(tinyard::tbl_summary(adsl,
+adsl_p <- tinyard::tbl_summary(tinyard::ard_summary(adsl,
   by = "TRT01A",
-  include = "AGE"
+  include = "AGE", p = TRUE
 ))
 adsl_ref <- stats::oneway.test(AGE ~ TRT01A, data = adsl)
 adsl_ard <- subset(adsl_p$ard, context == "test")

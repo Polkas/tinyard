@@ -31,138 +31,283 @@
   )
 }
 
-# Grade rows sit one level below their term; no-break spaces deepen the
-# single renderer indent so they also nest visibly under preferred terms.
-#' Build adverse event and laboratory shift tables
+#' Display adverse event and laboratory shift tables
 #'
-#' Build display tables and numeric analysis results for subject-level
-#' adverse event incidence or laboratory category transitions.
+#' Lay out subject-level adverse-event incidence computed by [ard_ae()] or
+#' laboratory category transitions computed by [ard_lab_shift()]. These
+#' functions only format stored results: they need no input records and
+#' recompute no statistics.
 #'
-#' @param data A data frame of adverse-event or laboratory records. For
-#'   \code{tbl_ae()}, restrict adverse-event records to the treatment-emergent
-#'   analysis window before calling the function. For \code{tbl_lab_shift()},
-#'   select records and derive baseline and post-baseline values according
-#'   to the analysis plan.
-#' @param by Name of the treatment grouping column in \code{population}.
-#'   Use \code{NULL} for one unstratified safety population. The column
-#'   need not be present in \code{data}; if present, it must agree with
-#'   the population assignments.
-#' @param subject Name of the subject identifier column.
-#' @param soc,pt Names of the system organ class and preferred term columns.
-#' @param population A safety population data frame containing subject
-#'   identifiers and, when supplied, the grouping column.
-#' @param parameter Name of the laboratory parameter column.
-#' @param baseline,post_baseline Names of the baseline and post-baseline
-#'   columns: numeric results with \code{breaks}, or categories such as
-#'   ADaM \code{BNRIND} and \code{ANRIND} without.
-#' @param breaks Optional numeric endpoints defining laboratory categories;
-#'   see \code{\link{ard_lab_shift}}.
-#' @param categories Ordered character labels for the laboratory
-#'   categories.
-#' @param sort Row order for adverse events, by level or by descending
-#'   frequency; see \code{\link{ard_ae}}.
-#' @param grade Optional name of a grade or severity column. Subjects are
-#'   then also counted by their maximum grade within each term; see
-#'   \code{\link{ard_ae}}.
-#' @param post_rule Rule for selecting among distinct non-missing
-#'   post-baseline values for a subject and parameter; see
-#'   \code{\link{ard_lab_shift}}.
-#' @details Adverse event tables start with an any-event row, then nest preferred
-#' term rows under system organ class rows. With \code{grade}, each of
-#' these rows is followed by maximum-grade rows, indented one level further
-#' with leading no-break spaces. Laboratory shift tables
-#' summarize baseline to post-baseline
-#' transitions by parameter. Both use unique subjects in \code{population}
-#' for each header \code{N} and each cell denominator, including subjects
-#' without records. Missing treatment assignments are rejected when
-#' \code{by} is supplied. A treatment group with safety subjects but no
-#' events has zero incidence for reported adverse event rows; for lab
-#' shifts, subjects without records for a represented parameter contribute
-#' to the missing-to-missing transition.
+#' @param ard An analysis results data frame. For `tbl_ae()`, the result of
+#'   [ard_ae()]; for `tbl_lab_shift()`, the result of [ard_lab_shift()].
+#'   It must keep the group and display-order design rows those functions
+#'   add.
+#' @param difference Whether to show the treatment differences stored by
+#'   `ard_ae(difference = TRUE)`. With `NULL` (the default) they are shown
+#'   when present. Requesting differences that were not computed is an
+#'   error.
+#' @param difference_digits Decimal places for treatment differences: one
+#'   nonnegative whole number, or a vector named by `estimate`, `conf.low`,
+#'   and `conf.high`. Defaults to one decimal place.
+#' @details Adverse event tables start with an any-event row, then nest
+#'   preferred term rows under system organ class rows. With
+#'   `ard_ae(grade = )`, each of these rows is followed by maximum-grade rows,
+#'   indented one level further with leading no-break spaces. Laboratory
+#'   shift tables show one heading per parameter followed by its baseline to
+#'   post-baseline transitions; with no parameters, a single heading reads
+#'   `"No parameters to summarize"`.
 #'
-#' Both tables retain numeric analysis results separately from the
-#' formatted display. Use \code{\link{modify_header}()} and
-#' \code{\link{add_footnote}()} to customize the display; \code{add_overall()},
-#' \code{add_n()}, and \code{add_p()} are only for \code{\link{tbl_summary}()}.
-#' @returns A \code{\linkS4class{tinyard}} object.
+#'   Cells read `n (p%)` with one decimal place, or `0` when the group has
+#'   no safety subjects. Column headers show the safety population `N` of
+#'   each group. Row order, row labels, group order and group `N` all come
+#'   from the design rows of `ard`, so a saved ARD (for example with
+#'   [saveRDS()] or as CSV) rebuilds the same table.
+#'
+#'   Treatment differences appear as one column per non-reference group,
+#'   headed `"Difference (95% CI)"` above `"<group> vs <reference>"`, with
+#'   cells `"estimate (conf.low, conf.high)"` in percentage points, or
+#'   `"NE"` when not estimable. A footnote names the interval method.
+#'
+#'   Use [modify_header()], [add_title()] and [add_footnote()] to customize
+#'   the display.
+#' @returns A \code{\linkS4class{tinyard}} object. Its `ard` holds the
+#'   displayed results (and differences, when shown) without design rows.
 #' @examples
 #' # Denominators come from the ADSL safety population, not from ADAE
 #' saf <- adsl[adsl$SAFFL == "Y", ]
-#' ae <- tbl_ae(adae,
+#' ae_ard <- ard_ae(adae,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
 #'   pt = "AEDECOD", population = saf, grade = "AESEV"
 #' )
+#' ae <- tbl_ae(ae_ard)
 #' head(ae$table_body)
 #' # QC: headache subjects, deduplicated in base R
 #' ids <- unique(adae$USUBJID[adae$AEDECOD == "HEADACHE"])
-#' n <- subset(ae$ard, stat_name == "n" &
+#' n <- subset(ae_ard, stat_name == "n" &
 #'   context == "ae:pt:24:NERVOUS SYSTEM DISORDERS8:HEADACHE")
 #' stopifnot(n$stat_value == table(saf$TRT01A[saf$USUBJID %in% ids]))
 #'
+#' # Risk differences against placebo, computed with the ARD
+#' ard_ae(adae,
+#'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+#'   pt = "AEDECOD", population = saf,
+#'   difference = TRUE, reference = "Placebo"
+#' ) |>
+#'   tbl_ae()
+#'
 #' # Categorical shift from ADaM BNRIND to the highest post-baseline ANRIND
 #' lb <- adlb[adlb$AVISITN > 0, ]
-#' shift <- tbl_lab_shift(lb,
+#' shift <- ard_lab_shift(lb,
 #'   population = saf, by = "TRT01A",
 #'   subject = "USUBJID", parameter = "PARAMCD",
 #'   baseline = "BNRIND", post_baseline = "ANRIND",
 #'   categories = c("LOW", "NORMAL", "HIGH"),
 #'   post_rule = "max"
-#' )
+#' ) |>
+#'   tbl_lab_shift()
 #' subset(shift$table_body, variable == "ALT" & grepl("NORMAL ->", label))
 #'
 #' # Numeric mode: categorize BASE and AVAL with breaks
-#' tbl_lab_shift(lb[lb$PARAMCD == "ALT", ],
+#' ard_lab_shift(lb[lb$PARAMCD == "ALT", ],
 #'   population = saf, by = "TRT01A",
 #'   subject = "USUBJID", parameter = "PARAMCD",
 #'   baseline = "BASE", post_baseline = "AVAL",
 #'   breaks = c(-Inf, 34, Inf),
 #'   categories = c("<= ULN", "> ULN"),
 #'   post_rule = "max"
-#' )$table_body
-#' @seealso \code{\link{ard_ae}}, \code{\link{ard_lab_shift}},
-#'   \code{\link{analyze_ae}}, \code{\link{analyze_lab_shift}}
+#' ) |>
+#'   tbl_lab_shift()
+#' @seealso [ard_ae()], [ard_lab_shift()], [compare_ard()]
 #' @rdname tbl_safety
+#' @md
 #' @export
-tbl_ae <- function(data, by = NULL, subject, soc, pt, population,
-                   sort = c("levels", "frequency"), grade = NULL) {
-  tbl_from_analysis(analyze_ae(data, by, subject, soc, pt, population,
-    match.arg(sort), grade))
-}
-
-#' Translate AE row types into display roles and indentation.
-#' @noRd
-.tlg_ae_display_rows <- function(rows) {
-  is_grade <- rows$row_type == "grade"
-  rows$label[is_grade] <- paste0(strrep("\u00a0", 4L), rows$label[is_grade])
-  rows$row_type <- ifelse(rows$row_type %in% c("pt", "grade"), "level",
-    "label"
-  )
-  rows
-}
-
-#' @rdname tbl_safety
-#' @export
-tbl_lab_shift <- function(data, population, by = NULL, subject, parameter,
-                          baseline, post_baseline, breaks = NULL, categories,
-                          post_rule = NULL) {
-  tbl_from_analysis(analyze_lab_shift(data, population, by, subject, parameter,
-    baseline, post_baseline, breaks, categories, post_rule))
-}
-
-#' Add display headings for lab parameters.
-#' @noRd
-.tlg_lab_display_rows <- function(rows, parameter) {
-  shifts <- rows[c("variable", "context", "label")]
-  shifts$row_type <- rep("level", nrow(shifts))
-  blocks <- split(shifts, factor(shifts$variable, unique(shifts$variable)))
-  rows <- do.call(rbind, lapply(unname(blocks), function(block) {
-    rbind(
-      .tlg_safety_label(block$variable[[1L]], block$variable[[1L]]),
-      block
-    )
-  }))
-  if (is.null(rows)) {
-    rows <- .tlg_safety_label(parameter, "No parameters to summarize")
+tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
+  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  design <- .tlg_safety_design(ard, "ard_ae", "tbl_ae")
+  rows <- design$rows
+  role <- .tlg_ae_roles(rows$context)
+  if (anyNA(role) || !identical(role[[1L]], "any")) {
+    .tlg_safety_kind_error("ard_ae", "tbl_ae")
   }
-  rows
+  grade <- role == "grade"
+  rows$label[grade] <- paste0(strrep("\u00a0", 4L), rows$label[grade])
+  rows$row_type <- ifelse(role %in% c("pt", "grade"), "level", "label")
+  results <- .tlg_safety_results(ard, design$groups, rows, "ard_ae")
+  out <- .tlg_safety_table(results, rows, design$groups, "ae")
+  .tlg_ae_difference(out, ard, design$groups, difference, difference_digits)
+}
+
+#' @rdname tbl_safety
+#' @export
+tbl_lab_shift <- function(ard) {
+  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  design <- .tlg_safety_design(ard, "ard_lab_shift", "tbl_lab_shift")
+  rows <- design$rows
+  if (nrow(rows) == 1L && rows$context == .ard_lab_empty_context) {
+    display <- .tlg_safety_label(rows$variable, rows$label)
+    return(.tlg_safety_table(.ard_schema(), display, design$groups,
+      "lab_shift"))
+  }
+  if (!all(startsWith(rows$context, "shift:"))) {
+    .tlg_safety_kind_error("ard_lab_shift", "tbl_lab_shift")
+  }
+  results <- .tlg_safety_results(ard, design$groups, rows, "ard_lab_shift")
+  rows$row_type <- rep("level", nrow(rows))
+  # Each parameter block opens with a heading named by the parameter.
+  first <- !duplicated(rows$variable)
+  block <- cumsum(first)
+  heading <- .tlg_safety_label(rows$variable[first], rows$variable[first])
+  display <- rbind(heading, rows[c("variable", "context", "label",
+    "row_type")])
+  display <- display[order(c(seq_len(sum(first)), block),
+    rep(0:1, c(sum(first), nrow(rows)))), , drop = FALSE]
+  rownames(display) <- NULL
+  .tlg_safety_table(results, display, design$groups, "lab_shift")
+}
+
+#' Signal an ARD of the wrong kind for a safety table.
+#' @noRd
+.tlg_safety_kind_error <- function(producer, table) {
+  .ard_stop(
+    "`%s()` needs the display rows of an ARD from `%s()`.",
+    table, producer
+  )
+}
+
+#' Validate a safety ARD and read its unstratified group and row design.
+#' @noRd
+.tlg_safety_design <- function(ard, producer, table) {
+  if (!is.data.frame(ard)) {
+    .ard_stop("`%s()` displays an ARD; compute it with `%s()` first.",
+      table, producer)
+  }
+  ard <- .ard_restore_types(ard)
+  problem <- .tlg_ard_problem(ard)
+  if (!is.null(problem)) {
+    .ard_stop(
+      "`%s()` displays an ARD; compute it with `%s()` first. Invalid `ard`: %s",
+      table, producer, problem
+    )
+  }
+  groups <- .ard_design_group_info(ard, producer)
+  rows <- .ard_design_order_info(ard)
+  if (!nrow(rows) || any(!is.na(groups$strata_var)) ||
+    any(!is.na(rows$strata_var))) {
+    .tlg_safety_kind_error(producer, table)
+  }
+  rows <- data.frame(variable = rows$variable, context = rows$context,
+    label = rows$label, stringsAsFactors = FALSE)
+  list(
+    rows = rows,
+    groups = list(
+      by = groups$group_var[[1L]], levels = groups$group_level,
+      n = as.integer(groups$N),
+      reference = groups$reference
+    )
+  )
+}
+
+# A grade context extends its term context with ":grade:" and an encoded
+# grade. Encoded components carry their byte length, so no class or term
+# context can start with another term's grade prefix.
+#' Derive adverse-event row roles (any, soc, pt, grade) from contexts.
+#' @noRd
+.tlg_ae_roles <- function(context) {
+  role <- rep(NA_character_, length(context))
+  parent <- NULL
+  for (i in seq_along(context)) {
+    ctx <- context[[i]]
+    if (!is.null(parent) && startsWith(ctx, paste0(parent, ":grade:"))) {
+      role[[i]] <- "grade"
+      next
+    }
+    parent <- ctx
+    role[[i]] <- if (ctx == "ae:any") {
+      "any"
+    } else if (startsWith(ctx, "ae:soc:")) {
+      "soc"
+    } else if (startsWith(ctx, "ae:pt:")) {
+      "pt"
+    } else {
+      NA_character_
+    }
+  }
+  role
+}
+
+#' Select n, p and N for every group and display row, checking denominators.
+#' @noRd
+.tlg_safety_results <- function(ard, groups, rows, producer) {
+  stats <- c("n", "p", "N")
+  k <- length(groups$levels)
+  m <- nrow(rows)
+  each <- function(x, times) rep(x, each = times)
+  key <- function(group_var, group_level, variable, context, stat) {
+    paste0(.ard_key_part(group_var), .ard_key_part(group_level),
+      .ard_key_part(variable), .ard_key_part(context), .ard_key_part(stat))
+  }
+  wanted <- key(groups$by, rep(each(groups$levels, 3L), m),
+    each(rows$variable, 3L * k), each(rows$context, 3L * k),
+    rep(stats, k * m))
+  unstratified <- is.na(ard$strata_var) & is.na(ard$strata_level)
+  have <- key(ard$group_var, ard$group_level, ard$variable, ard$context,
+    ard$stat_name)
+  have[!unstratified] <- NA_character_
+  i <- match(wanted, have)
+  if (anyNA(i)) {
+    .ard_stop("`ard` lacks results for some display rows; recompute it with `%s()`.",
+      producer)
+  }
+  out <- ard[i, , drop = FALSE]
+  rownames(out) <- NULL
+  denominators <- out$stat_value[out$stat_name == "N"]
+  if (anyNA(denominators) ||
+    any(denominators != rep(rep(groups$n, m)))) {
+    .ard_stop("`ard` denominators do not match the group design N.")
+  }
+  out
+}
+
+#' Show the treatment differences stored by `ard_ae(difference = TRUE)`.
+#' @noRd
+.tlg_ae_difference <- function(x, ard, groups, show, digits) {
+  arms <- groups$levels
+  reference <- arms[groups$reference]
+  comparisons <- if (length(reference)) {
+    sprintf("%s vs %s", setdiff(arms, reference), reference)
+  }
+  diff <- ard[ard$group_var %in% groups$by &
+    ard$group_level %in% comparisons &
+    startsWith(ard$context, "difference:"), , drop = FALSE]
+  available <- length(comparisons) > 0L && nrow(diff) > 0L
+  if (is.null(show)) show <- available
+  .tlg_flag(show, "difference")
+  if (show && !available) {
+    .ard_stop(
+      "`difference = TRUE` requires an ARD from `ard_ae(difference = TRUE)`."
+    )
+  }
+  if (!show) {
+    if (!is.null(digits)) {
+      .ard_stop("`difference_digits` requires showing treatment differences.")
+    }
+    return(x)
+  }
+  js <- which(arms != reference)
+  columns <- stats::setNames(lapply(comparisons, function(comparison) {
+    rows <- diff[diff$group_level == comparison, , drop = FALSE]
+    conf <- unique(rows$stat_value[rows$stat_name == "conf.level"])
+    label <- unique(rows$stat_label[rows$stat_name == "estimate"])
+    if (length(conf) != 1L || length(label) != 1L) {
+      .ard_stop("Invalid difference results for `%s` in `ard`.", comparison)
+    }
+    list(group_var = groups$by, comparison = comparison, conf.level = conf,
+      method = if (grepl("Newcombe", label, fixed = TRUE)) "newcombe" else
+        "wald", label = label)
+  }), paste0("diff_", js))
+  first <- columns[[1L]]
+  footnotes <- c(categorical = sprintf("Difference: %s with %s%% CI.",
+    first$label, format(100 * first$conf.level)))
+  .tlg_render_difference(x,
+    list(ard = diff, columns = columns, footnotes = footnotes), digits)
 }

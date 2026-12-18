@@ -9,7 +9,8 @@ tbl_from_ard(
   rows,
   by = NULL,
   column_labels = NULL,
-  stub_label = "Characteristic"
+  stub_label = "Characteristic",
+  cells = NULL
 )
 }
 \arguments{
@@ -34,9 +35,22 @@ With \code{NULL}, select rows with missing \code{group_var} and show a single
 \item{column_labels}{Optional character vector named by the exact
 \code{group_level}s to show, in display order. Its values are the column
 headers; use an \code{NA_character_} name to select a missing level.
-For a single ungrouped column this can also be one unnamed header.}
+For a single ungrouped column this can also be one unnamed header. With
+\code{cells}, name labels by every display column ID instead.}
 
 \item{stub_label}{Heading for the label column.}
+
+\item{cells}{Optional explicit cell map. It must contain one record for
+every \code{rows} row and display column, with \code{row} (1-based row index),
+\code{column} (display column ID), \code{group_var}, \code{group_level}, and \code{blank}.
+Group fields are exact ARD key values; \code{NA} is an exact missing key
+component. Set \code{blank = TRUE} only for a structural blank. Optional
+\code{context}, \code{strata_var}, and \code{strata_level} columns override the
+corresponding row selectors; optional \code{template} and \code{digits}
+override the row values, with \code{NA} inheriting the row value. When
+\code{cells} is supplied, \code{by} must be \code{NULL} and \code{column_labels}, if
+supplied, must be named by every distinct \code{cells$column}. Display column
+order is the first-appearance order in \code{cells$column}.}
 }
 \value{
 A \code{tinyard} table. Its \code{ard} holds the matched result rows in
@@ -47,9 +61,14 @@ Map a numeric ARD to a clinical table without recomputing statistics.
 Use this for custom analyses or layouts not provided by a table builder.
 }
 \details{
-Each placeholder matches a \code{stat_name} for the specified group,
-stratum, variable and context. Missing keys are errors; stored missing
-values display as \code{"-"}. Use \verb{\{\{} and \verb{\}\}} for literal braces.
+Without \code{cells}, each placeholder matches a \code{stat_name} for the
+specified group, stratum, variable and context in every result column.
+With \code{cells}, each populated display cell uses its exact group key and
+the row selectors or explicit cell overrides. Every requested key must
+exist; a typo or missing result is an error. Structural blanks are
+explicit, and stored missing values display as \code{"-"}. \code{NA} in a key
+selector is an exact missing key component; only \code{NA} in \code{template} or
+\code{digits} means inherit from the row. Use \verb{\{\{} and \verb{\}\}} for literal braces.
 Supported \code{fmt_fn} values are \code{"integer"}, \code{"decimal"}, \code{"percent"},
 and \code{"pvalue"}. Percent values are already on a 0 to 100 scale; add
 \verb{\%} in the template if desired. By default p-values use the display
@@ -57,7 +76,8 @@ bounds of \code{\link[=add_p]{add_p()}}; explicit \code{digits} instead gives fi
 
 The table supports display verbs and all existing renderers, but not
 verbs that compute results or interpolate population counts (\code{{N}})
-in headers. Display at most one grouping variable per table.
+in headers. Without \code{cells}, display at most one grouping variable;
+mapped cells can select different exact grouping or stratum keys.
 }
 \examples{
 # Start with mock results computed elsewhere, one row per statistic and arm.
@@ -84,6 +104,34 @@ layout <- data.frame(
 efficacy_table <- tbl_from_ard(efficacy_ard, layout, by = "TRT01P")
 efficacy_table$table_body
 efficacy_table$ard  # Results retain their original precision.
+
+# Map arm results and an existing comparison result to separate columns.
+difference_ard <- efficacy_ard[4:6, ]
+difference_ard$group_level <- "Active vs Placebo"
+difference_ard$context <- "difference"
+difference_ard$stat_value <- c(-2.331, -4.792, -0.500)
+mixed_ard <- rbind(efficacy_ard, difference_ard)
+mixed_rows <- data.frame(
+  variable = "CHG",
+  label = c("Adjusted mean (95\% CI)", "Difference (95\% CI)"),
+  template = "{estimate} ({ci_low}, {ci_high})",
+  context = c("adjusted_mean", "difference"),
+  digits = 1L
+)
+cell_map <- data.frame(
+  row = rep(1:2, each = 3L),
+  column = rep(c("placebo", "active", "difference"), 2L),
+  group_var = c("TRT01P", "TRT01P", NA, NA, NA, "TRT01P"),
+  group_level = c("Placebo", "Active", NA, NA, NA, "Active vs Placebo"),
+  context = c("adjusted_mean", "adjusted_mean", NA, NA, NA, "difference"),
+  blank = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE)
+)
+mixed_table <- tbl_from_ard(mixed_ard, mixed_rows,
+  column_labels = c(placebo = "Placebo", active = "Active",
+    difference = "Active vs Placebo"),
+  cells = cell_map
+)
+mixed_table$table_body
 
 # ARD produced by tinyard can also be used directly, without reshaping.
 fit <- stats::lm(mpg ~ wt + am, data = datasets::mtcars)

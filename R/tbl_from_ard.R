@@ -21,12 +21,29 @@
 #' @param column_labels Optional character vector named by the exact
 #'   `group_level`s to show, in display order. Its values are the column
 #'   headers; use an `NA_character_` name to select a missing level.
-#'   For a single ungrouped column this can also be one unnamed header.
+#'   For a single ungrouped column this can also be one unnamed header. With
+#'   `cells`, name labels by every display column ID instead.
 #' @param stub_label Heading for the label column.
+#' @param cells Optional explicit cell map. It must contain one record for
+#'   every `rows` row and display column, with `row` (1-based row index),
+#'   `column` (display column ID), `group_var`, `group_level`, and `blank`.
+#'   Group fields are exact ARD key values; `NA` is an exact missing key
+#'   component. Set `blank = TRUE` only for a structural blank. Optional
+#'   `context`, `strata_var`, and `strata_level` columns override the
+#'   corresponding row selectors; optional `template` and `digits`
+#'   override the row values, with `NA` inheriting the row value. When
+#'   `cells` is supplied, `by` must be `NULL` and `column_labels`, if
+#'   supplied, must be named by every distinct `cells$column`. Display column
+#'   order is the first-appearance order in `cells$column`.
 #'
-#' @details Each placeholder matches a `stat_name` for the specified group,
-#'   stratum, variable and context. Missing keys are errors; stored missing
-#'   values display as `"-"`. Use `{{` and `}}` for literal braces.
+#' @details Without `cells`, each placeholder matches a `stat_name` for the
+#'   specified group, stratum, variable and context in every result column.
+#'   With `cells`, each populated display cell uses its exact group key and
+#'   the row selectors or explicit cell overrides. Every requested key must
+#'   exist; a typo or missing result is an error. Structural blanks are
+#'   explicit, and stored missing values display as `"-"`. `NA` in a key
+#'   selector is an exact missing key component; only `NA` in `template` or
+#'   `digits` means inherit from the row. Use `{{` and `}}` for literal braces.
 #'   Supported `fmt_fn` values are `"integer"`, `"decimal"`, `"percent"`,
 #'   and `"pvalue"`. Percent values are already on a 0 to 100 scale; add
 #'   `%` in the template if desired. By default p-values use the display
@@ -34,7 +51,8 @@
 #'
 #'   The table supports display verbs and all existing renderers, but not
 #'   verbs that compute results or interpolate population counts (`{N}`)
-#'   in headers. Display at most one grouping variable per table.
+#'   in headers. Without `cells`, display at most one grouping variable;
+#'   mapped cells can select different exact grouping or stratum keys.
 #' @returns A `tinyard` table. Its `ard` holds the matched result rows in
 #'   input order, without rounding or changing their keys.
 #' @examples
@@ -63,6 +81,34 @@
 #' efficacy_table$table_body
 #' efficacy_table$ard  # Results retain their original precision.
 #'
+#' # Map arm results and an existing comparison result to separate columns.
+#' difference_ard <- efficacy_ard[4:6, ]
+#' difference_ard$group_level <- "Active vs Placebo"
+#' difference_ard$context <- "difference"
+#' difference_ard$stat_value <- c(-2.331, -4.792, -0.500)
+#' mixed_ard <- rbind(efficacy_ard, difference_ard)
+#' mixed_rows <- data.frame(
+#'   variable = "CHG",
+#'   label = c("Adjusted mean (95% CI)", "Difference (95% CI)"),
+#'   template = "{estimate} ({ci_low}, {ci_high})",
+#'   context = c("adjusted_mean", "difference"),
+#'   digits = 1L
+#' )
+#' cell_map <- data.frame(
+#'   row = rep(1:2, each = 3L),
+#'   column = rep(c("placebo", "active", "difference"), 2L),
+#'   group_var = c("TRT01P", "TRT01P", NA, NA, NA, "TRT01P"),
+#'   group_level = c("Placebo", "Active", NA, NA, NA, "Active vs Placebo"),
+#'   context = c("adjusted_mean", "adjusted_mean", NA, NA, NA, "difference"),
+#'   blank = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE)
+#' )
+#' mixed_table <- tbl_from_ard(mixed_ard, mixed_rows,
+#'   column_labels = c(placebo = "Placebo", active = "Active",
+#'     difference = "Active vs Placebo"),
+#'   cells = cell_map
+#' )
+#' mixed_table$table_body
+#'
 #' # ARD produced by tinyard can also be used directly, without reshaping.
 #' fit <- stats::lm(mpg ~ wt + am, data = datasets::mtcars)
 #' results <- ard_model(fit)
@@ -79,7 +125,8 @@
 #' @md
 #' @export
 tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
-                         stub_label = "Characteristic") {
+                         stub_label = "Characteristic",
+                         cells = NULL) {
   .ard_check_data(ard, "ard")
   ard <- as.data.frame(ard)
   problem <- .tlg_ard_problem(ard)
@@ -88,17 +135,24 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
     .ard_stop("`stub_label` must be one non-missing string.")
   }
   rows <- .tlg_custom_rows(rows)
-  columns <- .tlg_custom_columns(ard, by, column_labels)
-  templates <- lapply(seq_len(nrow(rows)), function(i) {
-    template <- rows$template[[i]]
-    parsed <- .tlg_parse_template(template, sprintf("`rows$template` in row %d", i))
-    if (all(is.na(parsed$keys)) &&
-      !(template == "" && rows$row_type[[i]] == "label")) {
-      .ard_stop("`rows$template` in row %d must include a statistic placeholder.", i)
-    }
-    parsed
-  })
-  matched <- .tlg_custom_match(ard, rows, columns, templates)
+  if (is.null(cells)) {
+    columns <- .tlg_custom_columns(ard, by, column_labels)
+    templates <- lapply(seq_len(nrow(rows)), function(i) {
+      template <- rows$template[[i]]
+      parsed <- .tlg_parse_template(template, sprintf("`rows$template` in row %d", i))
+      if (all(is.na(parsed$keys)) &&
+        !(template == "" && rows$row_type[[i]] == "label")) {
+        .ard_stop("`rows$template` in row %d must include a statistic placeholder.", i)
+      }
+      parsed
+    })
+    matched <- .tlg_custom_match(ard, rows, columns, templates)
+  } else {
+    if (!is.null(by)) .ard_stop("`by` must be NULL when `cells` is supplied.")
+    plan <- .tlg_custom_cell_plan(cells, rows, column_labels)
+    columns <- plan$columns
+    matched <- .tlg_custom_cell_match(ard, rows, plan)
+  }
   ids <- paste0("result_", seq_along(columns$levels))
   body <- rows[c("variable", "row_type", "label")]
   body[ids] <- matched$cells
@@ -106,7 +160,9 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
   meta <- list(headers = headers, Ns = numeric(),
     alignments = stats::setNames(c("l", rep("c", length(ids))), names(headers)),
     spanners = list(), footnotes = character())
-  .new_tinyard(body, ard[matched$used, , drop = FALSE], meta, list(kind = "custom"))
+  state <- list(kind = "custom")
+  if (!is.null(cells)) state$cell_map <- plan$cells
+  .new_tinyard(body, ard[matched$used, , drop = FALSE], meta, state)
 }
 
 #' Normalize the display row specification and its defaults.
@@ -179,6 +235,142 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
   list(group = group, levels = levels, labels = unname(labels))
 }
 
+#' Validate and order an explicit display-cell map.
+#' @noRd
+.tlg_custom_cell_plan <- function(cells, rows, labels) {
+  .ard_check_data(cells, "cells")
+  cells <- as.data.frame(cells)
+  required <- c("row", "column", "group_var", "group_level", "blank")
+  optional <- c("context", "strata_var", "strata_level", "template", "digits")
+  if (!nrow(cells) || !all(required %in% names(cells)) ||
+    length(setdiff(names(cells), c(required, optional)))) {
+    .ard_stop("`cells` must contain row, column, group_var, group_level, and blank.")
+  }
+  if (!.tlg_numeric_vector(cells$row) || anyNA(cells$row) ||
+    any(cells$row < 1 | cells$row > nrow(rows) | cells$row != trunc(cells$row))) {
+    .ard_stop("`cells$row` must contain valid 1-based row indexes.")
+  }
+  if (!.tlg_text_vector(cells$column) || any(!nzchar(cells$column))) {
+    .ard_stop("`cells$column` must contain nonempty display column IDs.")
+  }
+  for (key in c("group_var", "group_level",
+    intersect(optional, c("context", "strata_var", "strata_level", "template")))) {
+    if (key %in% names(cells) &&
+      !.tlg_text_vector(cells[[key]], allow_na = TRUE)) {
+      .ard_stop("`cells$%s` must be a character vector with NA allowed.", key)
+    }
+  }
+  if (!is.logical(cells$blank) || anyNA(cells$blank)) {
+    .ard_stop("`cells$blank` must contain only TRUE or FALSE.")
+  }
+  if (any(cells$blank &
+    (!is.na(cells$group_var) | !is.na(cells$group_level)))) {
+    .ard_stop("Structural blank cells must not select an ARD group key.")
+  }
+  if ("digits" %in% names(cells) &&
+    (!.tlg_numeric_vector(cells$digits) ||
+      any(cells$digits < 0 | cells$digits > 15 |
+        cells$digits != trunc(cells$digits), na.rm = TRUE))) {
+    .ard_stop("`cells$digits` must contain whole numbers from 0 to 15 or NA.")
+  }
+  columns <- unique(cells$column)
+  if (nrow(cells) != nrow(rows) * length(columns) ||
+    anyDuplicated(cells[c("row", "column")])) {
+    .ard_stop("`cells` must specify every row and column coordinate exactly once.")
+  }
+  cells$row <- as.integer(cells$row)
+  cells <- cells[order(match(cells$column, columns), cells$row), , drop = FALSE]
+  for (key in c("context", "strata_var", "strata_level")) {
+    if (!key %in% names(cells)) cells[[key]] <- rows[[key]][cells$row]
+  }
+  if (!"template" %in% names(cells)) cells$template <- NA_character_
+  cells$template[is.na(cells$template)] <- rows$template[cells$row[is.na(cells$template)]]
+  if (!"digits" %in% names(cells)) cells$digits <- NA_real_
+  cells$digits[is.na(cells$digits)] <- rows$digits[cells$row[is.na(cells$digits)]]
+  active <- !cells$blank
+  if (anyNA(cells$context[active]) || any(!nzchar(cells$context[active])) ||
+    any(!is.na(cells$strata_var[active]) & !nzchar(cells$strata_var[active])) ||
+    any(is.na(cells$strata_var[active]) & !is.na(cells$strata_level[active]))) {
+    .ard_stop("Populated `cells` need a context and valid stratum selectors.")
+  }
+  if (any(vapply(seq_len(nrow(rows)), function(r) {
+    all(cells$blank[cells$row == r])
+  }, logical(1)) & rows$row_type != "label")) {
+    .ard_stop("Only `label` rows may be entirely blank in `cells`.")
+  }
+  if (!is.null(labels)) {
+    ids <- names(labels)
+    if (!.tlg_text_vector(labels) || !length(labels) || is.null(ids) ||
+      anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids) ||
+      !setequal(ids, columns)) {
+      .ard_stop("`column_labels` must name every distinct `cells$column` exactly once.")
+    }
+    labels <- unname(labels[match(columns, ids)])
+  } else {
+    labels <- columns
+  }
+  list(
+    cells = cells,
+    columns = list(levels = columns, labels = unname(labels))
+  )
+}
+
+#' Resolve exact keys and format cells from an explicit map.
+#' @noRd
+.tlg_custom_cell_match <- function(ard, rows, plan) {
+  cells <- plan$cells
+  active <- which(!cells$blank)
+  templates <- lapply(active, function(i) {
+    template <- cells$template[i]
+    parsed <- .tlg_parse_template(template, sprintf(
+      "`cells$template` at row %d, column `%s`",
+      cells$row[i], cells$column[i]
+    ))
+    if (all(is.na(parsed$keys))) {
+      .ard_stop("A populated cell at row %d, column `%s` needs a statistic placeholder.",
+        cells$row[i], cells$column[i])
+    }
+    parsed
+  })
+  keys <- lapply(templates, function(parsed) parsed$keys[!is.na(parsed$keys)])
+  cell_id <- rep(active, lengths(keys))
+  row <- cells$row[cell_id]
+  required <- rows[row, c("strata_var", "strata_level", "variable", "context"),
+    drop = FALSE]
+  for (key in c("strata_var", "strata_level", "context")) {
+    required[[key]] <- cells[[key]][cell_id]
+  }
+  required$stat_name <- as.character(unlist(keys, use.names = FALSE))
+  required$group_var <- cells$group_var[cell_id]
+  required$group_level <- cells$group_level[cell_id]
+  matched <- match(.ard_keys(required), .ard_keys(ard))
+  if (anyNA(matched)) {
+    bad <- which(is.na(matched))[[1L]]
+    cell <- cell_id[bad]
+    .ard_stop("Missing statistic `%s` for row %d, column `%s`.",
+      required$stat_name[bad], cells$row[cell], cells$column[cell])
+  }
+  formatted <- .tlg_custom_values(
+    ard[matched, , drop = FALSE], cells$digits[cell_id]
+  )
+  tokens <- split(seq_along(cell_id), factor(cell_id, levels = active))
+  values <- rep("", nrow(cells))
+  for (i in active) {
+    tokens_i <- tokens[[match(i, active)]]
+    values[i] <- .tlg_fill_template(
+      templates[[match(i, active)]], formatted[tokens_i]
+    )
+  }
+  display <- lapply(seq_along(plan$columns$levels), function(j) {
+    column <- plan$columns$levels[j]
+    out <- rep("", nrow(rows))
+    use <- which(cells$column == column)
+    out[cells$row[use]] <- values[use]
+    out
+  })
+  list(cells = display, used = sort(unique(matched)))
+}
+
 #' Resolve full result keys once, then assemble the display cells.
 #' @noRd
 .tlg_custom_match <- function(ard, rows, columns, templates) {
@@ -199,12 +391,16 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
     .ard_stop("Missing statistic `%s` for row %d (%s), column %d (%s).",
       required$stat_name[bad], r, rows$label[r], j[bad], columns$labels[j[bad]])
   }
-  formatted <- .tlg_custom_values(ard[matched, , drop = FALSE], rows$digits[row[i]])
+  formatted <- .tlg_custom_values(
+    ard[matched, , drop = FALSE], rows$digits[row[i]]
+  )
   text <- matrix(formatted, nrow = length(row), ncol = length(columns$levels))
   tokens <- split(seq_along(row), factor(row, levels = seq_len(nrow(rows))))
   cells <- lapply(seq_along(columns$levels), function(col) {
     vapply(seq_along(templates), function(r) {
-      .tlg_fill_template(templates[[r]], text[tokens[[r]], col])
+      value <- text[tokens[[r]], col]
+      if (length(value) && all(is.na(value))) return("")
+      .tlg_fill_template(templates[[r]], value)
     }, character(1))
   })
   list(cells = cells, used = sort(unique(matched)))

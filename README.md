@@ -184,6 +184,9 @@ as_tinytable(efficacy_table)
 The table keeps the matched results at full precision in `efficacy_table$ard`
 for QC and supports the same display verbs and RTF export as other tables.
 To render later, save both the ARD and its layout.
+For a table that combines arm results, treatment contrasts, or global tests,
+use `cells` to map each display cell to its exact ARD key; explicitly mark
+structural blanks while leaving missing requested results as errors.
 
 ## Safety and laboratory tables
 

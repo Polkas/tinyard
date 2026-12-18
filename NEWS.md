@@ -1,6 +1,8 @@
 # tinyard 0.3.4.9000
 
 * Add `tbl_from_ard()` to render custom layouts from precomputed numeric ARD.
+  Its optional `cells` map supports mixed arm, contrast, global-test, and
+  structurally blank cells while keeping missing requested results as errors.
 * Add the base-R Brunner-Munzel test (`"brunner.munzel"`) to `add_p()` for
   two-arm stochastic superiority comparisons without equal-shape assumptions,
   and document that `"fisher.test"` gives the Fisher-Freeman-Halton test for

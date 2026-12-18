@@ -144,6 +144,47 @@ in small groups; review them before sharing.
 See the [ARD and QC guide](vignettes/ard-qc.Rmd#save-an-analysis-and-reuse-its-results)
 for details.
 
+## Render your own results
+
+Use `tbl_from_ard()` to display results you computed elsewhere. This example
+puts mock adjusted means and 95% confidence limits into a plain data frame,
+then shows them side by side by treatment arm. No tinyard analysis function or
+subject-level data is needed.
+
+```r
+library(tinyard)
+
+# One ARD row per statistic and treatment arm; keep the numeric precision.
+efficacy_ard <- data.frame(
+  group_var = "TRT01P",
+  group_level = rep(c("Placebo", "Active"), each = 3L),
+  strata_var = NA_character_,
+  strata_level = NA_character_,
+  variable = "CHG",
+  variable_label = "Change from baseline",
+  context = "adjusted_mean",
+  stat_name = c("estimate", "ci_low", "ci_high"),
+  stat_label = c("Adjusted mean", "Lower 95% limit", "Upper 95% limit"),
+  stat_value = c(-1.237, -2.482, 0.008, -3.568, -4.792, -2.344),
+  fmt_fn = "decimal"
+)
+
+# The layout controls what is displayed, not what is calculated.
+layout <- data.frame(
+  variable = "CHG",
+  context = "adjusted_mean",
+  label = "Adjusted mean change (95% CI)",
+  template = "{estimate} ({ci_low}, {ci_high})",
+  digits = 1L
+)
+efficacy_table <- tbl_from_ard(efficacy_ard, layout, by = "TRT01P")
+as_tinytable(efficacy_table)
+```
+
+The table keeps the matched results at full precision in `efficacy_table$ard`
+for QC and supports the same display verbs and RTF export as other tables.
+To render later, save both the ARD and its layout.
+
 ## Safety and laboratory tables
 
 `tbl_ae()` counts subjects with treatment-emergent adverse events by system

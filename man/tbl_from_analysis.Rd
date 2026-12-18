@@ -75,5 +75,5 @@ select results for presentation. Keep source versions, analysis
 filters and denominator provenance in a separate audit manifest.
 }
 \seealso{
-\code{\link[=analyze_summary]{analyze_summary()}}, \code{\link[=analyze_ae]{analyze_ae()}}, \code{\link[=analyze_lab_shift]{analyze_lab_shift()}}
+\code{\link[=analyze_summary]{analyze_summary()}}, \code{\link[=analyze_ae]{analyze_ae()}}, \code{\link[=analyze_lab_shift]{analyze_lab_shift()}}, \code{\link[=tbl_from_ard]{tbl_from_ard()}}
 }

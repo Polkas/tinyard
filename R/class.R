@@ -2,7 +2,8 @@
 #'
 #' An S4 object that keeps numeric analysis results separate from the table's
 #' display data and metadata. Create objects from a saved analysis with
-#' \code{\link{tbl_from_analysis}}, directly from data with
+#' \code{\link{tbl_from_analysis}}, from precomputed ARD with
+#' \code{\link{tbl_from_ard}}, directly from data with
 #' \code{\link{tbl_summary}}, \code{\link{tbl_ae}}, or
 #' \code{\link{tbl_lab_shift}}, and combine them with
 #' \code{\link{tbl_stack}}.
@@ -263,7 +264,7 @@ methods::setClass(
 
 #' Table kinds assigned by tinyard constructors (`state$kind`).
 #' @noRd
-.tlg_state_kinds <- c("summary", "analysis_summary", "ae", "lab_shift", "stack")
+.tlg_state_kinds <- c("summary", "analysis_summary", "ae", "lab_shift", "stack", "custom")
 
 #' Check the structure of the private verb state.
 #' @noRd

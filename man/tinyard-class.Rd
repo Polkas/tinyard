@@ -29,7 +29,8 @@ an error. \code{show} prints the table and invisibly returns \code{NULL}.
 \description{
 An S4 object that keeps numeric analysis results separate from the table's
 display data and metadata. Create objects from a saved analysis with
-\code{\link{tbl_from_analysis}}, directly from data with
+\code{\link{tbl_from_analysis}}, from precomputed ARD with
+\code{\link{tbl_from_ard}}, directly from data with
 \code{\link{tbl_summary}}, \code{\link{tbl_ae}}, or
 \code{\link{tbl_lab_shift}}, and combine them with
 \code{\link{tbl_stack}}.

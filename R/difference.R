@@ -238,6 +238,9 @@ add_difference <- function(x, reference = NULL, conf.level = 0.95,
                                     method = "wald") {
   .tlg_assert(x)
   state <- x@state
+  if (identical(state$kind, "custom")) {
+    .ard_stop("`add_difference()` is not supported on `tbl_from_ard()` results.")
+  }
   if (identical(state$kind, "analysis_summary")) {
     stop("`add_difference()` is not supported on `tbl_from_analysis()` results.",
       call. = FALSE

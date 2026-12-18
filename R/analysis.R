@@ -209,7 +209,7 @@ print.tinyard_analysis <- function(x, ...) {
 #'   Its ARD contains the results for the selected variables and columns.
 #'   To change the analysis, call the corresponding analysis function again
 #'   on the input data.
-#' @seealso [analyze_summary()], [analyze_ae()], [analyze_lab_shift()]
+#' @seealso [analyze_summary()], [analyze_ae()], [analyze_lab_shift()], [tbl_from_ard()]
 #' @md
 #' @export
 tbl_from_analysis <- function(analysis, include = NULL, label = NULL,

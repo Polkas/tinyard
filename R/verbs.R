@@ -3,6 +3,9 @@
 .tlg_summary_state <- function(x, verb, grouped = FALSE) {
   .tlg_assert(x)
   state <- x@state
+  if (identical(state$kind, "custom")) {
+    .ard_stop("`%s()` requires source data and cannot modify a `tbl_from_ard()` result.", verb)
+  }
   if (identical(state$kind, "analysis_summary")) {
     stop(sprintf(
       "`%s()` requires source data and cannot modify a `tbl_from_analysis()` result.",

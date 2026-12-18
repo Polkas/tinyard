@@ -29,7 +29,8 @@ tab
 ```
 
 This is the demographics table in the README gallery. The example uses
-actual treatment and explicitly selects the ITT population. You can set
+actual treatment, which matches planned treatment in this synthetic dataset,
+and explicitly selects the ITT population. You can set
 display labels with `label`; otherwise the builder uses each variable's
 `label` attribute when present.
 
@@ -100,7 +101,7 @@ the follow-up time for an event-rate analysis.
 duration <- adex[adex$PARAMCD == "TRTDUR" & adex$SAFFL == "Y", ]
 exposure_analysis <- analyze_summary(duration,
   by = "TRT01A", include = "AVAL", label = c(AVAL = "Treatment duration (days)"),
-  overall = TRUE
+  overall = TRUE, p = TRUE
 )
 exposure <- tbl_from_analysis(exposure_analysis,
   statistic = list(AVAL = c("Median (Q1, Q3)" = "{median} ({q25}, {q75})",

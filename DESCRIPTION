@@ -1,10 +1,14 @@
 Package: tinyard
 Type: Package
 Title: Clinical Trial Tables with Auditable Analysis Results
-Version: 0.3.4
-Authors@R: person("Maciej", "Nasinski",
-    email = "nasinski.maciej@gmail.com", role = c("aut", "cre"),
-    comment = c(ORCID = "0000-0001-5236-8040"))
+Version: 0.3.4.9000
+Authors@R: c(
+    person("Maciej", "Nasinski",
+        email = "nasinski.maciej@gmail.com", role = c("aut", "cre"),
+        comment = c(ORCID = "0000-0001-5236-8040")),
+    person("Adrian", "Olszewski",
+        email = "aolszewski@2kmm.pl", role = "ctb")
+    )
 Description: Builds clinical trial summary tables from data organized to the
     Clinical Data Interchange Standards Consortium (CDISC) Analysis Data
     Model (ADaM) <https://www.cdisc.org/standards/foundational/adam>. Every

@@ -122,6 +122,95 @@ expect_test(
   )
 )
 
+# Brunner-Munzel against brunnermunzel::brunnermunzel.test() on the
+# Brunner and Munzel (2000) pain-score example.
+bm <- data.frame(
+  arm = rep(c("x", "y"), c(14, 11)),
+  score = c(
+    1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 1, 1,
+    3, 3, 4, 3, 1, 2, 3, 1, 1, 5, 4
+  )
+)
+bm_ref <- c(two.sided = 0.0057862086661514597, less = 0.0028931043330757298,
+  greater = 0.99710689566692423)
+for (alt in names(bm_ref)) {
+  res <- run_test(bm, "arm", "score",
+    list(method = "brunner.munzel", alternative = alt))
+  expect_equal(res$p.value, bm_ref[[alt]], tolerance = 1e-10)
+  expect_equal(res$statistic, 3.1374674823029509, tolerance = 1e-10)
+  expect_equal(res$parameter, 17.682841979481548, tolerance = 1e-10)
+  expect_identical(res$method, "Brunner-Munzel test")
+}
+# Non-overlapping arms have zero variance; the error names the test.
+expect_error(
+  run_test(data.frame(arm = rep(c("a", "b"), each = 3), score = 1:6),
+    "arm", "score", "brunner.munzel"),
+  "^`brunner.munzel` for `score` by `arm`: Brunner-Munzel variance is zero"
+)
+expect_error(
+  run_test(data.frame(arm = rep(c("a", "b"), each = 3), score = 1),
+    "arm", "score", "brunner.munzel"),
+  "Brunner-Munzel variance is zero"
+)
+
+# Missing responses and missing arms are dropped before the test.
+bm_na <- rbind(bm, data.frame(
+  arm = c("x", "y", NA, NA),
+  score = c(NA, NA, 1, 5)
+))
+res <- run_test(bm_na, "arm", "score", "brunner.munzel")
+expect_equal(res$p.value, bm_ref[["two.sided"]], tolerance = 1e-10)
+expect_equal(res$statistic, 3.1374674823029509, tolerance = 1e-10)
+expect_equal(res$parameter, 17.682841979481548, tolerance = 1e-10)
+
+# Reversing the arm order swaps x and y; reference is
+# brunnermunzel.test(y, x, alternative = "greater").
+bm_rev <- transform(bm, arm = factor(arm, levels = c("y", "x")))
+res <- run_test(bm_rev, "arm", "score",
+  list(method = "brunner.munzel", alternative = "greater"))
+expect_equal(res$p.value, 0.0028931043330757298, tolerance = 1e-10)
+expect_equal(res$statistic, -3.1374674823029509, tolerance = 1e-10)
+expect_equal(res$parameter, 17.682841979481548, tolerance = 1e-10)
+expect_identical(res$alternative, "greater")
+
+# One constant arm overlapping a varying arm stays finite; reference is
+# brunnermunzel.test(c(2, 2, 2, 2), c(1, 2, 3, 4, 5, 3)).
+bm_const <- data.frame(
+  arm = rep(c("x", "y"), c(4, 6)),
+  score = c(2, 2, 2, 2, 1, 2, 3, 4, 5, 3)
+)
+bm_const_ref <- c(two.sided = 0.20311066372005465,
+  less = 0.10155533186002733, greater = 0.8984446681399727)
+for (alt in names(bm_const_ref)) {
+  res <- run_test(bm_const, "arm", "score",
+    list(method = "brunner.munzel", alternative = alt))
+  expect_equal(res$p.value, bm_const_ref[[alt]], tolerance = 1e-10)
+  expect_equal(res$statistic, 1.4638501094228, tolerance = 1e-10)
+  expect_equal(res$parameter, 5, tolerance = 1e-10)
+}
+
+# The internal estimate is P(X < Y) + P(X = Y) / 2 (brunnermunzel: 0.78896).
+bm_htest <- tinyard:::.tlg_brunner_munzel(
+  bm$score[bm$arm == "x"], bm$score[bm$arm == "y"]
+)
+expect_equal(unname(bm_htest$estimate), 0.78896103896103897,
+  tolerance = 1e-10)
+
+expect_error(
+  run_test(bm, "arm", "score",
+    list(method = "brunner.munzel", paired = TRUE, pair = "arm")),
+  "Paired analyses are supported only"
+)
+expect_error(
+  run_test(bm, "arm", "score", list(method = "brunner.munzel", exact = TRUE)),
+  "Unsupported option\\(s\\): exact"
+)
+expect_error(
+  run_test(data.frame(arm = c("x", "y", "y"), score = c(1, 2, 3)),
+    "arm", "score", "brunner.munzel"),
+  "Each arm needs at least two observations"
+)
+
 # Changing the arm order reverses x and y, not just the display columns.
 reversed <- transform(dat,
   arm = factor(arm, levels = c("A", "B", "C", "Unused"))
@@ -432,6 +521,7 @@ expect_error(
   run_test(dat, "arm", "score", "not-a-test"),
   paste(
     "Unknown test ID. Use one of: t.test, student, wilcox.test,",
+    "brunner.munzel,",
     "kruskal.test, oneway.test, mantelhaen.test, chisq.test, fisher.test."
   ),
   fixed = TRUE

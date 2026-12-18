@@ -7,10 +7,17 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+Tests are opt-in. Whether a table reports p-values, and which test it uses,
+follows the protocol, statistical analysis plan, and sponsor standards. Some
+reporting guidelines, such as
+[CONSORT 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11995452/#sec135),
+recommend descriptive baseline summaries for randomized trials; tinyard
+supports either approach.
+
 `analyze_summary(p = TRUE)` computes one p-value per variable for reuse.
 For on-demand testing on a grouped `tbl_summary()`, use `add_p()`. Both
-use the same test engine. The
-continuous default is Welch's t-test for two arms and Welch's one-way ANOVA
+are opt-in and use the same test engine. The continuous default is Welch's
+t-test for two arms and Welch's one-way ANOVA
 (`oneway.test`) for more; the categorical default is Fisher's exact test. The
 examples use the synthetic `adsl` safety population (`SAFFL == "Y"`, three
 arms). Row subsetting drops the `label` attributes, so they are passed back.
@@ -41,10 +48,14 @@ tested2$meta$footnotes
 
 ## Choosing a test and its options
 
+Choose a test to match the study design, the question, and the assumptions;
+the built-in defaults are not recommendations for every analysis.
+
 IDs are `"t.test"` (Welch), `"student"` (pooled variance), `"wilcox.test"`,
 `"kruskal.test"` (Kruskal-Wallis), `"oneway.test"` (Welch one-way ANOVA),
 `"mantelhaen.test"` (Cochran-Mantel-Haenszel, with a `strata` column option),
-`"chisq.test"` and `"fisher.test"`: one ID for all variables, or a named
+`"brunner.munzel"`, `"chisq.test"` and `"fisher.test"` (Fisher-Freeman-Halton
+beyond 2 x 2): one ID for all variables, or a named
 selection such as `c(AGE = "student")`. Pass options with a per-variable list:
 
 ```{r}
@@ -60,6 +71,19 @@ kw <- analyze_summary(saf, by = "TRT01A", include = vars, label = labels,
   p = TRUE, test = c(AGE = "kruskal.test")) |> tbl_from_analysis()
 bad <- list(AGEGR1 = list(method = "fisher.test", alternative = "less"))
 tryCatch(add_p(tab2, test = bad), error = conditionMessage)
+```
+
+Rank tests address stochastic superiority, not means or medians in general.
+`"brunner.munzel"` (Brunner and Munzel, 2000) estimates per-arm rank variances
+with Welch-Satterthwaite degrees of freedom, so it does not assume equal
+distribution shapes as the rank-sum test does. Its t approximation can be
+unreliable with fewer than about 10 observations per arm:
+
+```{r}
+bm <- add_p(tab2, test = list(AGE = "brunner.munzel"))
+subset(bm$ard, context == "test",
+  c(variable, stat_name, stat_value))
+bm$meta$footnotes
 ```
 
 Unknown options, `paired = TRUE`, and a `var.equal` that contradicts the ID are

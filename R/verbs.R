@@ -122,12 +122,14 @@
 #'   with the overall analysis population size.
 #' @param test A common test ID or a named selection by variable. Test IDs
 #'   are \code{"t.test"} (Welch), \code{"student"} (pooled-variance
-#'   t-test), \code{"wilcox.test"} (rank-sum), \code{"kruskal.test"}
+#'   t-test), \code{"wilcox.test"} (rank-sum), \code{"brunner.munzel"}
+#'   (Brunner-Munzel), \code{"kruskal.test"}
 #'   (Kruskal-Wallis rank-sum), \code{"oneway.test"} (Welch one-way
 #'   analysis of means), \code{"mantelhaen.test"} (Cochran-Mantel-Haenszel),
 #'   \code{"chisq.test"} (Pearson chi-squared; see Details for the
 #'   continuity correction), and \code{"fisher.test"} (Fisher's
-#'   exact test). For paired continuous data, \code{"t.test"} and
+#'   exact test; Fisher-Freeman-Halton for tables larger than 2-by-2).
+#'   For paired continuous data, \code{"t.test"} and
 #'   \code{"wilcox.test"} also accept \code{paired = TRUE} and a \code{pair}
 #'   option naming the explicit subject/pair identifier column. A
 #'   per-variable list may specify the ID as \code{method} along with options
@@ -150,6 +152,10 @@
 #' \code{add_n()} reports non-missing observation counts. Neither includes
 #' records missing the grouping variable when the table is grouped.
 #'
+#' Tests are opt-in. Whether a table reports p-values, and which test it
+#' uses, follows the protocol, statistical analysis plan, and sponsor
+#' standards.
+#'
 #' \code{add_p()} defaults to Welch's t-test for continuous variables
 #' (Welch's one-way ANOVA, \code{oneway.test}, with more than two arms) and
 #' Fisher's exact test for categorical variables. Unlike \pkg{gtsummary},
@@ -166,6 +172,16 @@
 #' absent from either arm are errors. Pairs with a missing response in either
 #' arm are excluded as a complete pair. The first and second treatment arms
 #' follow the grouped table's arm order.
+#' The Brunner-Munzel test (base R; Brunner and Munzel, 2000) needs at
+#' least two observations per arm and accepts only \code{alternative}. It
+#' tests stochastic equality, \eqn{P(X < Y) + P(X = Y)/2 = 1/2}, using
+#' rank-based variance estimates per arm and Welch-Satterthwaite degrees of
+#' freedom, so unlike the rank-sum test it does not assume equal
+#' distribution shapes. Neither test compares means or medians in general.
+#' \code{"greater"} means the first arm tends to exceed the second. Arms
+#' without overlap make its variance estimate zero and the test fails. Its
+#' t approximation can be unreliable with fewer than about 10 observations
+#' per arm, where a permutation version is recommended.
 #' The Kruskal-Wallis test needs at least two such groups and compares all
 #' of them at once, with the tie correction of \code{stats::kruskal.test()};
 #' it accepts no options. The Welch one-way analysis of means

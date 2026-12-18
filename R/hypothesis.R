@@ -1,7 +1,10 @@
 # Hypothesis test registry: one entry per test ID.
 #
 # To add a test, append one entry below:
-#   fun:    name of the exported stats function to call.
+#   fun:    name of the exported stats function to call, or of an
+#           internal tinyard function when `internal = TRUE`.
+#   internal: optional; TRUE looks `fun` up in the tinyard namespace and
+#           takes the user-settable options from its own formals.
 #   design: a key of `.tlg_test_designs`; it builds the data arguments of
 #           the call from the analysis population and fixes whether the
 #           response is "continuous" or "categorical" (see
@@ -10,8 +13,8 @@
 #           (`.tlg_design_options`, for example `strata`).
 #   fixed:  options the ID pins (for example `var.equal`); users may not
 #           override them.
-# Users may set the other formals of the stats function (its default S3
-# method when one exists), except those the design supplies and
+# Users may set the other formals of the function (for a stats function, its
+# default S3 method when one exists), except those the design supplies and
 # `.tlg_test_reserved`; `seed` is added when `simulate.p.value` is a formal.
 # Then document the ID in the roxygen help for add_p() and add a test against
 # base R in tests/tinytest/test-hypothesis.R.
@@ -27,6 +30,10 @@
   wilcox.test = list(
     fun = "wilcox.test", design = "two_sample",
     fixed = list()
+  ),
+  brunner.munzel = list(
+    fun = ".tlg_brunner_munzel", design = "two_sample",
+    fixed = list(), internal = TRUE
   ),
   kruskal.test = list(
     fun = "kruskal.test", design = "k_sample",
@@ -259,13 +266,17 @@
     ), call. = FALSE)
   }
 
-  stats_ns <- asNamespace("stats")
-  fun <- getExportedValue("stats", spec$fun)
-  formal_fun <- utils::getS3method(spec$fun, "default",
-    optional = TRUE,
-    envir = stats_ns
-  )
-  if (is.null(formal_fun)) formal_fun <- fun
+  if (isTRUE(spec$internal)) {
+    fun <- get(spec$fun, envir = asNamespace("tinyard"))
+    formal_fun <- fun
+  } else {
+    fun <- getExportedValue("stats", spec$fun)
+    formal_fun <- utils::getS3method(spec$fun, "default",
+      optional = TRUE,
+      envir = asNamespace("stats")
+    )
+    if (is.null(formal_fun)) formal_fun <- fun
+  }
   for (name in names(spec$fixed)) {
     supplied <- options[[name]]
     if (!is.null(supplied) && !identical(supplied, spec$fixed[[name]])) {
@@ -385,4 +396,89 @@
     fail("No finite p-value and statistic; the data may be degenerate.")
   }
   out
+}
+
+#' Brunner-Munzel test for the nonparametric Behrens-Fisher problem
+#'
+#' Tests stochastic equality, \eqn{H_0: p = 1/2}, where
+#' \eqn{p = P(X < Y) + P(X = Y)/2}, without assuming equal variances or
+#' distribution shapes in the two arms. Matches
+#' \code{brunnermunzel::brunnermunzel.test()}.
+#'
+#' With \eqn{R_{ik}} the midrank of observation \eqn{k} of arm \eqn{i} in
+#' the pooled sample, \eqn{W_{ik}} its midrank within arm \eqn{i}, and
+#' \eqn{\bar{R}_i} the mean pooled rank of arm \eqn{i}:
+#' \itemize{
+#'   \item Estimate: \eqn{\hat{p} = (\bar{R}_2 - (n_2 + 1)/2) / n_1}.
+#'   \item Rank variances: \eqn{S_i^2 = \sum_k (R_{ik} - W_{ik} -
+#'     \bar{R}_i + (n_i + 1)/2)^2 / (n_i - 1)}.
+#'   \item Statistic: \eqn{W = n_1 n_2 (\bar{R}_2 - \bar{R}_1) /
+#'     ((n_1 + n_2) \sqrt{n_1 S_1^2 + n_2 S_2^2})}.
+#'   \item Welch-Satterthwaite degrees of freedom:
+#'     \eqn{\nu = (n_1 S_1^2 + n_2 S_2^2)^2 / ((n_1 S_1^2)^2 / (n_1 - 1) +
+#'     (n_2 S_2^2)^2 / (n_2 - 1))}.
+#'   \item p-value: \eqn{W} is compared with a t distribution on
+#'     \eqn{\nu} degrees of freedom.
+#' }
+#' \eqn{\hat{p} > 1/2} (positive \eqn{W}) means \code{y} tends to exceed
+#' \code{x}. As in \code{wilcox.test()}, \code{"greater"} means \code{x}
+#' tends to exceed \code{y} and \code{"less"} means \code{y} tends to
+#' exceed \code{x}. Zero pooled rank variance (arms that do not overlap, or
+#' are both constant) is an error. The t approximation can be unreliable
+#' with fewer than about 10 observations per arm; Neubert and Brunner (2007)
+#' give a studentized permutation version, which is not implemented.
+#'
+#' The estimate stays in the htest object; \code{.tlg_test()} stores only
+#' the p-value, statistic and degrees of freedom in the ARD.
+#'
+#' @param x,y Finite numeric responses of the first and second arm, each
+#'   with at least two observations.
+#' @param alternative \code{"two.sided"}, \code{"less"} or
+#'   \code{"greater"}.
+#' @returns An \code{htest} object with \code{statistic} (t),
+#'   \code{parameter} (df), \code{p.value}, \code{estimate},
+#'   \code{alternative} and \code{method}.
+#' @references
+#' Brunner, E. and Munzel, U. (2000). The nonparametric Behrens-Fisher
+#' problem: asymptotic theory and a small-sample approximation.
+#' \emph{Biometrical Journal}, 42(1), 17--25.
+#' \doi{10.1002/(SICI)1521-4036(200001)42:1<17::AID-BIMJ17>3.0.CO;2-U}
+#'
+#' Neubert, K. and Brunner, E. (2007). A studentized permutation test for
+#' the non-parametric Behrens-Fisher problem. \emph{Computational
+#' Statistics & Data Analysis}, 51(10), 5192--5204.
+#' \doi{10.1016/j.csda.2006.05.024}
+#' @noRd
+.tlg_brunner_munzel <- function(x, y,
+                                alternative = c("two.sided", "less", "greater")) {
+  alternative <- match.arg(alternative)
+  n1 <- length(x)
+  n2 <- length(y)
+  if (n1 < 2L || n2 < 2L) stop("Each arm needs at least two observations.")
+  r <- rank(c(x, y))
+  r1 <- r[seq_len(n1)]
+  r2 <- r[n1 + seq_len(n2)]
+  m1 <- mean(r1)
+  m2 <- mean(r2)
+  v1 <- sum((r1 - rank(x) - m1 + (n1 + 1) / 2)^2) / (n1 - 1)
+  v2 <- sum((r2 - rank(y) - m2 + (n2 + 1) / 2)^2) / (n2 - 1)
+  se <- sqrt(n1 * v1 + n2 * v2)
+  if (!(se > 0)) {
+    stop("Brunner-Munzel variance is zero; the arms do not overlap or are ",
+      "constant.",
+      call. = FALSE
+    )
+  }
+  statistic <- n1 * n2 * (m2 - m1) / (n1 + n2) / se
+  df <- se^4 / ((n1 * v1)^2 / (n1 - 1) + (n2 * v2)^2 / (n2 - 1))
+  p <- switch(alternative,
+    two.sided = 2 * stats::pt(-abs(statistic), df),
+    less = stats::pt(statistic, df, lower.tail = FALSE),
+    greater = stats::pt(statistic, df)
+  )
+  structure(list(
+    statistic = c(t = statistic), parameter = c(df = df), p.value = p,
+    estimate = c("P(X<Y)+.5*P(X=Y)" = (m2 - (n2 + 1) / 2) / n1),
+    alternative = alternative, method = "Brunner-Munzel test"
+  ), class = "htest")
 }

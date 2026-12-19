@@ -1,0 +1,33 @@
+// Regenerate: dot -Tpng -Gdpi=144 data-raw/readme-workflow.dot -o man/figures/readme-workflow.png
+digraph workflow {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.35, ranksep=0.45]
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13,
+        color="#9AA9B5", fillcolor="#F4F7F9", fontcolor="#203440", margin="0.18,0.12"]
+  edge [color="#738895", arrowsize=0.7]
+
+  data [label="Start with clinical data"]
+  results [label="Or start with your own\ncalculated results"]
+  analysis [label="Calculate results\ne.g. ard_summary()", fillcolor="#E7F2F1"]
+  custom [label="Prepare results\nard_custom()", fillcolor="#E7F2F1"]
+  builtin_ard [label="Unrounded results (ARD)", fillcolor="#E8EFF8"]
+  custom_ard [label="Unrounded custom results (ARD)", fillcolor="#E8EFF8"]
+  builder [label="Build a table\ne.g. tbl_summary()", fillcolor="#E7F2F1"]
+  layout [label="Build a table with your layout\ntbl_from_ard()", fillcolor="#E7F2F1"]
+  qc [label="Optionally save and\nindependently check results", fillcolor="#FFF8E8"]
+  table [label="Your clinical table", fillcolor="#E8EFF8"]
+  rtf [label="Save as RTF\nas_rtf()"]
+  other [label="Convert with as_tinytable(), then save\nas HTML, LaTeX, Typst or Word"]
+
+  { rank=same; data; results }
+  { rank=same; analysis; custom }
+  { rank=same; builtin_ard; custom_ard; qc }
+  { rank=same; builder; layout }
+  { rank=same; rtf; other }
+
+  data -> analysis -> builtin_ard -> builder -> table
+  results -> custom -> custom_ard -> layout -> table
+  builtin_ard -> qc [style=dashed, constraint=false]
+  custom_ard -> qc [style=dashed, constraint=false]
+  table -> rtf
+  table -> other
+}

@@ -7,6 +7,7 @@
 ^tinyard\.Rcheck$
 ^data-raw$
 ^man/figures/readme-(gallery\.gif|demographics\.png|safety\.png)$
+^man/figures/readme-workflow\.png$
 ^cran-comments\.md$
 ^_pkgdown\.yml$
 ^docs$

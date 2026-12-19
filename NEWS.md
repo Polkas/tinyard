@@ -1,3 +1,8 @@
+# tinyard 0.5.1.9000
+
+* Update the documentation, including a README workflow diagram, a clinical
+  table gallery, and guidance for displaying custom results.
+
 # tinyard 0.5.1
 
 * Display fixes from user acceptance testing: RTF keeps stratum and

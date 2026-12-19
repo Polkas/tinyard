@@ -1,0 +1,226 @@
+---
+title: "Clinical table gallery"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Clinical table gallery}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+<style>
+@media (min-width: 1200px) {
+  .template-article.container { max-width: 95%; }
+  .template-article #main { max-width: none; }
+}
+#main div.container { overflow-x: auto; }
+#main table.tinytable thead th { white-space: nowrap; }
+</style>
+
+These examples show joint groups, strata, pooled results, safety summaries,
+and custom layouts. Each table is built from unrounded Analysis Results Data
+(ARD); the table builder formats those results without recalculating them.
+The data below are synthetic and the examples are illustrative, not clinical
+analysis specifications.
+
+## Example data
+
+The package includes synthetic ADaM-style datasets (`?adam`). Start with
+the safety population from ADSL. Relabel sex for display, without changing
+the shipped data. See the [ARD and QC guide](ard-qc.html) for independent
+checks of analysis results.
+
+```{r}
+library(tinyard)
+population <- adsl[adsl$SAFFL == "Y", ]
+population$SEX <- factor(population$SEX, levels = c("F", "M"),
+  labels = c("Female", "Male"))
+```
+
+## Joint groups, two strata, and an overall column
+
+Summarise systolic and diastolic blood pressure from ADVS for safety
+subjects. Treatment and sex form joint groups; parameter and visit create
+nested blocks. The overall column pools groups **within each stratum**.
+The separate `N` column shows non-missing observations.
+
+```{r}
+vitals <- advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ]
+vitals <- merge(vitals, population[c("USUBJID", "SEX")], by = "USUBJID")
+summary_ard <- ard_summary(vitals,
+  by = c("TRT01A", "SEX"), strata = c("PARAM", "AVISIT"),
+  variables = "AVAL", label = c(AVAL = "Blood pressure (mmHg)"),
+  overall = TRUE, n = TRUE
+)
+summary_table <- tbl_summary(summary_ard, overall_last = TRUE) |>
+  add_title("Blood pressure by treatment, sex, parameter and visit")
+as_tinytable(summary_table)
+```
+
+## Adjusted treatment effects by visit and site
+
+Select observed ADAS-Cog records in the efficacy population with the ADQS
+analysis flag. Fit a separate ANCOVA for each post-baseline visit and site,
+adjusting for baseline. The table shows least-squares means and differences
+from Placebo with 90% confidence intervals.
+
+```{r}
+efficacy <- adsl[adsl$EFFFL == "Y", c("USUBJID", "SEX", "SITEID")]
+efficacy$SEX <- factor(efficacy$SEX, levels = c("F", "M"),
+  labels = c("Female", "Male"))
+observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+observed <- merge(observed, efficacy, by = "USUBJID")
+ancova_ard <- ard_ancova(observed, by = "TRT01P",
+  strata = c("AVISIT", "SITEID"), response = "CHG",
+  covariates = "BASE", reference = "Placebo", conf.level = 0.90
+)
+ancova_table <- tbl_ancova(ancova_ard, digits = 1) |>
+  add_title("ADAS-Cog change from baseline by visit and site")
+as_tinytable(ancova_table)
+```
+
+These are separate complete-case models, not a repeated-measures model.
+The intervals and p-values are not adjusted for multiplicity.
+
+## Adverse events by sex
+
+Select treatment-emergent ADAE records for safety subjects. ADSL supplies
+group membership, sex, and denominators, including subjects without events.
+Each subject is counted once per event category, even with repeated records.
+
+```{r}
+teae <- adae[adae$SAFFL == "Y" & adae$TRTEMFL == "Y", ]
+ae_ard <- ard_ae(teae, population,
+  by = "TRT01A", strata = "SEX", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", difference = TRUE,
+  reference = "Placebo"
+)
+ae_table <- tbl_ae(ae_ard, difference_digits = 1) |>
+  add_title("Treatment-emergent adverse events by sex")
+as_tinytable(ae_table)
+```
+
+The differences compare each active arm with Placebo within each sex
+stratum. The ARD retains the unrounded counts, percentages, and differences.
+
+## Laboratory shifts by sex
+
+Compare ADLB baseline and Week 8 ALT categories by treatment, with a block
+for each sex. Missing values are shown separately; percentages use the
+full safety population in each group.
+
+```{r}
+laboratory <- adlb[adlb$SAFFL == "Y" & adlb$PARAMCD == "ALT" &
+  adlb$AVISIT == "Week 8", ]
+shift_ard <- ard_lab_shift(laboratory, population,
+  by = "TRT01A", strata = "SEX", subject = "USUBJID",
+  parameter = "PARAMCD", baseline = "BNRIND", post_baseline = "ANRIND",
+  categories = c("LOW", "NORMAL", "HIGH")
+)
+shift_table <- tbl_lab_shift(shift_ard) |>
+  add_title("ALT category shifts at Week 8 by sex")
+as_tinytable(shift_table)
+```
+
+## Event rates across two strata
+
+Here every treatment-emergent event record counts, including repeated events
+for one subject. ADEX provides one treatment-duration record per safety
+subject. Duration is converted from days to years and used as exposure for
+this illustration; event follow-up must be defined for the analysis at hand.
+
+```{r}
+duration <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+idx <- match(duration$USUBJID, population$USUBJID)
+duration$SEX <- population$SEX[idx]
+duration$SITEID <- population$SITEID[idx]
+duration$YEARS <- duration$AVAL / 365.25
+
+rate_ard <- ard_person_time(teae["USUBJID"], duration,
+  by = "TRT01A", strata = c("SEX", "SITEID"),
+  subject = "USUBJID", follow_up = "YEARS", follow_up_unit = "years",
+  rate_multiplier = 100
+)
+rate_table <- tbl_person_time(rate_ard) |>
+  add_title("Events per 100 person-years")
+as_tinytable(rate_table)
+```
+
+## Custom results by visit and sex
+
+When results are calculated elsewhere, `ard_custom()` records their numeric
+values. Here we calculate means and t intervals for observed ADAS-Cog
+change with base R, using the ADQS records selected above. These intervals
+are illustrative; choose methods appropriate to your own analysis.
+
+```{r}
+parts <- split(observed, list(observed$TRT01P, observed$SEX, observed$AVISIT),
+  drop = TRUE)
+estimates <- do.call(rbind, lapply(parts, function(d) {
+  x <- d$CHG[!is.na(d$CHG)]
+  ci <- t.test(x)$conf.int
+  data.frame(TRT01P = d$TRT01P[1], SEX = d$SEX[1], AVISIT = d$AVISIT[1],
+    mean = mean(x), low = ci[1], high = ci[2])
+}))
+custom_ard <- ard_custom(estimates,
+  by = c("TRT01P", "SEX"), strata = "AVISIT",
+  variable = "CHG", context = "mean_ci", stats = c("mean", "low", "high")
+)
+layout <- unique(estimates["AVISIT"])
+layout$variable <- "CHG"
+layout$context <- "mean_ci"
+layout$label <- layout$AVISIT
+layout$template <- "{mean} ({low}, {high})"
+layout$strata1 <- "AVISIT"
+layout$strata1_level <- layout$AVISIT
+layout$digits <- 1L
+layout <- layout[c("variable", "context", "label", "template",
+  "strata1", "strata1_level", "digits")]
+
+custom_table <- tbl_from_ard(custom_ard, layout, by = c("TRT01P", "SEX")) |>
+  add_title("Mean ADAS-Cog change from baseline (95% CI)")
+as_tinytable(custom_table)
+```
+
+`trace_ard(custom_table)` identifies the unrounded results used by each
+displayed cell.
+
+## Custom contrast with structural blanks
+
+An explicit cell map can place arm estimates and an existing contrast in
+different columns. These illustrative model results are invented and
+independent of the datasets above; `tbl_from_ard()` displays them, not fits
+a model.
+
+```{r}
+model_results <- data.frame(
+  arm = rep(c("Control", "Treatment", "Treatment"), each = 3),
+  context = rep(c("adjusted", "adjusted", "difference"), each = 3),
+  stat_name = rep(c("estimate", "low", "high"), 3),
+  stat_value = c(-1.3, -2.3, -0.3, -2.1, -3.1, -1.1, -0.8, -2.2, 0.6)
+)
+model_ard <- ard_custom(model_results, by = "arm", variable = "change",
+  context = ~context)
+model_rows <- data.frame(
+  variable = "change", context = c("adjusted", "difference"),
+  label = c("Adjusted mean", "Treatment difference"),
+  template = "{estimate} ({low}, {high})", digits = 1L
+)
+cells <- data.frame(
+  row = rep(1:2, each = 3),
+  column = rep(c("control", "treatment", "difference"), 2),
+  group1 = c("arm", "arm", NA, NA, NA, "arm"),
+  group1_level = c("Control", "Treatment", NA, NA, NA, "Treatment"),
+  context = c("adjusted", "adjusted", NA, NA, NA, "difference"),
+  blank = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE)
+)
+model_table <- tbl_from_ard(model_ard, model_rows, cells = cells,
+  column_labels = c(control = "Control", treatment = "Treatment",
+    difference = "Treatment vs Control")) |>
+  add_title("Illustrative model results")
+as_tinytable(model_table)
+```
+
+The blank cells are explicitly marked as structural blanks, not missing
+estimates. See the [custom analyses guide](custom-analyses.html) for more
+on layouts and independent quality control.

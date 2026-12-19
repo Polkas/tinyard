@@ -53,9 +53,14 @@ remotes::install_github("Polkas/tinyard")
 ## Quick start
 
 Start with `adsl`, the synthetic subject-level dataset (`?adam`). Every
-table is two steps: an `ard_*()` function computes the unrounded Analysis
-Results Data (ARD) as a plain data frame, and the matching `tbl_*()`
-function displays it without recomputing anything.
+table is two steps: an `ard_*()` function computes or prepares unrounded
+Analysis Results Data (ARD) as a plain data frame, and a table builder
+displays it without recomputing anything.
+
+![Workflow: clinical data goes through ard_summary() and tbl_summary(); alternatively, calculated results go through ard_custom() and tbl_from_ard(). Both produce unrounded ARD for optional independent checking and a table that can be saved as RTF or converted with as_tinytable() for other formats.](man/figures/readme-workflow.png)
+
+ARD is a data frame of unrounded results. You can check or save it before
+building a table; formatting the table does not recalculate those results.
 
 ```r
 library(tinyard)
@@ -117,14 +122,16 @@ The ARD is a plain data frame, not a `cards` or `cardx` object.
 | `ard_ancova()` | `tbl_ancova()` | ANCOVA LS means and differences versus a reference arm |
 | `ard_model()` | `tbl_model()` | Coefficients of a fitted `lm()` or logistic `glm()` |
 | `ard_person_time()` | `tbl_person_time()` | Exposure-adjusted event rates with exact Poisson limits |
+| `ard_custom()` | `tbl_from_ard()` | Prepare and display results computed elsewhere with a custom layout |
 
 Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
 defines joint treatment-by-sex groups. For a joint-group contrast, give
 one reference level per `by` column in the same order, for example
-`reference = c("Placebo", "F")`. Every producer except `ard_model()` also
-accepts one or more `strata` columns, right after `by`, and analyses each
+`reference = c("Placebo", "F")`. The built-in analyses except `ard_model()`
+accept one or more `strata` columns, right after `by`, and analyse each
 observed stratum tuple separately; tests, differences, and ANCOVA models
-are computed within each stratum. Strata do not define comparison groups.
+are computed within each stratum. `ard_custom()` can also record strata
+for results computed elsewhere. Strata do not define comparison groups.
 The matching `tbl_*()` shows each stratum as a block under a
 `column: level` heading. The stratum in a `mantelhaen.test` specification
 configures that test only.
@@ -306,27 +313,12 @@ as `modelsummary`. `as_rtf()` writes native RTF with no extra package. With
 
 ## Learn more
 
-Start with the [clinical tables overview](https://polkas.github.io/tinyard/articles/clinical-tables.html). The
-installed guides are:
-
-- `clinical-tables`: quick start and the parts of a result.
-- `object-model`: composed parts, copy-returning verbs, and renderer adapters.
-- `custom-analyses`: format and display results from your own analysis.
-- `ard-qc`: reuse a saved ARD and reconcile it against an independent calculation.
-- `hypothesis-tests`: choose tests and compare p-values with base R.
-- `safety-tables`: adverse-event incidence and laboratory shifts.
-- `tinytable-export`: customize, style, and save with `tinytable`.
-- `rtf-export`: page and column layout for native RTF.
-- `gridify`: paged outputs with `flextable` and `gridify`.
-
-After installing a package archive built with vignettes (see the
-[build instructions](https://github.com/Polkas/tinyard/blob/main/CONTRIBUTING.md)), run:
+See the [table gallery](https://polkas.github.io/tinyard/articles/table-gallery.html)
+for worked examples, and the [tinyard website](https://polkas.github.io/tinyard/)
+for guides and reference documentation. To list installed vignettes, run:
 
 ```r
-vignette("clinical-tables", package = "tinyard")
-vignette("custom-analyses", package = "tinyard")
-vignette(package = "tinyard")  # List all installed vignettes
-browseVignettes("tinyard")     # Browse them as HTML
+vignette(package = "tinyard")
 ```
 
 [Contributing](https://github.com/Polkas/tinyard/blob/main/CONTRIBUTING.md) · [Code of conduct](https://github.com/Polkas/tinyard/blob/main/CODE_OF_CONDUCT.md) ·

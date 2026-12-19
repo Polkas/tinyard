@@ -44,6 +44,7 @@ articles:
     navbar: ~
     contents:
       - clinical-tables
+      - table-gallery
       - object-model
   - title: Analyses
     navbar: Analyses

@@ -10,6 +10,8 @@ uses base R; `tinytable` renders the tables, and the native RTF exporter
 needs no additional package.
 
 tinyard’s flat ARD schema shares concepts with CDISC ARS, but is not an ARS implementation and does not claim conformance.
+If there is demand, a future version may add an optional export to the
+ARS v1.0 model, derived from the existing ARD without changing its schema.
 
 `tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
 tables, and reusable numeric results. It offers a lightweight, minimal-

@@ -14,6 +14,8 @@
   selects stored grouping columns; row and cell selectors specify strata.
 * Verify native Word export with tinytable 0.20.0. Standalone DOCX files
   preserve table styling without Pandoc; tinytable 0.19.0 remains supported.
+* `tbl_stack()` keeps the cell maps of its inputs when one input has none,
+  so `trace_ard()` still traces the other inputs' cells.
 
 # tinyard 0.4.1
 

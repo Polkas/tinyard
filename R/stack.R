@@ -158,6 +158,11 @@
 #' \code{\link{tbl_summary}()} call before stacking. Display verbs such as
 #' \code{\link{add_title}()} and
 #' \code{\link{modify_header}()} work on the stacked table.
+#'
+#' The stacked table keeps each input's cell map for
+#' \code{\link{trace_ard}()}, offset to the stacked rows. Rows from an input
+#' without a cell map, such as an object built directly with
+#' \code{methods::new()}, are displayed but not traced.
 #' @returns A validated \code{\linkS4class{tinyard}} object.
 #' @examples
 #' demo <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX")) |>
@@ -195,15 +200,18 @@ tbl_stack <- function(...) {
   meta$footnotes <- notes$footnotes
   state <- list(kind = "stack")
   ard <- .tlg_stack_ard(tbls)
+  # Keep every available cell map; rows from an input without one stay
+  # untraced instead of discarding the maps of the other inputs.
   maps <- lapply(tbls, function(x) x@state[["ard_cells"]])
-  if (!any(vapply(maps, is.null, logical(1)))) {
+  mapped <- !vapply(maps, is.null, logical(1))
+  if (any(mapped)) {
     depth <- .ard_wire_depths(list(ard))
     offsets <- cumsum(c(0L, vapply(tbls, function(x) nrow(x@table_body),
-      integer(1))))
+      integer(1))))[seq_along(tbls)]
     state$ard_cells <- do.call(rbind, Map(function(map, offset) {
       map$row <- map$row + offset
       .ard_wire_pad(map, depth[["group"]], depth[["strata"]])
-    }, maps, offsets[seq_along(tbls)]))
+    }, maps[mapped], offsets[mapped]))
     rownames(state$ard_cells) <- NULL
   }
   .new_tinyard(body, ard, meta, state)

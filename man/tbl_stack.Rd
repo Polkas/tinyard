@@ -51,6 +51,11 @@ Choose overall, test, count, and difference columns in each
 \code{\link{tbl_summary}()} call before stacking. Display verbs such as
 \code{\link{add_title}()} and
 \code{\link{modify_header}()} work on the stacked table.
+
+The stacked table keeps each input's cell map for
+\code{\link{trace_ard}()}, offset to the stacked rows. Rows from an input
+without a cell map, such as an object built directly with
+\code{methods::new()}, are displayed but not traced.
 }
 \examples{
 demo <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX")) |>

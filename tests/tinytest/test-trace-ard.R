@@ -122,6 +122,19 @@ expect_identical(cells$row[cells$variable == "SEX"] - nrow(first$table_body),
   trace_ard(second)$row)
 expect_error(trace_ard(adsl), "tinyard object")
 
+# A stacked input without a cell map keeps the other inputs traceable.
+unmapped_state <- second@state
+unmapped_state$ard_cells <- NULL
+unmapped <- methods::initialize(second, state = unmapped_state)
+expect_error(trace_ard(unmapped), "no cell map")
+partial <- tbl_stack(first, unmapped)
+expect_identical(trace_ard(partial), trace_ard(first))
+partial <- tbl_stack(unmapped, first)
+expect_identical(trace_ard(partial)$row,
+  trace_ard(first)$row + nrow(unmapped$table_body))
+expect_identical(trace_ard(partial)$stat_value, trace_ard(first)$stat_value)
+expect_error(trace_ard(tbl_stack(unmapped)), "no cell map")
+
 # Unavailable statistics display as "NE" in every builder.
 one <- data.frame(arm = c("A", "B", "B"), x = c(3, 1, 2))
 expect_identical(tbl_summary(ard_summary(one, by = "arm"))$table_body$stat_1,

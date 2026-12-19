@@ -33,7 +33,9 @@ A cell that shows several statistics, such as
   with no records (\code{"0"}) lists \code{n} and \code{p}, a p-value
   cell lists \code{p.value}, and a non-estimable difference
   (\code{"NE"}) lists the missing \code{estimate}. Every listed key
-  identifies exactly one row of \code{x$ard}.
+  identifies exactly one row of \code{x$ard}. In a
+  \code{\link{tbl_stack}()} result, rows from an input table without a
+  cell map have no records.
 }
 \examples{
 tab <- ard_summary(adsl[c("TRT01A", "AGE", "SEX")], by = "TRT01A") |>

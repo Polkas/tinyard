@@ -367,7 +367,7 @@ expect_identical(
 # An empty arm has a zero count but no defined continuous statistic.
 empty_y <- data.frame(arm = factor(c("A", "A"), levels = c("A", "B")), y = 1:2)
 expect_identical(
-  tbl_summary(ard_summary(empty_y, "arm", "y"),
+  tbl_summary(ard_summary(empty_y, "arm", variables = "y"),
     statistic = list(y = c("{n}", "{mean} ({sd})"))
   )$table_body$stat_2,
   c("", "0", "NE (NE)")

@@ -39,8 +39,8 @@ expect_true(grepl("Trial<br>Arm", render(as_tinytable(spanned), "html"), fixed =
 
 # The summary ARD matches the ARD recomputed from the raw data.
 ref <- rbind(
-  ard_categorical(trial, "arm", "sex"),
-  ard_continuous(trial, "arm", "base")
+  ard_categorical(trial, "arm", variables = "sex"),
+  ard_continuous(trial, "arm", variables = "base")
 )
 keys <- c("group1", "group1_level", "variable", "context", "stat_name")
 hit <- merge(ref, tab$ard, by = keys, suffixes = c(".ref", ".tab"))

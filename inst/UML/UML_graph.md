@@ -56,7 +56,7 @@ flowchart LR
 
 | Compute | Display | Display column IDs |
 |---|---|---|
-| `ard_summary(data, by, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
+| `ard_summary(data, by, strata, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
 | `ard_ae(data, population, by, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
 | `ard_lab_shift(data, population, by, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
 | `ard_ancova(data, by, response, covariates, reference, visit, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |

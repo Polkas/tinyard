@@ -663,6 +663,11 @@
 #'   Joint groups are distinct from \code{strata}: \code{by} defines groups
 #'   compared with one another, while \code{strata} partitions the
 #'   descriptive analysis into independent subsets.
+#' @param strata Optional character vector of distinct stratum columns
+#'   for \code{ard_continuous()} and \code{ard_categorical()}. Each
+#'   observed tuple among eligible records is analyzed separately, including
+#'   tuples with missing stratum values. Unused stratum combinations are
+#'   not generated. A column cannot appear in both \code{by} and \code{strata}.
 #' @param variables Character vector of column names to summarize.
 #' @param quantile_type Quantile algorithm, an integer from 1 to 9, passed to
 #'   \code{\link[stats]{quantile}}.
@@ -683,11 +688,6 @@
 #'   term rows in \code{ard_ae()}. That category contributes to
 #'   the applicable denominators. Records with missing grouping values
 #'   remain excluded when \code{by} is supplied.
-#' @param strata Optional character vector of distinct stratum columns
-#'   for \code{ard_continuous()} and \code{ard_categorical()}. Each
-#'   observed tuple among eligible records is analyzed separately, including
-#'   tuples with missing stratum values. Unused stratum combinations are
-#'   not generated. A column cannot appear in both \code{by} and \code{strata}.
 #' @param denominators Optional data frame of externally supplied categorical
 #'   denominators. Supply the same character group and stratum pairs as
 #'   in the resulting ARD, plus character \code{variable} and numeric
@@ -1024,8 +1024,8 @@
 #' cell("column", include_na = TRUE) # A's missing response increases N to 3
 #' @rdname ard
 #' @export
-ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
-                           conf.level = 0.95, strata = NULL) {
+ard_continuous <- function(data, by = NULL, strata = NULL, variables,
+                           quantile_type = 2, conf.level = 0.95) {
   .ard_check_data(data)
   joint <- .ard_joint_by(list(data = data), by)
   groups <- .ard_group_info(joint$frames$data, joint$by)
@@ -1088,10 +1088,9 @@ ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
 
 #' @rdname ard
 #' @export
-ard_categorical <- function(data, by = NULL, variables,
+ard_categorical <- function(data, by = NULL, strata = NULL, variables,
                             denom = c("column", "row", "all"),
-                            include_na = FALSE, strata = NULL,
-                            denominators = NULL) {
+                            include_na = FALSE, denominators = NULL) {
   variables <- .ard_variables(data, variables)
   denom <- match.arg(denom)
   if (!is.null(denominators) && denom != "column") {

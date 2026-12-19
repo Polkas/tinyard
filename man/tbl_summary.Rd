@@ -130,6 +130,19 @@ displayed variables and columns, in the order of the input ARD, with
 row names reset and without the design rows; \code{trace_ard()} maps
 each displayed cell to its rows; display it again with \code{tbl_summary()} by keeping the
 ARD from \code{ard_summary()}.
+
+A stratified \code{\link{ard_summary}()} result is shown as one block per
+stratum, in stored order, under nested heading rows: a heading is shown
+where a stratum level changes, indented four no-break spaces per stratum
+level, and a missing stratum level reads \code{"Missing"}. Each block is
+built from its stratum's rows with the options above, and its rows are
+indented below the innermost heading. Column headers show \code{N} only
+when it is the same in every stratum; otherwise they show the group
+labels alone, \code{meta$Ns} is empty, and the per-stratum counts stay
+in the ARD. Use \code{"{N}"} in a continuous statistic template to
+display group counts in each block.
+The returned \code{ard} and \code{trace_ard()} keep the stratum pairs.
+An ARD with no rows cannot be displayed.
 }
 \examples{
 ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),

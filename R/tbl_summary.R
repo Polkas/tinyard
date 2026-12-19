@@ -389,6 +389,19 @@
 #' row names reset and without the design rows; \code{trace_ard()} maps
 #' each displayed cell to its rows; display it again with \code{tbl_summary()} by keeping the
 #' ARD from \code{ard_summary()}.
+#'
+#' A stratified \code{\link{ard_summary}()} result is shown as one block per
+#' stratum, in stored order, under nested heading rows: a heading is shown
+#' where a stratum level changes, indented four no-break spaces per stratum
+#' level, and a missing stratum level reads \code{"Missing"}. Each block is
+#' built from its stratum's rows with the options above, and its rows are
+#' indented below the innermost heading. Column headers show \code{N} only
+#' when it is the same in every stratum; otherwise they show the group
+#' labels alone, \code{meta$Ns} is empty, and the per-stratum counts stay
+#' in the ARD. Use \code{"{N}"} in a continuous statistic template to
+#' display group counts in each block.
+#' The returned \code{ard} and \code{trace_ard()} keep the stratum pairs.
+#' An ARD with no rows cannot be displayed.
 #' @returns A \code{\linkS4class{tinyard}} object.
 #' @examples
 #' ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
@@ -419,6 +432,15 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
                         overall = NULL, overall_last = FALSE, p = NULL,
                         pvalue_fun = NULL, n = NULL, difference = NULL,
                         difference_digits = NULL) {
+  if (.ard_has_strata(ard)) {
+    return(.tlg_by_strata(ard, function(part) {
+      tbl_summary(part, variables = variables, label = label,
+        statistic = statistic, digits = digits, missing = missing,
+        overall = overall, overall_last = overall_last, p = p,
+        pvalue_fun = pvalue_fun, n = n, difference = difference,
+        difference_digits = difference_digits)
+    }, "ard_summary"))
+  }
   ard <- .ard_for_engine(ard, "ard_summary")
   spec <- .tlg_summary_spec(ard)
   if (is.null(variables)) variables <- spec$variables

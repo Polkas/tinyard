@@ -10,19 +10,19 @@
 ard_continuous(
   data,
   by = NULL,
+  strata = NULL,
   variables,
   quantile_type = 2,
-  conf.level = 0.95,
-  strata = NULL
+  conf.level = 0.95
 )
 
 ard_categorical(
   data,
   by = NULL,
+  strata = NULL,
   variables,
   denom = c("column", "row", "all"),
   include_na = FALSE,
-  strata = NULL,
   denominators = NULL
 )
 
@@ -70,6 +70,12 @@ Joint groups are distinct from \code{strata}: \code{by} defines groups
 compared with one another, while \code{strata} partitions the
 descriptive analysis into independent subsets.}
 
+\item{strata}{Optional character vector of distinct stratum columns
+for \code{ard_continuous()} and \code{ard_categorical()}. Each
+observed tuple among eligible records is analyzed separately, including
+tuples with missing stratum values. Unused stratum combinations are
+not generated. A column cannot appear in both \code{by} and \code{strata}.}
+
 \item{variables}{Character vector of column names to summarize.}
 
 \item{quantile_type}{Quantile algorithm, an integer from 1 to 9, passed to
@@ -80,12 +86,6 @@ descriptive analysis into independent subsets.}
 interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
 \code{ard_ae()} with \code{difference = TRUE}, the level of the
 difference intervals.}
-
-\item{strata}{Optional character vector of distinct stratum columns
-for \code{ard_continuous()} and \code{ard_categorical()}. Each
-observed tuple among eligible records is analyzed separately, including
-tuples with missing stratum values. Unused stratum combinations are
-not generated. A column cannot appear in both \code{by} and \code{strata}.}
 
 \item{denom}{Percentage denominator for each categorical variable:
 \code{"column"} counts eligible responses in the group,

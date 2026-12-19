@@ -16,9 +16,14 @@
 #'   grouping column are excluded, including from overall summaries,
 #'   non-missing counts, hypothesis tests and differences. For differences
 #'   between joint groups, supply one reference level per column in \code{by}.
+#' @param strata Optional character vector of distinct columns that
+#'   partition the records into strata, such as parameter and visit. Every
+#'   requested summary, pooled column, test and difference is computed
+#'   separately within each observed stratum combination. See
+#'   \strong{Strata} in Details.
 #' @param variables Character vector of columns to summarize. \code{NULL}
-#'   uses all columns except the grouping columns and date or time
-#'   columns, such as ADaM \code{TRTSDT}.
+#'   uses all columns except grouping, stratum, and date or time columns,
+#'   such as ADaM \code{TRTSDT}.
 #' @param label Labels named by variable. Unspecified labels fall back to
 #'   the column's \code{label} attribute and then its name.
 #' @param type \code{"continuous"} or \code{"categorical"}: one value for
@@ -223,16 +228,38 @@
 #' population and record filters, and the provenance of the denominator
 #' populations and derivations. The ARD stores aggregate results, not that
 #' provenance. Review small counts and category labels before sharing.
-#' @returns A data frame with the ARD group pairs, if grouped, followed by
+#'
+#' \strong{Strata.} With \code{strata}, eligible records are split by the
+#' observed combinations of the stratum columns, ordered like groups (factor
+#' levels first, then sorted values; the first column varies slowest), with
+#' a missing stratum value as its own stratum. Each stratum is analysed as
+#' its own summary, including its design rows, and every row carries the
+#' stratum as \code{strata1}/\code{strata1_level}, \code{strata2}/
+#' \code{strata2_level}, and so on. Groups, variable types, labels and
+#' categories are fixed on all records, so every stratum lists the same
+#' groups and categories, with an empty group having \code{N = 0}.
+#' Overall columns pool the groups within a stratum. Tests and differences
+#' compare groups within a stratum and are not pooled across strata (for a
+#' stratified test, use \code{"mantelhaen.test"} instead). A test that fails
+#' in any stratum is an error naming that stratum.
+#' @returns A data frame with the ARD group pairs, if grouped, and stratum
+#'   pairs, if stratified, followed by
 #'   \code{variable}, \code{variable_label}, \code{context},
 #'   \code{stat_name}, \code{stat_label}, \code{stat_value} (numeric), and
-#'   \code{fmt_fn}: the design rows first, then the results. Display it with
-#'   \code{\link{tbl_summary}()}.
+#'   \code{fmt_fn}: the design rows first, then the results. If the grouping
+#'   specification is valid but no strata are observed, the ARD has zero rows.
+#'   Display non-empty results with \code{\link{tbl_summary}()}.
 #' @examples
 #' ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
 #'   overall = TRUE, p = TRUE)
 #' ard |> tbl_summary()
 #' subset(ard, variable == "AGE" & stat_name == "mean")
+#'
+#' ## Within-stratum summaries: one block per parameter and visit
+#' vs <- advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ]
+#' ard_summary(vs, by = "TRT01A", strata = c("PARAM", "AVISIT"),
+#'   variables = "AVAL", label = c(AVAL = "Value")) |>
+#'   tbl_summary()
 #'
 #' ## Defaults match base R: Welch one-way ANOVA and Fisher's exact test
 #' saf <- adsl[adsl$SAFFL == "Y", ] # safety population, three arms
@@ -286,8 +313,8 @@
 #' @seealso \code{\link{tbl_summary}}, \code{\link{ard_continuous}},
 #'   \code{\link{ard_categorical}}, \code{\link{compare_ard}}
 #' @export
-ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
-                        type = NULL, overall = FALSE, p = FALSE,
+ard_summary <- function(data, by = NULL, strata = NULL, variables = NULL,
+                        label = NULL, type = NULL, overall = FALSE, p = FALSE,
                         test = NULL, n = FALSE, difference = FALSE,
                         reference = NULL, conf.level = 0.95,
                         method = c("newcombe", "wald")) {
@@ -313,19 +340,78 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   if (difference && length(by) > 1L && is.null(reference)) {
     .ard_stop(paste(
       "With several `by` columns, `difference = TRUE` needs an explicit",
-      "`reference` vector in `by` order; use `strata` in",
-      "`ard_categorical()` or subset the data for within-subgroup contrasts."
+      "`reference` vector in `by` order; use `strata` for",
+      "within-subgroup contrasts."
     ))
+  }
+  if (!is.null(strata) && (!.tlg_text_vector(strata) || !length(strata) ||
+    any(!nzchar(strata)) || anyDuplicated(strata) ||
+    !all(strata %in% names(data)))) {
+    .ard_stop("`strata` must be NULL or name distinct columns in `data`.")
+  }
+  if (any(strata %in% by)) {
+    .ard_stop("`strata` and `by` must identify different columns.")
+  }
+  if (any(strata %in% variables)) {
+    .ard_stop("`strata` and `variables` must identify different columns.")
   }
   joint <- .ard_joint_by(list(data = data), by)
   if (difference) reference <- .ard_joint_reference(reference, joint)
   state <- .tlg_summary_input(joint$frames$data, joint$by, variables, label,
-    type, exclude = c(joint$by, by))
+    type, exclude = c(joint$by, by, strata))
+  by_columns <- by
   by <- joint$by
   if ("design" %in% state$include) {
     .ard_stop("`design` is reserved for ARD layout rows; rename that column.")
   }
   state$conf.level <- conf.level
+  if (is.null(strata)) {
+    out <- .ard_summary_one(state, by, overall, p, test, n, difference,
+      reference, conf.level, method)
+    return(.ard_to_wire(out, joint))
+  }
+  # Fix groups and categories on all eligible records, so every stratum
+  # shows the same columns and category rows, including empty ones.
+  if (!is.null(by) && !is.factor(state$data[[by]])) {
+    state$data[[by]] <- factor(as.character(state$data[[by]]),
+      levels = .ard_levels(state$data[[by]]))
+  }
+  for (v in state$include[!state$continuous]) {
+    x <- state$data[[v]]
+    if (!is.factor(x)) {
+      state$data[[v]] <- factor(as.character(x), levels = .ard_levels(x))
+    }
+  }
+  groups <- .ard_group_info(state$data, by)
+  info <- .ard_strata_tuples(state$data, strata, by_columns, groups)
+  if (!length(info$levels)) {
+    return(.ard_wire_schema(length(by_columns), length(strata)))
+  }
+  parts <- lapply(seq_along(info$levels), function(i) {
+    part <- state
+    part$data <- state$data[info$index %in% i, , drop = FALSE]
+    out <- tryCatch(.ard_summary_one(part, by, overall, p, test, n,
+      difference, reference, conf.level, method), error = function(e) {
+        selector <- unlist(info$pairs[i, , drop = FALSE], use.names = FALSE)
+        where <- paste0(selector[c(TRUE, FALSE)], " = ",
+          ifelse(is.na(selector[c(FALSE, TRUE)]), "NA",
+            encodeString(selector[c(FALSE, TRUE)], quote = "\"")),
+          collapse = ", ")
+        .ard_stop("In stratum %s: %s", where, conditionMessage(e))
+      })
+    out$strata_var <- rep_len(info$variable, nrow(out))
+    out$strata_level <- rep_len(info$levels[[i]], nrow(out))
+    out
+  })
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  .ard_strata_to_wire(out, joint, length(by_columns), info)
+}
+
+#' Compute the design and result rows of one (unstratified) summary.
+#' @noRd
+.ard_summary_one <- function(state, by, overall, p, test, n, difference,
+                             reference, conf.level, method) {
   grouped <- .tlg_summary_compute(state$data, by, state)
   reserved <- vapply(grouped$categories, function(levels) {
     any(levels %in% .ard_design_variable_context)
@@ -353,7 +439,7 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   out <- rbind(design, grouped$ard, pooled$ard,
     tested$ard, counted, contrasted$ard)
   rownames(out) <- NULL
-  .ard_to_wire(out, joint)
+  out
 }
 
 #' Build the design rows of a summary ARD.
@@ -413,6 +499,9 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   problem <- .tlg_ard_problem(ard)
   if (!is.null(problem)) {
     .ard_stop("`ard` must be an ARD from `ard_summary()`: %s", problem)
+  }
+  if (!nrow(ard)) {
+    .ard_stop("`ard` has no rows to display.")
   }
   info <- .ard_design_group_info(ard, "ard_summary")
   by <- info$group_var[[1L]]

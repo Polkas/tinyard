@@ -154,7 +154,7 @@ expect_identical(tbl_ae(ard_ae(mp[!is.na(mp$pt), ], mp_pop, "arm", "id",
 ci_data <- data.frame(arm = rep(c("A", "B"), each = 5L),
   v = c(1, 2, 4, 7, 11, 3, 3, 5, 8, NA))
 for (level in c(0.8, 0.9, 0.99)) {
-  cc <- ard_continuous(ci_data, "arm", "v", conf.level = level)
+  cc <- ard_continuous(ci_data, "arm", variables = "v", conf.level = level)
   for (arm in c("A", "B")) {
     x <- ci_data$v[ci_data$arm == arm]
     ref <- t.test(x, conf.level = level)$conf.int
@@ -164,14 +164,14 @@ for (level in c(0.8, 0.9, 0.99)) {
   expect_identical(unique(cc$stat_label[cc$stat_name == "mean_ci_low"]),
     sprintf("Mean %s%% CI lower", format(100 * level)))
 }
-default_ci <- ard_continuous(ci_data, "arm", "v")
+default_ci <- ard_continuous(ci_data, "arm", variables = "v")
 expect_identical(unique(default_ci$stat_label[
   default_ci$stat_name == "mean_ci_high"]), "Mean 95% CI upper")
 near(c(value_of(default_ci, "A", "variable", "mean_ci_low"),
   value_of(default_ci, "A", "variable", "mean_ci_high")),
   t.test(ci_data$v[1:5])$conf.int)
 for (bad in list(1, 0, NA_real_, c(0.9, 0.95), "0.9")) {
-  expect_error(ard_continuous(ci_data, "arm", "v", conf.level = bad),
+  expect_error(ard_continuous(ci_data, "arm", variables = "v", conf.level = bad),
     "conf.level")
   expect_error(ard_summary(ci_data, by = "arm", conf.level = bad),
     "conf.level")

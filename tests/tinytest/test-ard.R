@@ -65,7 +65,7 @@ demog <- data.frame(
     levels = c("x", "(Missing)", "(Missing) [NA]", "absent")
   )
 )
-cont <- ard_continuous(demog, "arm", "age")
+cont <- ard_continuous(demog, "arm", variables = "age")
 expect_schema(cont)
 expect_false(any(grepl("^strata", names(cont))))
 expect_identical(unique(cont$group1_level), levels(demog$arm))
@@ -107,9 +107,9 @@ pk <- data.frame(
   conc = c(stats::rlnorm(55, 2, 0.6), NA, NA, NaN, NA, NA)
 )
 for (type in 1:9) {
-  pk_ard <- ard_continuous(pk, "arm", "conc", quantile_type = type)
+  pk_ard <- ard_continuous(pk, "arm", variables = "conc", quantile_type = type)
   expect_identical(
-    ard_continuous(pk[60:1, ], "arm", "conc", type)$stat_name,
+    ard_continuous(pk[60:1, ], "arm", variables = "conc", quantile_type = type)$stat_name,
     pk_ard$stat_name
   )
   for (arm in c("A", "B", "C")) {
@@ -128,8 +128,8 @@ for (type in 1:9) {
     )
     expect_equal(
       ard_continuous(
-        pk[60:1, ], "arm", "conc",
-        type
+        pk[60:1, ], "arm", variables = "conc",
+        quantile_type = type
       )$stat_value[pk_ard$group1_level == arm],
       reference,
       tolerance = 1e-10
@@ -144,7 +144,7 @@ edge <- data.frame(
   ),
   x = c(-1, 1, 0, 4, 5, -2, -4, NA)
 )
-edge_ard <- ard_continuous(edge, "g", "x")
+edge_ard <- ard_continuous(edge, "g", variables = "x")
 edge_value <- function(group, stat) {
   get_value(
     edge_ard, group, stat,
@@ -196,7 +196,7 @@ for (invalid in c(Inf, -Inf)) {
     arm = c("A", "A", "A", "A", NA),
     height = c(1, 3, NA, NaN, invalid)
   )
-  eligible_ard <- ard_continuous(measurements, "arm", "height")
+  eligible_ard <- ard_continuous(measurements, "arm", variables = "height")
   expect_identical(eligible_ard$stat_value[eligible_ard$stat_name %in% counts],
     c(4, 2, 2, 50)
   )
@@ -207,36 +207,36 @@ for (invalid in c(Inf, -Inf)) {
     "`height` must be finite.*use NA"
   )
   measurements$arm[5L] <- "B"
-  expect_error(ard_continuous(measurements, "arm", "height"),
+  expect_error(ard_continuous(measurements, "arm", variables = "height"),
     "`height` must be finite.*use NA"
   )
 }
 # Values that print identically would merge as text keys; reject them.
 expect_error(
-  ard_continuous(data.frame(g = c(0.1 + 0.2, 0.3), y = 1:2), "g", "y"),
+  ard_continuous(data.frame(g = c(0.1 + 0.2, 0.3), y = 1:2), "g", variables = "y"),
   "print identically"
 )
 overall <- ard_continuous(demog, variables = "age")
 expect_false(any(grepl("^group", names(overall))))
 expect_identical(get_value(overall, NA_character_, "N", "variable"), 8)
-expect_schema(ard_continuous(demog[FALSE, ], "arm", character()))
+expect_schema(ard_continuous(demog[FALSE, ], "arm", variables = character()))
 expect_identical(
-  nrow(ard_continuous(demog[FALSE, ], "arm", "age")),
+  nrow(ard_continuous(demog[FALSE, ], "arm", variables = "age")),
   n_arm * k
 )
-expect_error(ard_continuous(demog, "arm", "age", 2.5), "quantile_type")
-expect_error(ard_continuous(demog, "arm", "response"), "must be numeric")
-expect_error(ard_continuous(demog, "nope", "age"), "`by`")
-expect_error(ard_continuous(demog, "arm", "nope"), "`variables`")
+expect_error(ard_continuous(demog, "arm", variables = "age", quantile_type = 2.5), "quantile_type")
+expect_error(ard_continuous(demog, "arm", variables = "response"), "must be numeric")
+expect_error(ard_continuous(demog, "nope", variables = "age"), "`by`")
+expect_error(ard_continuous(demog, "arm", variables = "nope"), "`variables`")
 # Character groups sort in the C locale, so record order does not matter.
 chr <- data.frame(g = c("b", "a", "B", "a"), x = c(4, 1, 2, 3))
-chr_ard <- ard_continuous(chr, "g", "x")
+chr_ard <- ard_continuous(chr, "g", variables = "x")
 expect_identical(unique(chr_ard$group1_level), c("B", "a", "b"))
-expect_identical(ard_continuous(chr[4:1, ], "g", "x"), chr_ard)
+expect_identical(ard_continuous(chr[4:1, ], "g", variables = "x"), chr_ard)
 
 # Categorical summaries ---------------------------------------------------
 for (denom in c("column", "row", "all")) {
-  cat_ard <- ard_categorical(demog, "arm", "response", denom,
+  cat_ard <- ard_categorical(demog, "arm", variables = "response", denom = denom,
     include_na = TRUE
   )
   expect_schema(cat_ard)
@@ -267,7 +267,7 @@ for (denom in c("column", "row", "all")) {
     }
   }
 }
-plain <- ard_categorical(demog, "arm", "response")
+plain <- ard_categorical(demog, "arm", variables = "response")
 expect_identical(unique(plain$context), levels(demog$response))
 expect_identical(get_value(plain, "A", "N", "x"), 4)
 expect_identical(get_value(plain, "A", "p", "absent"), 0)
@@ -279,7 +279,7 @@ excluded_missing <- data.frame(
   response = c("yes", NA)
 )
 for (denom in c("column", "row", "all")) {
-  result <- ard_categorical(excluded_missing, "arm", "response", denom,
+  result <- ard_categorical(excluded_missing, "arm", variables = "response", denom = denom,
     include_na = TRUE
   )
   expect_identical(unique(result$context), "yes")
@@ -303,11 +303,11 @@ expect_identical(
 )
 expect_schema(ard_categorical(data.frame(x = character()), variables = "x"))
 expect_error(
-  ard_categorical(demog, "arm", "response", include_na = NA),
+  ard_categorical(demog, "arm", variables = "response", include_na = NA),
   "include_na"
 )
 expect_error(
-  ard_categorical(setNames(demog[c(1, 1)], c("a", "a")), "a", "a"),
+  ard_categorical(setNames(demog[c(1, 1)], c("a", "a")), "a", variables = "a"),
   "unique column"
 )
 
@@ -372,13 +372,13 @@ expect_schema(ard_categorical(
   strata = "site"
 ))
 row_stratified <- ard_categorical(
-  stratified_data, "arm", "response", denom = "row",
+  stratified_data, "arm", variables = "response", denom = "row",
   include_na = TRUE, strata = "site"
 )
 expect_identical(strat_value(row_stratified, "A", "North", "N", "yes"), 1)
 expect_identical(strat_value(row_stratified, "B", "North", "N", "yes"), 1)
 all_stratified <- ard_categorical(
-  stratified_data, "arm", "response", denom = "all",
+  stratified_data, "arm", variables = "response", denom = "all",
   include_na = TRUE, strata = "site"
 )
 expect_identical(strat_value(all_stratified, "B", "North", "N", "yes"), 3)
@@ -411,21 +411,21 @@ zero_denoms <- rbind(
   zero_cell
 )
 zero_result <- ard_categorical(
-  stratified_data, "arm", "response", include_na = TRUE,
+  stratified_data, "arm", variables = "response", include_na = TRUE,
   strata = "site", denominators = zero_denoms
 )
 expect_identical(strat_value(zero_result, "B", "South", "N", "yes"), 0)
 expect_identical(strat_value(zero_result, "B", "South", "p", "yes"), NA_real_)
 expect_error(
   ard_categorical(
-    stratified_data, "arm", "response", strata = "site",
+    stratified_data, "arm", variables = "response", strata = "site",
     denominators = denominator_cells[-1L, ]
   ),
   "keys must exactly match"
 )
 expect_error(
   ard_categorical(
-    stratified_data, "arm", "response", strata = "site",
+    stratified_data, "arm", variables = "response", strata = "site",
     denominators = rbind(denominator_cells, denominator_cells[1L, ])
   ),
   "one row per matching cell key"
@@ -434,27 +434,27 @@ extra_denominator <- denominator_cells[1L, ]
 extra_denominator$group1_level <- "Not observed"
 expect_error(
   ard_categorical(
-    stratified_data, "arm", "response", strata = "site",
+    stratified_data, "arm", variables = "response", strata = "site",
     denominators = rbind(denominator_cells, extra_denominator)
   ),
   "keys must exactly match"
 )
 expect_error(
   ard_categorical(
-    stratified_data, "arm", "response", strata = "site",
+    stratified_data, "arm", variables = "response", strata = "site",
     denominators = transform(denominator_cells, N = 0)
   ),
   "cannot be smaller"
 )
 expect_error(
   ard_categorical(
-    stratified_data, "arm", "response", strata = "site", denom = "row",
+    stratified_data, "arm", variables = "response", strata = "site", denom = "row",
     denominators = denominator_cells
   ),
   "must be \"column\""
 )
 expect_error(
-  ard_categorical(stratified_data, "arm", "response",
+  ard_categorical(stratified_data, "arm", variables = "response",
     strata = "arm"
   ),
   "different columns"

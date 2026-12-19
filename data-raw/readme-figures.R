@@ -31,31 +31,16 @@ demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
 saf <- adsl[adsl$SAFFL == "Y", ]
 
 # Joint treatment-by-sex groups, stratified by parameter and visit.
-vs <- merge(advs[advs$SAFFL == "Y", ], saf[c("USUBJID", "SEX")], by = "USUBJID")
-vs <- vs[vs$PARAMCD %in% c("SYSBP", "DIABP"), ]
-vs_ard <- ard_continuous(vs[vs$AVISIT == "Week 8", ],
-  by = c("TRT01A", "SEX"), variables = c("BASE", "AVAL", "CHG"),
-  strata = c("PARAMCD", "AVISIT")
-)
-params <- c(SYSBP = "Systolic BP (mmHg)", DIABP = "Diastolic BP (mmHg)")
-vs_rows <- do.call(rbind, lapply(names(params), function(param) data.frame(
-  variable = c("AVAL", "BASE", "AVAL", "CHG"),
-  label = c(params[[param]], "Baseline", "Week 8", "Change"),
-  template = c("", rep("{mean} ({sd})", 3L)),
-  row_type = c("label", "level", "level", "level"),
-  strata1 = c(NA, rep("PARAMCD", 3L)),
-  strata1_level = c(NA, rep(param, 3L)),
-  strata2 = c(NA, rep("AVISIT", 3L)),
-  strata2_level = c(NA, rep("Week 8", 3L)),
-  digits = 1L
-)))
-vs_n <- table(saf$TRT01A, saf$SEX)
-vitals <- tbl_from_ard(vs_ard, vs_rows, by = c("TRT01A", "SEX"),
-  column_labels = sprintf("%s\n(N = %d)",
-    rep(c("Female", "Male"), nrow(vs_n)), as.vector(t(vs_n))),
-  stub_label = "Mean (SD)"
+vs <- merge(advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
+  saf[c("USUBJID", "SEX")], by = "USUBJID")
+vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
+vitals <- ard_summary(vs,
+  by = c("TRT01A", "SEX"), strata = c("PARAM", "AVISIT"),
+  variables = "AVAL", label = c(AVAL = "Mean (SD)")
 ) |>
-  add_title("Blood pressure at Week 8 by treatment and sex") |>
+  tbl_summary() |>
+  add_title("Blood pressure by visit, treatment and sex") |>
+  modify_header(label = "Parameter / visit") |>
   add_footnote(paste("Joint groups: arm x sex. Strata: parameter and visit.",
     "N = safety subjects per arm and sex."))
 
@@ -80,7 +65,8 @@ shifts <- ard_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
 
 frames <- 4L
 render <- function(tab, number, domain, population, ink, tint, padding,
-                   highlight = NULL, arm_headers = TRUE) {
+                   highlight = NULL, arm_headers = TRUE,
+                   sections = NULL, plain = NULL) {
   if (arm_headers) {
     tab <- modify_header(tab,
       stat_1 = "Placebo\n(N = {N})", stat_2 = "Xanomeline Low\n(N = {N})",
@@ -90,7 +76,13 @@ render <- function(tab, number, domain, population, ink, tint, padding,
   rows <- tab$table_body
   display <- as_tinytable(tab) |>
     tinytable::style_tt(i = 0, background = ink, color = "#ffffff") |>
-    tinytable::style_tt(i = which(rows$row_type == "label"), background = tint)
+    tinytable::style_tt(
+      i = if (is.null(sections)) which(rows$row_type == "label") else sections,
+      background = tint
+    )
+  if (!is.null(plain)) {
+    display <- tinytable::style_tt(display, i = plain, j = 1L, bold = FALSE)
+  }
   if (!is.null(highlight)) {
     i <- match(highlight, rows$label)
     if (is.na(i)) stop("Missing gallery row: ", highlight)
@@ -146,7 +138,9 @@ demographics_png <- render(demographics, 1L, "ADSL / DEMOGRAPHICS",
   "Intent-to-treat population", "#134e4a", "#e7f6f2", padding = 10L)
 vitals_png <- render(vitals, 2L, "ADVS / GROUPS AND STRATA",
   "Safety population", "#7c2d12", "#fdf1e8", padding = 3L,
-  arm_headers = FALSE)
+  arm_headers = FALSE,
+  sections = which(vitals$table_body$variable == "PARAM"),
+  plain = which(vitals$table_body$variable == "AVAL"))
 invisible(render(safety, 3L, "ADAE / ADVERSE EVENTS",
   "Safety population", "#243e67", "#ecf2fb", padding = 2L))
 invisible(render(shifts, 4L, "ADLB / LABORATORY SHIFTS",

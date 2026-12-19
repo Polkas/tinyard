@@ -7,6 +7,7 @@
 ard_summary(
   data,
   by = NULL,
+  strata = NULL,
   variables = NULL,
   label = NULL,
   type = NULL,
@@ -30,9 +31,15 @@ grouping column are excluded, including from overall summaries,
 non-missing counts, hypothesis tests and differences. For differences
 between joint groups, supply one reference level per column in \code{by}.}
 
+\item{strata}{Optional character vector of distinct columns that
+partition the records into strata, such as parameter and visit. Every
+requested summary, pooled column, test and difference is computed
+separately within each observed stratum combination. See
+\strong{Strata} in Details.}
+
 \item{variables}{Character vector of columns to summarize. \code{NULL}
-uses all columns except the grouping columns and date or time
-columns, such as ADaM \code{TRTSDT}.}
+uses all columns except grouping, stratum, and date or time columns,
+such as ADaM \code{TRTSDT}.}
 
 \item{label}{Labels named by variable. Unspecified labels fall back to
 the column's \code{label} attribute and then its name.}
@@ -97,11 +104,13 @@ use the Welch interval. Requires
 \code{difference = TRUE} when supplied.}
 }
 \value{
-A data frame with the ARD group pairs, if grouped, followed by
+A data frame with the ARD group pairs, if grouped, and stratum
+  pairs, if stratified, followed by
   \code{variable}, \code{variable_label}, \code{context},
   \code{stat_name}, \code{stat_label}, \code{stat_value} (numeric), and
-  \code{fmt_fn}: the design rows first, then the results. Display it with
-  \code{\link{tbl_summary}()}.
+  \code{fmt_fn}: the design rows first, then the results. If the grouping
+  specification is valid but no strata are observed, the ARD has zero rows.
+  Display non-empty results with \code{\link{tbl_summary}()}.
 }
 \description{
 Compute unrounded continuous and categorical summaries, optionally with
@@ -265,12 +274,32 @@ Keep a separate audit manifest with source dataset versions, upstream
 population and record filters, and the provenance of the denominator
 populations and derivations. The ARD stores aggregate results, not that
 provenance. Review small counts and category labels before sharing.
+
+\strong{Strata.} With \code{strata}, eligible records are split by the
+observed combinations of the stratum columns, ordered like groups (factor
+levels first, then sorted values; the first column varies slowest), with
+a missing stratum value as its own stratum. Each stratum is analysed as
+its own summary, including its design rows, and every row carries the
+stratum as \code{strata1}/\code{strata1_level}, \code{strata2}/
+\code{strata2_level}, and so on. Groups, variable types, labels and
+categories are fixed on all records, so every stratum lists the same
+groups and categories, with an empty group having \code{N = 0}.
+Overall columns pool the groups within a stratum. Tests and differences
+compare groups within a stratum and are not pooled across strata (for a
+stratified test, use \code{"mantelhaen.test"} instead). A test that fails
+in any stratum is an error naming that stratum.
 }
 \examples{
 ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
   overall = TRUE, p = TRUE)
 ard |> tbl_summary()
 subset(ard, variable == "AGE" & stat_name == "mean")
+
+## Within-stratum summaries: one block per parameter and visit
+vs <- advs[advs$SAFFL == "Y" & advs$PARAMCD \%in\% c("SYSBP", "DIABP"), ]
+ard_summary(vs, by = "TRT01A", strata = c("PARAM", "AVISIT"),
+  variables = "AVAL", label = c(AVAL = "Value")) |>
+  tbl_summary()
 
 ## Defaults match base R: Welch one-way ANOVA and Fisher's exact test
 saf <- adsl[adsl$SAFFL == "Y", ] # safety population, three arms

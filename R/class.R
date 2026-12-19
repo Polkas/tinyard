@@ -18,7 +18,9 @@
 #'   \code{term}),
 #'   \code{label}, and one formatted character column per display column.
 #' @slot meta Display metadata: \code{headers}, \code{alignments},
-#'   \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns}.
+#'   \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns} (the
+#'   population count per arm, or empty when the columns have no single
+#'   count, as in a stratified summary).
 #' @slot state Internal state used by table verbs; not part of the
 #'   public \code{$} interface. Read its cell map with
 #'   \code{\link{trace_ard}()}.
@@ -249,15 +251,17 @@ methods::setClass(
     }
   }
   # Overall is not an arm; its N may be supplied only when stat_0 is shown.
+  # Empty Ns mean the columns have no single population count, as in a
+  # stratified summary whose strata have different Ns.
   ns <- meta[["Ns"]]
   ns_ids <- as.character(names(ns))
   arm_ids <- grep("^stat_[1-9][0-9]*$", ids, value = TRUE)
   if (!.tlg_numeric_vector(ns) || !.tlg_valid_names(ns) ||
     any(!is.finite(ns) | ns < 0 | ns != floor(ns)) ||
-    !identical(ns_ids[ns_ids != "stat_0"], arm_ids) ||
+    (length(ns) && !identical(ns_ids[ns_ids != "stat_0"], arm_ids)) ||
     ("stat_0" %in% ns_ids && !"stat_0" %in% ids)) {
     return(paste(
-      "meta$Ns must give a non-negative whole-number N for each",
+      "meta$Ns must be empty or give a non-negative whole-number N for each",
       "arm in display order."
     ))
   }

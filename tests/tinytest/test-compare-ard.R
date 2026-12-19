@@ -130,7 +130,7 @@ expect_true(compare_ard(qc_tab$ard, full[!is_layout(full), ])$ok)
 contrast_data <- data.frame(arm = rep(c("A", "B", "C"), each = 3L),
   x = c(1, 3, 4, 1, 3, 4, 11, 13, 14))
 contrast_ard <- function(ref) {
-  ard <- ard_summary(contrast_data, "arm", "x", difference = TRUE, reference = ref)
+  ard <- ard_summary(contrast_data, "arm", variables = "x", difference = TRUE, reference = ref)
   subset(ard, (group1_level == "C" & context == "difference") |
     (context == "design:group" & stat_name == "reference"))
 }

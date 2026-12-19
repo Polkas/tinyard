@@ -311,3 +311,79 @@ expect_identical(compare$group2_level, c("M", "F", "M"))
 expect_identical(compare$group3, rep("site", 3L))
 expect_identical(compare$group3_level, rep("Site / 1", 3L))
 expect_false(any(three_by$context == "design:by"))
+
+# Strata: each stratum is the analysis of its subset, with stratum keys.
+st_data <- data.frame(
+  arm = factor(rep(c("A", "B"), 12L), levels = c("A", "B", "C")),
+  visit = rep(c("V1", "V2", NA), each = 8L),
+  score = c(1:8, seq(2, 16, 2), c(3, 5, 7, 9, 11, 13, 15, 17)),
+  grp = factor(rep(c("x", "y"), each = 2L, length.out = 24L))
+)
+st <- ard_summary(st_data,
+  by = "arm", strata = "visit", variables = c("score", "grp"),
+  p = TRUE, difference = TRUE, reference = "A"
+)
+expect_true(all(c("strata1", "strata1_level") %in% names(st)))
+expect_identical(unique(st$strata1_level), c("V1", "V2", NA))
+expect_false(anyDuplicated(tinyard:::.ard_wire_keys(st)) > 0L)
+v2 <- ard_summary(st_data[st_data$visit %in% "V2", ],
+  by = "arm", variables = c("score", "grp"),
+  p = TRUE, difference = TRUE, reference = "A"
+)
+got <- st[st$strata1_level %in% "V2", setdiff(names(st), c(
+  "strata1", "strata1_level"
+))]
+rownames(got) <- NULL
+expect_equal(got, v2)
+# Empty arm keeps N = 0 within every stratum.
+big_n <- st[st$context == "design:group" & st$stat_name == "N" &
+  st$group1_level == "C", ]
+expect_identical(nrow(big_n), 3L)
+expect_true(all(unlist(big_n$stat_value) == 0))
+
+expect_error(ard_summary(st_data, by = "arm", strata = "arm",
+  variables = "score"), "different columns")
+expect_error(ard_summary(st_data, by = "arm", strata = "visit",
+  variables = c("score", "visit")))
+tiny <- st_data[c(1:3, 9:24), ]
+expect_error(ard_summary(tiny, by = "arm", strata = "visit",
+  variables = "score", p = TRUE, test = c(score = "t.test")),
+  "stratum visit = \"V1\"")
+
+# No observed strata: keep the same typed empty ARD as other producers.
+empty_data <- data.frame(site = character(), visit = character(), score = numeric())
+empty_strata <- ard_summary(empty_data, strata = c("site", "visit"),
+  variables = "score")
+expect_identical(empty_strata, ard_continuous(empty_data,
+  strata = c("site", "visit"), variables = "score"))
+expect_error(tbl_summary(empty_strata), "no rows to display")
+
+# The table nests stratum headings, drops unequal N, and traces strata.
+st_tab <- tbl_summary(st)
+uneven_tab <- tbl_summary(ard_summary(st_data[-1L, ],
+  by = "arm", strata = "visit", variables = "score"
+))
+body <- st_tab$table_body
+heads <- body$label[body$variable == "visit"]
+expect_identical(heads, c("V1", "V2", "Missing"))
+expect_identical(length(uneven_tab$meta$Ns), 0L)
+expect_false(any(grepl("N =", unlist(uneven_tab$meta$headers))))
+cells <- trace_ard(st_tab)
+row_v2 <- which(body$label == "V2") + 1L
+expect_identical(unique(cells$strata1_level[cells$row == row_v2]), "V2")
+
+even <- st_data[!is.na(st_data$visit), ]
+even_tab <- tbl_summary(ard_summary(even,
+  by = "arm", strata = "visit", variables = "score"
+))
+expect_equal(unname(even_tab$meta$Ns), c(4, 4, 0))
+expect_identical(unname(st_tab$meta$headers[["stat_1"]]), "A\n(N = 4)")
+
+# Joint `by` with two strata keeps both stratum pairs and nested headings.
+st_data$site <- rep(c("S1", "S2"), length.out = 24L)
+joint <- ard_summary(st_data[!is.na(st_data$visit), ],
+  by = c("arm", "grp"), strata = c("visit", "site"), variables = "score"
+)
+expect_true(all(c("strata2", "strata2_level") %in% names(joint)))
+joint_body <- tbl_summary(joint)$table_body
+expect_identical(sum(joint_body$variable == "site"), 4L)

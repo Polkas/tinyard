@@ -121,43 +121,37 @@ The ARD is a plain data frame, not a `cards` or `cardx` object.
 Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
 defines joint treatment-by-sex groups. For a joint-group contrast, give
 one reference level per `by` column in the same order, for example
-`reference = c("Placebo", "F")`. The descriptive builders
-`ard_continuous()` and `ard_categorical()` also accept one or more `strata`
-columns and summarize each observed stratum tuple separately. Strata do
-not define comparison groups. ANCOVA still supports visit strata through
-`visit`, and the stratum in a `mantelhaen.test` specification configures
-that test only.
+`reference = c("Placebo", "F")`. `ard_summary()`, `ard_continuous()`, and
+`ard_categorical()` also accept one or more `strata` columns and summarize
+each observed stratum tuple separately; tests and differences are computed
+within each stratum. Strata do not define comparison groups. ANCOVA still
+supports visit strata through `visit`, and the stratum in a
+`mantelhaen.test` specification configures that test only.
 
 For example, blood pressure by treatment-by-sex groups, with parameter and
-visit strata, takes one `ard_continuous()` call and a row layout:
+visit strata, takes one `ard_summary()` call. `tbl_summary()` shows each
+stratum as a nested block:
 
 ```r
 saf <- adsl[adsl$SAFFL == "Y", ]
-vs <- merge(advs[advs$SAFFL == "Y" & advs$AVISIT == "Week 8", ],
+vs <- merge(advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
   saf[c("USUBJID", "SEX")], by = "USUBJID")
-vs_ard <- ard_continuous(vs,
-  by = c("TRT01A", "SEX"), variables = c("BASE", "AVAL", "CHG"),
-  strata = c("PARAMCD", "AVISIT")
-)
-params <- c(SYSBP = "Systolic BP (mmHg)", DIABP = "Diastolic BP (mmHg)")
-rows <- do.call(rbind, lapply(names(params), function(param) data.frame(
-  variable = c("AVAL", "BASE", "AVAL", "CHG"),
-  label = c(params[[param]], "Baseline", "Week 8", "Change"),
-  template = c("", rep("{mean} ({sd})", 3L)),
-  row_type = c("label", "level", "level", "level"),
-  strata1 = "PARAMCD", strata1_level = param,
-  strata2 = "AVISIT", strata2_level = "Week 8",
-  digits = 1L
-)))
-tbl_from_ard(vs_ard, rows, by = c("TRT01A", "SEX"), stub_label = "Mean (SD)") |>
-  add_title("Blood pressure at Week 8 by treatment and sex")
+vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
+ard_summary(vs,
+  by = c("TRT01A", "SEX"), strata = c("PARAM", "AVISIT"),
+  variables = "AVAL", label = c(AVAL = "Mean (SD)")
+) |>
+  tbl_summary() |>
+  add_title("Blood pressure by visit, treatment and sex") |>
+  modify_header(label = "Parameter / visit") |>
+  add_footnote(paste("Joint groups: arm x sex. Strata: parameter and visit.",
+    "N = safety subjects per arm and sex."))
 ```
 
-![Blood pressure at Week 8: treatment arms span female and male columns, with systolic and diastolic blocks of baseline, Week 8, and change mean (SD).](man/figures/readme-groups-strata.png)
+![Blood pressure by treatment and sex: treatment arms span female and male columns, with diastolic and systolic blocks holding baseline and Week 8 mean (SD).](man/figures/readme-groups-strata.png)
 
 The `tbl_*()` functions take only an ARD, never raw data. For any other
-layout, combine `ard_continuous()`, `ard_categorical()`, or your own results
-with `tbl_from_ard()` (see below).
+layout, see [Render your own results](#render-your-own-results).
 
 ## Compute once, display many times
 
@@ -297,8 +291,8 @@ shows which records to select and how to export the results.
 
 ## ARD and rendering
 
-At the ARD layer, `ard_categorical()` supports one observed stratum and
-explicitly keyed record-count denominators. `binom_interval()` calculates
+At the ARD layer, `ard_categorical()` supports one or more stratum columns
+and explicitly keyed record-count denominators. `binom_interval()` calculates
 Wilson or exact binomial intervals. Paired t-tests and Wilcoxon signed-rank
 tests are available through the `test` argument of `ard_summary()` when you
 provide a pair identifier.
@@ -316,7 +310,7 @@ installed guides are:
 
 - `clinical-tables`: quick start and the parts of a result.
 - `object-model`: composed parts, copy-returning verbs, and renderer adapters.
-- `custom-analyses`: compute any analysis yourself and display it with `tbl_from_ard()`.
+- `custom-analyses`: format and display results from your own analysis.
 - `ard-qc`: reuse a saved ARD and reconcile it against an independent calculation.
 - `hypothesis-tests`: choose tests and compare p-values with base R.
 - `safety-tables`: adverse-event incidence and laboratory shifts.

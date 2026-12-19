@@ -8,8 +8,16 @@
 * Multiple `by` columns define joint comparison groups, with one reference
   level per column for contrasts. Group-order and reference details are
   stored in design rows; `design:by` rows are no longer exported.
-* `ard_continuous()` and `ard_categorical()` accept multiple `strata`
-  columns. Other analyses gain no new strata options.
+* `ard_summary()`, `ard_continuous()`, and `ard_categorical()` accept
+  multiple `strata` columns. `ard_summary()` computes tests and differences
+  within each stratum, and `tbl_summary()` shows a stratified ARD as blocks
+  under nested headings, with header `N` only when it is equal across
+  strata. Other analyses gain no new strata options.
+* Breaking: in `ard_summary()`, `ard_continuous()`, and `ard_categorical()`,
+  `strata` now follows `by`, so `variables` is the fourth argument. Name
+  `variables` in positional calls.
+* A table's `meta$Ns` may be empty when its columns have no single
+  population count.
 * Add `ard_custom()` for precomputed results. In `tbl_from_ard()`, `by`
   selects stored grouping columns; row and cell selectors specify strata.
 * Verify native Word export with tinytable 0.20.0. Standalone DOCX files

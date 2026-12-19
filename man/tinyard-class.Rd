@@ -55,7 +55,9 @@ stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.}
 \code{label}, and one formatted character column per display column.}
 
 \item{\code{meta}}{Display metadata: \code{headers}, \code{alignments},
-\code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns}.}
+\code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns} (the
+population count per arm, or empty when the columns have no single
+count, as in a stratified summary).}
 
 \item{\code{state}}{Internal state used by table verbs; not part of the
 public \code{$} interface. Read its cell map with

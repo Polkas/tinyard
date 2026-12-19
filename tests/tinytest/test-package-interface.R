@@ -46,7 +46,7 @@ expect_identical(
   names(formals(as_rtf)),
   c(
     "x", "file", "orientation", "font_size", "col_widths",
-    "decimal"
+    "decimal", "footnotes"
   )
 )
 

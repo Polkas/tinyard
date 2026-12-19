@@ -37,7 +37,8 @@ expect_error(ard_model(unconverged), "converged")
 expect_error(ard_model(stats::lm(score ~ model, d[1:2, ])), "residual degrees")
 expect_error(ard_model(linear, conf.level = 1), "conf.level")
 
-check_ard <- function(ard, fit, context, ci, level, n) {
+check_ard <- function(ard, fit, context, ci, level, n,
+                      labels = names(stats::coef(fit))) {
   expect_identical(names(ard), names(ard_continuous(d, variables = "score")))
   expect_identical(class(ard), "data.frame")
   expect_identical(typeof(ard$stat_value), "double")
@@ -57,7 +58,7 @@ check_ard <- function(ard, fit, context, ci, level, n) {
   p <- stats::coef(summary(fit))[, 4L]
   terms <- names(cf)
   expect_identical(unique(co$variable), terms)
-  expect_identical(co$variable, co$variable_label)
+  expect_identical(co$variable_label, labels[match(co$variable, terms)])
   expected <- cbind(
     estimate = cf, std.error = se[terms], p.value = p[terms],
     conf.low = ci[terms, 1L], conf.high = ci[terms, 2L], conf.level = level
@@ -90,7 +91,7 @@ check_ard <- function(ard, fit, context, ci, level, n) {
   # Design rows give the term display order and labels (fit order).
   design <- subset(ard, context == "design:variable")
   expect_identical(design$variable, names(stats::coef(fit)))
-  expect_identical(design$stat_label, names(stats::coef(fit)))
+  expect_identical(design$stat_label, labels)
   expect_identical(design$stat_name, rep("order", nrow(design)))
   expect_identical(design$stat_value, as.double(seq_len(nrow(design))))
   expect_equal(nrow(ard), nrow(co) + nrow(gof) + nrow(design))
@@ -102,7 +103,8 @@ expect_identical(names(stats::coef(logistic))[is.na(stats::coef(logistic))], "co
 # Count the fitted subset after NA exclusion, not the input data.
 check_ard(ard_model(linear, conf.level = level), linear,
   "model:coefficient:response:student-t",
-  stats::confint(linear, level = level), level, n = 49
+  stats::confint(linear, level = level), level, n = 49,
+  labels = c("(Intercept)", "model", "arm: B", "`dose : mg`", "copy", "model:armB")
 )
 
 # Compare to unexponentiated estimates and a normal interval using the

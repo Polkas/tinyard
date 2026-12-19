@@ -143,6 +143,8 @@ expect_identical(tbl_ancova(described)$table_body$label[1:4],
 fit <- stats::lm(BMIBL ~ TRT01P + AGE, data = adsl[adsl$ITTFL == "Y", ])
 model_ard <- ard_model(fit, conf.level = 0.9)
 terms <- names(stats::coef(fit))
+term_labels <- c("(Intercept)", "TRT01P: Xanomeline Low Dose",
+  "TRT01P: Xanomeline High Dose", "AGE")
 n <- length(terms)
 model_cells <- data.frame(row = rep(seq_len(n), 3L),
   column = rep(c("estimate", "ci", "p.value"), each = n),
@@ -151,7 +153,7 @@ model_cells <- data.frame(row = rep(seq_len(n), 3L),
     each = n),
   digits = rep(c(2, 2, NA), each = n), stringsAsFactors = FALSE)
 model_hand <- tbl_from_ard(model_ard,
-  data.frame(variable = terms, label = terms, template = "{estimate}",
+  data.frame(variable = terms, label = term_labels, template = "{estimate}",
     context = "model:coefficient:response:student-t", digits = NA_real_,
     row_type = "term"),
   column_labels = c(estimate = "Estimate", ci = "90% CI",
@@ -160,7 +162,7 @@ model_hand <- tbl_from_ard(model_ard,
   add_footnote(paste("Linear regression coefficients; 90% CI uses Student t",
     "with the residual degrees of freedom."))
 expect_identical(tbl_model(model_ard), model_hand)
-expect_identical(tbl_model(model_ard)$table_body$label, terms)
+expect_identical(tbl_model(model_ard)$table_body$label, term_labels)
 
 logit <- stats::glm(I(AGE >= 75) ~ SEX + BMIBL, family = stats::binomial(),
   data = adsl)
@@ -207,7 +209,8 @@ pt_hand <- tbl_from_ard(pt_ard,
       "95% CI"),
     template = c("{N}", "{subjects_with_event}", "{events}",
       "{person_time}", "{rate}", "({rate_ci_low}, {rate_ci_high})"),
-    context = "person_time", digits = c(NA, NA, NA, 1, 1, 1)),
+    context = "person_time", digits = c(NA, NA, NA, 1, 1, 1),
+    row_type = "term"),
   column_labels = c(B = "Arm B", A = "A"), cells = pt_cells) |>
   add_footnote(c(
     paste("Subjects with event count each subject once; event records",

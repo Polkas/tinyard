@@ -47,7 +47,7 @@
 #'   ARD. \code{\link{tbl_summary}()} accounts for every row of its input,
 #'   so pass it the ARD of a single \code{\link{ard_summary}()} call.
 #' @returns A data frame with the ARD columns and unique result keys.
-#' @seealso \code{\link{ard}}, \code{\link{write_ard_csv}()},
+#' @seealso \code{\link{ard_continuous}}, \code{\link{write_ard_csv}()},
 #'   \code{\link{compare_ard}()}
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ]
@@ -162,7 +162,7 @@ bind_ard <- function(...) {
 #'   about individuals; review files before sharing.
 #' @returns \code{write_ard_csv()} returns \code{file} invisibly.
 #'   \code{read_ard_csv()} returns the ARD data frame.
-#' @seealso \code{\link{ard}}, \code{\link{bind_ard}()},
+#' @seealso \code{\link{ard_continuous}}, \code{\link{bind_ard}()},
 #'   \code{\link{compare_ard}()}
 #' @examples
 #' ard <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"))

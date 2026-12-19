@@ -194,6 +194,7 @@ ae_tbl <- ard_ae(ae,
   pt = "AEDECOD", population = pop
 ) |>
   tbl_ae() |>
+  modify_header(label = demo$meta$headers[["label"]]) |>
   modify_spanning_header(Treatment = c("stat_1", "stat_2"))
 mixed <- tbl_stack(demo, ae_tbl)
 expect_true(methods::validObject(mixed))

@@ -73,7 +73,7 @@ expect_true(has_text(html, c(
 expect_true(grepl("colspan=['\"]?2[^>]*>Treatment arms</th>", html))
 expect_true(grepl(
   paste0(
-    "Missing values are shown separately\\.</td>",
+    "Missing values are shown separately\\.",
     "[\\s\\S]*Additional note: age &lt; 18\\."
   ),
   html,

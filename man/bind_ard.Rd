@@ -57,6 +57,6 @@ tbl_ae(safety)
 tbl_lab_shift(safety)
 }
 \seealso{
-\code{\link{ard}}, \code{\link{write_ard_csv}()},
+\code{\link{ard_continuous}}, \code{\link{write_ard_csv}()},
   \code{\link{compare_ard}()}
 }

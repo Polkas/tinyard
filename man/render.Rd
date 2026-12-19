@@ -29,6 +29,10 @@ as_rtf(
 \code{TRUE}; row names are not displayed. The \pkg{flextable} method
 takes no further arguments.}
 
+\item{multipage}{If \code{TRUE}, use multipage LaTeX and Typst table
+themes in \code{as_tinytable()}; if \code{FALSE}, leave their default
+themes unchanged.}
+
 \item{file}{Optional path for the RTF file. If \code{NULL}, return the
 document text.}
 
@@ -41,9 +45,11 @@ per displayed column. \code{NULL} chooses widths automatically.
 Widths exceeding the printable page width are scaled to fit. Each cell
 has 0.075 inch padding on each side.}
 
-\item{decimal}{If \code{TRUE}, align numeric body cells on the decimal
-point with one decimal tab stop per column; if \code{FALSE}, keep the
-column alignments.}
+\item{decimal}{If \code{TRUE}, align numeric body cells by the units
+digit of their first number; if \code{FALSE}, keep the column alignments.}
+
+\item{footnotes}{RTF footnote placement: \code{"page"} repeats them in the
+page footer (the default); \code{"table"} places them after the table.}
 }
 \value{
 \code{as_tinytable()} returns a native \pkg{tinytable} object.
@@ -93,19 +99,18 @@ row, with no vertical lines.
 Spanning headers are underlined. Header rows are marked to repeat on
 each page (\verb{\trhdr}). Rows are not split across pages
 (\verb{\trkeep}), and readers are asked to keep each variable's label
-with its level and missing rows, and the last rows with the footnotes,
-which follow the table. A right-aligned "Page X of Y" footer uses RTF
+with its level and missing rows. With \code{footnotes = "table"}, the
+last row is also kept with the footnotes. A right-aligned "Page X of Y" footer uses RTF
 page fields; readers that do not update fields show placeholder
 numbers.
 
 With \code{decimal = TRUE}, body cells outside the label column that
 start with a number, optionally after \code{<} or \code{>} (for example
 \code{"12 (13.9\%)"}, \code{"40.5 (10.6)"}, \code{"<0.001"}, or
-\code{"0.023[1]"}), are left-aligned with a decimal tab stop
-(\verb{\tqdec\tx}) and start with a tab. Readers align each cell on its
-first decimal point, or its end if it has none. The tab position is
-estimated from the font size so that the longest text before the point
-fits and the widest aligned text is centred within the cell. Blank cells,
+\code{"0.023[1]"}), use a right-aligned tab for the integer part and a
+following left-aligned tab for the remainder. The tab position is
+estimated from the font size so that the widest aligned text is centred
+within the cell where possible. Blank cells,
 dashes, and headers keep the column alignment. All text is escaped, and
 non-ASCII characters are written as
 Unicode escapes. Text must be valid UTF-8.

@@ -95,7 +95,7 @@ expect_identical(decorated$ard, tab$ard)
 tt <- as_tinytable(decorated)
 expect_true(methods::is(tt, "tinytable"))
 html <- paste(tinytable::save_tt(tt, "html"), collapse = "\n")
-rtf <- as_rtf(decorated)
+rtf <- as_rtf(decorated, decimal = FALSE)
 for (text in c(html, rtf)) {
   expect_true(all(vapply(
     c("Endpoint", "Active", "Custom results", "2 (33.33%)", "Source: precomputed results."),
@@ -223,7 +223,7 @@ expect_identical(combined@state$cell_map$group_level[
     combined@state$cell_map$column == "contrast"
 ], "Active vs Placebo")
 expect_true(methods::is(as_tinytable(combined), "tinytable"))
-expect_true(grepl("0.0123", paste(as_rtf(combined), collapse = ""), fixed = TRUE))
+expect_true(grepl("0.0123", as_rtf(combined, decimal = FALSE), fixed = TRUE))
 # The display is assembled in row order, while selected ARD records retain
 # source order, key values, and unrounded numeric values.
 expect_identical(combined$ard,

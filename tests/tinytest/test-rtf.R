@@ -58,14 +58,14 @@ rows <- rtf_rows(rtf)
 expect_equal(rtf_count(rtf, "\\trhdr"), 1L)
 expect_true(rtf_has(rows[1L], "\\trhdr"))
 expect_true(all(rtf_control(rows, "trkeep")))
-# The final row is chained to the footnotes; separate blocks are not.
+# Page footnotes do not chain to the final row; separate blocks are not chained.
 expect_identical(
   rtf_control(rows, "trkeepfollow"),
-  c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE)
+  c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
 )
 expect_identical(
   rtf_has(rows, "\\keepn"),
-  c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE)
+  c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
 )
 expect_true(rtf_has(rows[1L], "\\trgaph108"))
 expect_equal(rtf_count(rows[1L], "\\clvertalb"), 3L)
@@ -79,13 +79,19 @@ expect_equal(rtf_count(rtf, "\\brdrs"), 9L)
 expect_equal(rtf_count(rtf, "\\clbrdrl\\brdrnil"), 18L)
 expect_equal(rtf_count(rtf, "\\clbrdrr\\brdrnil"), 18L)
 expect_true(rtf_has(rtf, paste0(
+  "{\\footer\n\\pard\\plain\\ql\\f0\\fs21 Note \\{one\\} \\\\ fin\\par\n",
+  "\\pard\\plain\\qr\\f0\\fs21\\sb120 Page ",
+  "{\\field{\\*\\fldinst PAGE}{\\fldrslt ?}} of ",
+  "{\\field{\\*\\fldinst NUMPAGES}{\\fldrslt ?}}\\par}\n\\trowd"
+)))
+table_notes <- as_rtf(rtf_fixture,
+  orientation = "portrait", font_size = 10.5,
+  col_widths = c(2.5, 1, 1.5), footnotes = "table"
+)
+expect_true(rtf_control(tail(rtf_rows(table_notes), 1L), "trkeepfollow"))
+expect_true(rtf_has(table_notes, paste0(
   "\\row\n\\pard\\plain\\keep\\sb120",
   "\\f0\\fs21 Note \\{one\\} \\\\ fin\\par\n}"
-)))
-expect_true(rtf_has(rtf, paste0(
-  "{\\footer\\pard\\plain\\qr\\f0\\fs21 Page ",
-  "{\\field{\\*\\fldinst PAGE}{\\fldrslt 1}} of ",
-  "{\\field{\\*\\fldinst NUMPAGES}{\\fldrslt 1}}\\par}\n\\trowd"
 )))
 expect_true(all(vapply(rows, function(row) {
   identical(rtf_boundaries(row), c(3600L, 5040L, 7200L))
@@ -136,30 +142,33 @@ expect_equal(rtf_count(spanned, "\\trhdr"), 2L)
 expect_true(all(rtf_has(spanned_rows[1:2], "\\trhdr")))
 expect_true(rtf_has(spanned_rows[1L], "Treatment \\{arms\\}\\cell"))
 expect_true(rtf_has(spanned_rows[2L], "\\qr"))
-expect_equal(rtf_boundaries(spanned_rows[1L]), c(5040L, 8640L))
+expect_equal(rtf_boundaries(spanned_rows[1L]), c(3600L, 5040L, 6480L, 8640L))
 expect_equal(rtf_boundaries(spanned_rows[2L]), c(3600L, 5040L, 6480L, 8640L))
-# Rule above the spanners, underline under the labelled spanner only,
-# and a rule under the column headers.
-expect_equal(rtf_count(spanned_rows[1L], top_edge), 2L)
+# Rule above the spanners, underline across the merged cells, and a rule
+# under the column headers.
+expect_equal(rtf_count(spanned_rows[1L], top_edge), 4L)
 spanner_cells <- grep("\\cellx", strsplit(spanned_rows[1L], "\n")[[1L]],
   value = TRUE, fixed = TRUE
 )
-expect_identical(rtf_has(spanner_cells, bottom_edge), c(FALSE, TRUE))
+expect_identical(rtf_has(spanner_cells, bottom_edge), c(FALSE, FALSE, TRUE, TRUE))
+expect_true(rtf_has(spanner_cells[3L], "\\clmgf"))
+expect_true(rtf_has(spanner_cells[4L], "\\clmrg"))
 expect_equal(rtf_count(spanned_rows[2L], top_edge), 0L)
 expect_equal(rtf_count(spanned_rows[2L], bottom_edge), 4L)
 expect_equal(rtf_count(tail(spanned_rows, 1L), bottom_edge), 4L)
-expect_equal(rtf_count(spanned, "\\brdrs"), 11L)
+expect_equal(rtf_count(spanned, "\\brdrs"), 14L)
 
 header_only <- spanned_fixture
 header_only@table_body <- header_only@table_body[0L, ]
 header_rows <- rtf_rows(as_rtf(header_only))
-expect_equal(length(header_rows), 2L)
-expect_equal(rtf_count(header_rows[1L], top_edge), 2L)
+expect_equal(length(header_rows), 3L)
+expect_equal(rtf_count(header_rows[1L], top_edge), 4L)
 expect_equal(rtf_count(header_rows[2L], bottom_edge), 4L)
 expect_true(rtf_control(header_rows[2L], "trkeepfollow"))
+expect_true(rtf_has(header_rows[3L], "No data"))
 no_notes <- header_only
 no_notes@meta$footnotes <- character()
-expect_false(rtf_control(rtf_rows(as_rtf(no_notes))[2L], "trkeepfollow"))
+expect_false(rtf_control(tail(rtf_rows(as_rtf(no_notes)), 1L), "trkeepfollow"))
 
 # Style the characteristic column, not the first cell or the entire
 # label row (which can also contain counts and summary statistics).
@@ -177,14 +186,16 @@ expect_false(rtf_has(reordered_rows[3L], "\\qc\\keepn\\li180"))
 controls <- add_footnote(rtf_fixture, paste0("a", intToUtf8(c(1L, 127L)), "b"))
 expect_true(rtf_has(as_rtf(controls), "a\\u1?\\u127?b\\par"))
 
-# Oversized and sub-twip inputs still produce strictly increasing integer
-# boundaries and leave room for every cell within the usable landscape width.
-wide <- as_rtf(rtf_fixture, col_widths = c(1e308, 1e-100, 1e308))
+# Oversized inputs are scaled without overflow; cells narrower than their
+# padding are rejected instead of producing unreadable columns.
+wide <- as_rtf(rtf_fixture, col_widths = c(1e308, 1e308, 1e308))
 expect_true(rtf_has(wide, "\\paperw15840\\paperh12240\\landscape"))
 expect_true(all(vapply(rtf_rows(wide), function(row) {
   ends <- rtf_boundaries(row)
   length(ends) == 3L && all(diff(c(0L, ends)) > 0L) && max(ends) == 13680L
 }, logical(1L))))
+expect_error(as_rtf(rtf_fixture, col_widths = c(1e308, 1e-100, 1e308)),
+  "wider than its")
 expect_error(as_rtf(rtf_fixture, col_widths = c(1, 0, 1)), "positive finite")
 expect_error(as_rtf(rtf_fixture, col_widths = c(1, Inf, 1)), "positive finite")
 expect_error(as_rtf(rtf_fixture, col_widths = 1), "one positive finite")
@@ -225,7 +236,7 @@ expect_identical(
   rtf_control(long_rows, "trkeepfollow"),
   c(
     TRUE, TRUE, rep(c(TRUE, TRUE, TRUE, FALSE), 29L),
-    TRUE, TRUE, TRUE, TRUE
+    TRUE, TRUE, TRUE, FALSE
   )
 )
 # A multi-page table still has one header group, so titles repeat on
@@ -247,7 +258,7 @@ expect_identical(rtf_rows(long_titled_rtf), long_rows)
 # Decimal alignment: numeric statistic cells get one decimal tab per
 # column; labels, blanks, and dashes keep their alignment.
 rtf_tab <- function(text) {
-  hits <- regmatches(text, regexpr("\\\\tqdec\\\\tx[0-9]+", text))
+  hits <- regmatches(text, regexpr("\\\\tqr\\\\tx[0-9]+", text))
   as.integer(sub(".*tx", "", hits))
 }
 rtf_cells <- function(row) {
@@ -255,14 +266,14 @@ rtf_cells <- function(row) {
   lines[endsWith(lines, "\\cell")]
 }
 body_cells <- lapply(rows[-1L], rtf_cells)
-expect_false(any(rtf_has(vapply(body_cells, `[`, "", 1L), "\\tqdec")))
+expect_false(any(rtf_has(vapply(body_cells, `[`, "", 1L), "\\tqr")))
 expect_identical(
-  rtf_has(vapply(body_cells, `[`, "", 2L), "\\tqdec"),
+  rtf_has(vapply(body_cells, `[`, "", 2L), "\\tqr"),
   c(FALSE, TRUE, TRUE, TRUE, TRUE)
 )
 expect_true(rtf_has(body_cells[[1L]][2L], "\\qc\\keepn \\cell"))
-expect_true(rtf_has(body_cells[[3L]][2L], "\\tab 1 (100.0%)\\cell"))
-expect_false(any(rtf_has(rtf_cells(rows[1L]), "\\tqdec")))
+expect_true(rtf_has(body_cells[[3L]][2L], "\\tab 1\\tab  (100.0%)\\cell"))
+expect_false(any(rtf_has(rtf_cells(rows[1L]), "\\tqr")))
 # One tab per column, inside the cell's text area (cells 1.0 and 1.5 in).
 stat_tabs <- lapply(2:3, function(j) {
   unlist(lapply(body_cells, function(cells) rtf_tab(cells[j])))
@@ -275,10 +286,10 @@ plain <- as_rtf(rtf_fixture,
   orientation = "portrait", font_size = 10.5,
   col_widths = c(2.5, 1, 1.5), decimal = FALSE
 )
-expect_false(rtf_has(plain, "\\tqdec"))
+expect_false(rtf_has(plain, "\\tqr"))
 expect_identical(gsub(
-  "\\\\ql\\\\tqdec\\\\tx[0-9]+((\\\\keepn)?)\\\\tab ",
-  "\\\\qc\\1 ", rtf
+  "\\\\ql\\\\tqr\\\\tx[0-9]+\\\\tx[0-9]+((\\\\keepn)?)\\\\tab ([<>+0-9-]+)\\\\tab ",
+  "\\\\qc\\1 \\3", rtf
 ), plain)
 expect_error(as_rtf(rtf_fixture, decimal = NA), "decimal")
 
@@ -294,12 +305,12 @@ p_rtf <- as_rtf(p_fixture)
 expect_true(rtf_balanced(p_rtf))
 p_cells <- vapply(rtf_rows(p_rtf)[-1L], function(row) rtf_cells(row)[4L], "")
 expect_identical(
-  rtf_has(p_cells, "\\tqdec"),
+  rtf_has(p_cells, "\\tqr"),
   c(FALSE, TRUE, TRUE, TRUE, FALSE)
 )
-expect_true(rtf_has(p_cells[2L], "\\tab <0.001\\cell"))
-expect_true(rtf_has(p_cells[4L], "\\tab 0.023[1]\\cell"))
-expect_true(rtf_has(p_cells[5L], "\\qc\\keepn \\u8212?\\cell"))
+expect_true(rtf_has(p_cells[2L], "\\tab <0\\tab .001\\cell"))
+expect_true(rtf_has(p_cells[4L], "\\tab 0\\tab .023[1]\\cell"))
+expect_true(rtf_has(p_cells[5L], "\\qc \\u8212?\\cell"))
 expect_identical(length(unique(unlist(lapply(p_cells, rtf_tab)))), 1L)
 
 textutil <- Sys.which("textutil")
@@ -316,12 +327,15 @@ if (nzchar(textutil)) {
     fixed = TRUE
   )
   expect_true(rtf_has(decoded_text, "Arm A\nCount\t1"))
-  expect_true(any(rtf_has(decoded, "Note {one} \\ fin")))
+  table_notes_path <- tempfile(fileext = ".rtf")
+  as_rtf(rtf_fixture, file = table_notes_path, footnotes = "table")
+  expect_true(any(rtf_has(read_rtf(table_notes_path), "Note {one} \\ fin")))
+  unlink(table_notes_path)
 
   long_path <- tempfile(fileext = ".rtf")
   as_rtf(long_fixture,
     file = long_path, orientation = "portrait",
-    font_size = 12
+    font_size = 12, footnotes = "table"
   )
   long_decoded <- read_rtf(long_path)
   expect_null(attr(long_decoded, "status"))

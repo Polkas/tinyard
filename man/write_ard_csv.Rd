@@ -60,6 +60,6 @@ tbl_summary(saved)
 unlink(path)
 }
 \seealso{
-\code{\link{ard}}, \code{\link{bind_ard}()},
+\code{\link{ard_continuous}}, \code{\link{bind_ard}()},
   \code{\link{compare_ard}()}
 }

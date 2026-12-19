@@ -26,6 +26,20 @@ docx_xml <- function(x) {
     encoding = "UTF-8"
   ), collapse = "")
 }
+# Word line breaks read as spaces in the extracted text.
+docx_text <- function(xml) {
+  gsub("[[:space:]]+", " ", gsub("<[^>]+>", "", gsub("<w:br/>", " ", xml,
+    fixed = TRUE
+  )))
+}
+# tinytable < 0.20 indents with NBSPs; later versions use paragraph indents.
+docx_indented <- function(xml, text) {
+  grepl(paste0(strrep(nbsp, 4), text), xml, fixed = TRUE) ||
+    grepl(paste0(
+      "<w:ind w:left=\"[1-9][0-9]*\"/>(?:(?!</w:p>).)*",
+      "<w:t[^>]*>", text, "</w:t>"
+    ), xml, perl = TRUE)
+}
 pandoc_html <- function(md) {
   path <- tempfile(fileext = ".md")
   on.exit(unlink(path))
@@ -106,7 +120,7 @@ expect_false(grepl("row_type|stat_[12]", md))
 
 if (has_docx) {
   xml <- docx_xml(out)
-  text <- gsub("[[:space:]]+", " ", gsub("<[^>]+>", "", xml))
+  text <- docx_text(xml)
   # The Word conversion preserves merged spanner cells, not spanner bold.
   expect_true(grepl(
     paste0(
@@ -121,9 +135,10 @@ if (has_docx) {
     "<w:t[^>]*>Sex</w:t>"
   ), xml, perl = TRUE))
   expect_true(has_text(text, c(
-    "Placebo (N = 3)", "Active (N = 3)", paste0(strrep(nbsp, 4), "Female"),
+    "Placebo (N = 3)", "Active (N = 3)",
     "Missing values are shown separately.", "Additional note: age &lt; 18."
   )))
+  expect_true(docx_indented(xml, "Female"))
   expect_false(grepl("row_type|stat_[12]", xml))
 }
 
@@ -177,7 +192,7 @@ if (has_pandoc) {
 }
 
 if (has_docx) {
-  text <- gsub("[[:space:]]+", " ", gsub("<[^>]+>", "", docx_xml(lit_out)))
+  text <- docx_text(docx_xml(lit_out))
   expect_true(has_text(text, c(
     "Eligibility &lt;Grade&gt;",
     "Active &lt;18 (N = 1)", path, literal_note,

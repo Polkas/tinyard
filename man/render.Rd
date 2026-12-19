@@ -14,7 +14,8 @@ as_rtf(
   orientation = c("landscape", "portrait"),
   font_size = 9,
   col_widths = NULL,
-  decimal = TRUE
+  decimal = TRUE,
+  footnotes = c("page", "table")
 )
 
 \method{as_flextable}{tinyard}(x, ...)

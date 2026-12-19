@@ -32,7 +32,7 @@ fixed layout over \code{\link[=tbl_from_ard]{tbl_from_ard()}} and calculates not
 Group order and labels come from the ARD design rows. The
 person-time and rate row labels are the stored labels, so they carry
 the follow-up and rate units; the CI label uses the stored confidence
-level. A group with no exposure shows \code{"NE"} for its rate. Footnotes
+level. Rows are unindented \code{"term"} rows. A group with no exposure shows \code{"NE"} for its rate. Footnotes
 describe the counts and the interval method.
 
 The result equals the corresponding \code{\link[=tbl_from_ard]{tbl_from_ard()}} call with a

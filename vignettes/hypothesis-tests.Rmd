@@ -120,6 +120,7 @@ welch <- t.test(AGE ~ TRT01A, two)
 pooled <- t.test(BMIBL ~ TRT01A, two, var.equal = TRUE)
 ranks <- wilcox.test(AGE ~ TRT01A, two, exact = FALSE, correct = FALSE)
 pearson <- chisq.test(counts(two, "SEX"), correct = FALSE)
+fisher <- fisher.test(counts(two, "SEX"))
 mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
 empty <- saf[saf$TRT01A != "Xanomeline Low Dose", ] # Low Dose arm kept, empty
 kept <- ard_summary(empty, by = "TRT01A", variables = "AGE", p = TRUE)
@@ -135,8 +136,10 @@ stopifnot(
   near(ard(tested2, "AGE", "p.value"), welch$p.value),
   near(ard(tested2, "AGE", "parameter"), welch$parameter),
   near(ard(kept, "AGE", "p.value"), welch$p.value),
-  near(ard(tested2, "SEX", "p.value"), fisher.test(counts(two, "SEX"))$p.value),
-  is.na(ard(tested2, "SEX", "statistic")), # Fisher returns no statistic
+  near(ard(tested2, "SEX", "p.value"), fisher$p.value),
+  is.null(fisher$statistic),
+  nrow(subset(tested2, variable == "SEX" & context == "test" &
+    stat_name == "statistic")) == 0L,
   near(ard(custom, "AGE", "p.value"), ranks$p.value),
   near(ard(custom, "BMIBL", "p.value"), pooled$p.value),
   near(ard(custom, "SEX", "statistic"), pearson$statistic),
@@ -145,8 +148,9 @@ stopifnot(
 )
 ```
 
-`NA` means no statistic was returned, not zero; no estimates or intervals are
-stored. Base R warnings (e.g. sparse Pearson tables) are signalled, not stored.
+Statistics and parameters not returned by a test have no ARD row; no estimates
+or intervals are stored. Base R warnings (e.g. sparse Pearson tables) are
+signalled, not stored.
 
 ## Treatment differences with confidence intervals
 

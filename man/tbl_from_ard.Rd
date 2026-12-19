@@ -14,8 +14,24 @@ tbl_from_ard(
 )
 }
 \arguments{
-\item{ard}{A data frame with the ordered columns and types returned by
-\code{\link[=ard_continuous]{ard_continuous()}}, and no duplicate result keys.}
+\item{ard}{A data frame of precomputed analysis results, either produced by
+a tinyard \verb{ard_*()} function or constructed from results computed
+elsewhere. Each row represents one statistic for a particular variable,
+context, group, and stratum. Supply exactly these columns in order:
+\code{group_var}, \code{group_level}, \code{strata_var}, \code{strata_level}, \code{variable},
+\code{variable_label}, \code{context}, \code{stat_name}, \code{stat_label}, \code{stat_value}, and
+\code{fmt_fn}. \code{stat_value} is numeric and may contain \code{NA_real_}; all other
+columns are character and use \code{NA_character_} where missing values are
+allowed. All columns must be present, even when their values are \code{NA}.
+Use \code{stat_name} in the placeholders in \code{rows$template}; \code{fmt_fn}
+specifies how to format the value. \code{variable}, \code{context}, and
+\code{stat_name} must not contain \code{NA}. The combination of \code{group_var},
+\code{group_level}, \code{strata_var}, \code{strata_level}, \code{variable}, \code{context}, and
+\code{stat_name} must be unique. For unstratified results, set both stratum
+fields to \code{NA_character_}; otherwise \code{strata_var} must be nonempty and
+\code{strata_level} may be \code{NA_character_}. Group fields may be
+\code{NA_character_}. All-missing
+logical text columns are restored to character.}
 
 \item{rows}{A data frame in display order. Supply character columns
 \code{variable} (ARD identifier), \code{label} (stub text), and \code{template}

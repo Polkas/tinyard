@@ -46,7 +46,10 @@ post-baseline transitions; with no parameters, a single heading reads
 
 Cells read \verb{n (p\%)} with one decimal place, or \code{0} when the group has
 no safety subjects. Column headers show the safety population \code{N} of
-each group. Row order, row labels, group order and group \code{N} all come
+each group. The label column is headed \code{"System Organ Class"} over an
+indented \code{"Preferred Term"} for adverse events, and \code{"Parameter"} over
+an indented \code{"Baseline -> Post-baseline"} for shifts; change it with
+\code{modify_header(label = )}. Row order, row labels, group order and group \code{N} all come
 from the design rows of \code{ard}, so a saved ARD (for example with
 \code{\link[=saveRDS]{saveRDS()}} or as CSV) rebuilds the same table.
 

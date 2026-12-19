@@ -33,13 +33,13 @@ The [gallery script](https://github.com/Polkas/tinyard/blob/main/data-raw/readme
 
 ## Installation
 
-Requires R 4.1 or later. Install the released version from CRAN:
+Requires R 4.1 or later. **After CRAN publication**, install from CRAN:
 
 ```r
 install.packages("tinyard")
 ```
 
-or the development version from GitHub:
+For now, install the development version from GitHub:
 
 ```r
 # install.packages("remotes")
@@ -175,9 +175,18 @@ sharing. See the [ARD and QC guide](https://polkas.github.io/tinyard/articles/ar
 
 The `ard_*()`/`tbl_*()` pairs cover common tables. For every other
 analysis, compute the results yourself (base R or any package), store them
-as a flat numeric ARD, and display them with `tbl_from_ard()`. This example
-computes ADAS-Cog
-responders at Week 8 (LOCF, efficacy population) with Wilson 95% CIs:
+as a flat numeric ARD, and display them with `tbl_from_ard()`.
+
+**New to custom ARD?** The [custom analyses vignette](https://polkas.github.io/tinyard/articles/custom-analyses.html#if-you-already-have-calculated-results)
+walks through constructing the data frame and its display layout from
+calculated results. See `?tbl_from_ard` for the required columns and keys.
+The function rejects invalid ARD schemas, duplicate keys, and missing
+requested results rather than silently displaying the wrong cells. It does
+not verify that your statistical calculations are correct; use independent
+QC for that.
+
+This example computes ADAS-Cog responders at Week 8 (LOCF, efficacy
+population) with Wilson 95% CIs:
 
 ```r
 

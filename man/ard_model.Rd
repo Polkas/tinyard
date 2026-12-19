@@ -32,7 +32,11 @@ A flat ARD data frame as in \code{\link{ard_continuous}}. Both
   Layout rows with \code{context = "design:variable"} and
   \code{stat_name = "order"} give the display order (fit order) and
   label of each term, so \code{\link{tbl_model}()} lists terms without
-  relying on row order.
+  relying on row order. Labels (\code{variable_label} and the layout
+  labels) name a factor, character, or logical main-effect level as
+  \code{"variable: level"}, for example \code{"TRT01P: Xanomeline Low
+  Dose"} for the coefficient \code{"TRT01PXanomeline Low Dose"}; other
+  terms are labelled by their coefficient name.
   The result key is local to this one fit; it does not identify fits
   across calls.
 }

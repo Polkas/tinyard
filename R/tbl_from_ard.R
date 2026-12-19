@@ -3,8 +3,24 @@
 #' Map a numeric ARD to a clinical table without recomputing statistics.
 #' Use this for custom analyses or layouts not provided by a table builder.
 #'
-#' @param ard A data frame with the ordered columns and types returned by
-#'   [ard_continuous()], and no duplicate result keys.
+#' @param ard A data frame of precomputed analysis results, either produced by
+#'   a tinyard `ard_*()` function or constructed from results computed
+#'   elsewhere. Each row represents one statistic for a particular variable,
+#'   context, group, and stratum. Supply exactly these columns in order:
+#'   `group_var`, `group_level`, `strata_var`, `strata_level`, `variable`,
+#'   `variable_label`, `context`, `stat_name`, `stat_label`, `stat_value`, and
+#'   `fmt_fn`. `stat_value` is numeric and may contain `NA_real_`; all other
+#'   columns are character and use `NA_character_` where missing values are
+#'   allowed. All columns must be present, even when their values are `NA`.
+#'   Use `stat_name` in the placeholders in `rows$template`; `fmt_fn`
+#'   specifies how to format the value. `variable`, `context`, and
+#'   `stat_name` must not contain `NA`. The combination of `group_var`,
+#'   `group_level`, `strata_var`, `strata_level`, `variable`, `context`, and
+#'   `stat_name` must be unique. For unstratified results, set both stratum
+#'   fields to `NA_character_`; otherwise `strata_var` must be nonempty and
+#'   `strata_level` may be `NA_character_`. Group fields may be
+#'   `NA_character_`. All-missing
+#'   logical text columns are restored to character.
 #' @param rows A data frame in display order. Supply character columns
 #'   `variable` (ARD identifier), `label` (stub text), and `template`
 #'   (for example `"{estimate} ({conf.low}, {conf.high})"`).

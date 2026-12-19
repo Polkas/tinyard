@@ -9,6 +9,8 @@ Analysis Results Data (ARD) for independent quality control. The analysis
 uses base R; `tinytable` renders the tables, and the native RTF exporter
 needs no additional package.
 
+tinyard’s flat ARD schema shares concepts with CDISC ARS, but is not an ARS implementation and does not claim conformance.
+
 `tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
 tables, and reusable numeric results. It offers a lightweight, minimal-
 dependency alternative to heavier clinical reporting stacks such as

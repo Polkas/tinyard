@@ -1,4 +1,4 @@
-# tinyard 0.3.4.9000
+# tinyard 0.4.1
 
 * Standardize the API: `ard_*()` computes results and `tbl_*()` displays the
   corresponding ARD. Add `ard_summary()` and `tbl_ancova()`, `tbl_model()`,

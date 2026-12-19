@@ -24,11 +24,12 @@ Vincent Arel-Bundock, author of `tinytable`, has expressed enthusiasm for
 <details>
 <summary>Play the animated table gallery</summary>
 
-![Three styled tables: demographics, treatment-emergent adverse events, and ALT shifts.](man/figures/readme-gallery.gif)
+![Four styled tables: demographics, blood pressure by treatment-by-sex groups and parameter-by-visit strata, treatment-emergent adverse events, and ALT shifts.](man/figures/readme-gallery.gif)
 
 Build and save these tables using the [demographics vignette](https://polkas.github.io/tinyard/articles/clinical-tables.html#demographics-from-adsl)
 and [safety vignette](https://polkas.github.io/tinyard/articles/safety-tables.html#save-the-readme-safety-tables).
-The [gallery script](https://github.com/Polkas/tinyard/blob/main/data-raw/readme-figures.R) reproduces the PNGs and GIF.
+The [gallery script](https://github.com/Polkas/tinyard/blob/main/data-raw/readme-figures.R) reproduces the PNGs and GIF,
+including the joint-group and multi-strata blood pressure table.
 
 </details>
 
@@ -124,6 +125,33 @@ columns and summarize each observed stratum tuple separately. Strata do
 not define comparison groups. ANCOVA still supports visit strata through
 `visit`, and the stratum in a `mantelhaen.test` specification configures
 that test only.
+
+For example, blood pressure by treatment-by-sex groups, with parameter and
+visit strata, takes one `ard_continuous()` call and a row layout:
+
+```r
+saf <- adsl[adsl$SAFFL == "Y", ]
+vs <- merge(advs[advs$SAFFL == "Y" & advs$AVISIT == "Week 8", ],
+  saf[c("USUBJID", "SEX")], by = "USUBJID")
+vs_ard <- ard_continuous(vs,
+  by = c("TRT01A", "SEX"), variables = c("BASE", "AVAL", "CHG"),
+  strata = c("PARAMCD", "AVISIT")
+)
+params <- c(SYSBP = "Systolic BP (mmHg)", DIABP = "Diastolic BP (mmHg)")
+rows <- do.call(rbind, lapply(names(params), function(param) data.frame(
+  variable = c("AVAL", "BASE", "AVAL", "CHG"),
+  label = c(params[[param]], "Baseline", "Week 8", "Change"),
+  template = c("", rep("{mean} ({sd})", 3L)),
+  row_type = c("label", "level", "level", "level"),
+  strata1 = "PARAMCD", strata1_level = param,
+  strata2 = "AVISIT", strata2_level = "Week 8",
+  digits = 1L
+)))
+tbl_from_ard(vs_ard, rows, by = c("TRT01A", "SEX"), stub_label = "Mean (SD)") |>
+  add_title("Blood pressure at Week 8 by treatment and sex")
+```
+
+![Blood pressure at Week 8: treatment arms span female and male columns, with systolic and diastolic blocks of baseline, Week 8, and change mean (SD).](man/figures/readme-groups-strata.png)
 
 The `tbl_*()` functions take only an ARD, never raw data. For any other
 layout, combine `ard_continuous()`, `ard_categorical()`, or your own results
@@ -249,30 +277,6 @@ does not exist is an error, never a silently blank cell. The
 [custom analyses guide](https://polkas.github.io/tinyard/articles/custom-analyses.html) extends this example
 with treatment differences and p-values in one table (using `cells` and
 structural blanks), independent QC with `compare_ard()`, and common pitfalls.
-
-## Safety and laboratory tables
-
-`ard_ae()` counts subjects with treatment-emergent adverse events by system
-organ class and preferred term; `ard_lab_shift()` summarizes transitions
-from baseline to post-baseline categories. Both use the ADSL safety
-population for denominators.
-
-```r
-saf <- adsl[adsl$SAFFL == "Y", ]
-ard_ae(adae[adae$TRTEMFL == "Y", ],
-  population = saf, by = "TRT01A", subject = "USUBJID",
-  soc = "AEBODSYS", pt = "AEDECOD",
-  difference = TRUE, reference = "Placebo"
-) |>
-  tbl_ae()
-```
-
-See the [safety tables guide](https://polkas.github.io/tinyard/articles/safety-tables.html) for laboratory
-shifts, plots from the same counts, and independent checks.
-
-![Treatment-emergent adverse event table with arm denominators, bold system organ classes, and nested preferred terms.](man/figures/readme-safety.png)
-
-[Style and save the adverse event and ALT shift tables](https://polkas.github.io/tinyard/articles/safety-tables.html#save-the-readme-safety-tables).
 
 ## More ADaM examples
 

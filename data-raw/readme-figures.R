@@ -29,6 +29,36 @@ demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
   modify_header(label = "Characteristic")
 
 saf <- adsl[adsl$SAFFL == "Y", ]
+
+# Joint treatment-by-sex groups, stratified by parameter and visit.
+vs <- merge(advs[advs$SAFFL == "Y", ], saf[c("USUBJID", "SEX")], by = "USUBJID")
+vs <- vs[vs$PARAMCD %in% c("SYSBP", "DIABP"), ]
+vs_ard <- ard_continuous(vs[vs$AVISIT == "Week 8", ],
+  by = c("TRT01A", "SEX"), variables = c("BASE", "AVAL", "CHG"),
+  strata = c("PARAMCD", "AVISIT")
+)
+params <- c(SYSBP = "Systolic BP (mmHg)", DIABP = "Diastolic BP (mmHg)")
+vs_rows <- do.call(rbind, lapply(names(params), function(param) data.frame(
+  variable = c("AVAL", "BASE", "AVAL", "CHG"),
+  label = c(params[[param]], "Baseline", "Week 8", "Change"),
+  template = c("", rep("{mean} ({sd})", 3L)),
+  row_type = c("label", "level", "level", "level"),
+  strata1 = c(NA, rep("PARAMCD", 3L)),
+  strata1_level = c(NA, rep(param, 3L)),
+  strata2 = c(NA, rep("AVISIT", 3L)),
+  strata2_level = c(NA, rep("Week 8", 3L)),
+  digits = 1L
+)))
+vs_n <- table(saf$TRT01A, saf$SEX)
+vitals <- tbl_from_ard(vs_ard, vs_rows, by = c("TRT01A", "SEX"),
+  column_labels = sprintf("%s\n(N = %d)",
+    rep(c("Female", "Male"), nrow(vs_n)), as.vector(t(vs_n))),
+  stub_label = "Mean (SD)"
+) |>
+  add_title("Blood pressure at Week 8 by treatment and sex") |>
+  add_footnote(paste("Joint groups: arm x sex. Strata: parameter and visit.",
+    "N = safety subjects per arm and sex."))
+
 safety <- ard_ae(adae[adae$TRTEMFL == "Y", ],
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"
@@ -48,12 +78,15 @@ shifts <- ard_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
   modify_header(label = "Baseline to highest post-baseline category") |>
   add_footnote("ULN = upper limit of normal (34 U/L in this example).")
 
+frames <- 4L
 render <- function(tab, number, domain, population, ink, tint, padding,
-                   highlight = NULL) {
-  tab <- modify_header(tab,
-    stat_1 = "Placebo\n(N = {N})", stat_2 = "Xanomeline Low\n(N = {N})",
-    stat_3 = "Xanomeline High\n(N = {N})"
-  )
+                   highlight = NULL, arm_headers = TRUE) {
+  if (arm_headers) {
+    tab <- modify_header(tab,
+      stat_1 = "Placebo\n(N = {N})", stat_2 = "Xanomeline Low\n(N = {N})",
+      stat_3 = "Xanomeline High\n(N = {N})"
+    )
+  }
   rows <- tab$table_body
   display <- as_tinytable(tab) |>
     tinytable::style_tt(i = 0, background = ink, color = "#ffffff") |>
@@ -91,8 +124,8 @@ render <- function(tab, number, domain, population, ink, tint, padding,
   html <- sub("</head>", paste0("<style>", css, "</style></head>"), html, fixed = TRUE)
   html <- sub("<body>", sprintf(paste0(
     '<body style="--ink:%s; --tint:%s; --pad:%dpx">',
-    '<header><b>tinyard</b><span>%s &nbsp; / &nbsp; %02d OF 03</span></header>'
-  ), ink, tint, padding, domain, number), html, fixed = TRUE)
+    '<header><b>tinyard</b><span>%s &nbsp; / &nbsp; %02d OF %02d</span></header>'
+  ), ink, tint, padding, domain, number, frames), html, fixed = TRUE)
   html <- sub("</body>", sprintf(paste0(
     "<footer><span>Synthetic ADaM data</span><span>%s</span></footer></body>"
   ), population), html, fixed = TRUE)
@@ -111,9 +144,12 @@ render <- function(tab, number, domain, population, ink, tint, padding,
 
 demographics_png <- render(demographics, 1L, "ADSL / DEMOGRAPHICS",
   "Intent-to-treat population", "#134e4a", "#e7f6f2", padding = 10L)
-safety_png <- render(safety, 2L, "ADAE / ADVERSE EVENTS",
-  "Safety population", "#243e67", "#ecf2fb", padding = 2L)
-invisible(render(shifts, 3L, "ADLB / LABORATORY SHIFTS",
+vitals_png <- render(vitals, 2L, "ADVS / GROUPS AND STRATA",
+  "Safety population", "#7c2d12", "#fdf1e8", padding = 3L,
+  arm_headers = FALSE)
+invisible(render(safety, 3L, "ADAE / ADVERSE EVENTS",
+  "Safety population", "#243e67", "#ecf2fb", padding = 2L))
+invisible(render(shifts, 4L, "ADLB / LABORATORY SHIFTS",
   "Safety population", "#563b72", "#f3edf8", padding = 6L,
   highlight = "<= ULN -> > ULN"
 ))
@@ -126,9 +162,9 @@ run("ffmpeg", c("-nostdin", "-loglevel", "error", "-y",
   "-loop", "0", "-final_delay", "400", shQuote(gif)
 ))
 dest <- file.path(figures, c(
-  "readme-demographics.png", "readme-safety.png", "readme-gallery.gif"
+  "readme-demographics.png", "readme-groups-strata.png", "readme-gallery.gif"
 ))
-stopifnot(all(file.copy(c(demographics_png, safety_png, gif),
+stopifnot(all(file.copy(c(demographics_png, vitals_png, gif),
   dest, overwrite = TRUE
 )))
 message("Generated ", paste(dest, collapse = ", "))

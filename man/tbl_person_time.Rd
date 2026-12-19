@@ -16,7 +16,9 @@ person-time, rates, and confidence limits. Counts are integers.}
 \item{column_labels}{Optional character vector of headers named by group
 level (for example \code{c(Placebo = "PBO")}) or by display column ID
 (\code{"result_1"}, \code{"result_2"}, ... in group order, the IDs used by
-\code{\link[=modify_header]{modify_header()}}); groups not named keep their level as header.}
+\code{\link[=modify_header]{modify_header()}}); groups not named keep their level as header.
+Display column IDs take precedence over matching group labels; use IDs
+when joint group labels are ambiguous.}
 }
 \value{
 A \code{tinyard} table whose \code{ard} holds the displayed results at

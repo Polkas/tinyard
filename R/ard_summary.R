@@ -3,17 +3,21 @@
 #' Compute unrounded continuous and categorical summaries, optionally with
 #' pooled results, hypothesis tests, non-missing counts and treatment
 #' differences, as one flat Analysis Results Data (ARD) frame. The ARD also
-#' stores the table design (group order and N, variable order, labels and
-#' types, category order, test descriptions and difference methods) as
+#' stores the table design (group order and N,
+#' variable order, labels and types, category order, test descriptions and
+#' difference methods) as
 #' ordinary rows, so it can be saved, combined or exported as CSV and later
 #' displayed with \code{\link{tbl_summary}()} without the input data.
 #'
 #' @param data A data frame of observations.
-#' @param by Optional name of the column defining the groups. Observations
-#'   with missing group values are excluded, including from overall
-#'   summaries, non-missing counts, hypothesis tests and differences.
+#' @param by Optional character vector naming one or more columns defining
+#'   groups. Multiple columns form joint groups (for example, treatment by
+#'   sex), not separate strata. Observations with a missing value in any
+#'   grouping column are excluded, including from overall summaries,
+#'   non-missing counts, hypothesis tests and differences. For differences
+#'   between joint groups, supply one reference level per column in \code{by}.
 #' @param variables Character vector of columns to summarize. \code{NULL}
-#'   uses all columns except the grouping column and date or time
+#'   uses all columns except the grouping columns and date or time
 #'   columns, such as ADaM \code{TRTSDT}.
 #' @param label Labels named by variable. Unspecified labels fall back to
 #'   the column's \code{label} attribute and then its name.
@@ -23,7 +27,7 @@
 #'   columns can be continuous. Date, date-time, and \code{difftime}
 #'   columns are rejected; convert them to numbers or text first.
 #' @param overall Compute pooled results over all eligible records
-#'   (group level \code{"Overall"}, missing \code{group_var}). Requires
+#'   (all group selectors missing). Requires
 #'   \code{by}.
 #' @param p Compute a hypothesis test per variable. Requires \code{by}.
 #' @param test A common test ID or a named selection by variable; requires
@@ -35,7 +39,10 @@
 #'   (Cochran-Mantel-Haenszel), \code{"chisq.test"} (Pearson chi-squared;
 #'   see Details for the continuity correction), and \code{"fisher.test"}
 #'   (Fisher's exact test; Fisher-Freeman-Halton for tables larger than
-#'   2-by-2). For paired continuous data, \code{"t.test"} and
+#'   2-by-2). For \code{"mantelhaen.test"}, its \code{strata} option
+#'   configures that pooled test; it does not request separate within-stratum
+#'   analyses or add ARD stratum keys. For paired continuous data,
+#'   \code{"t.test"} and
 #'   \code{"wilcox.test"} also accept \code{paired = TRUE} and a \code{pair}
 #'   option naming the explicit subject/pair identifier column. A
 #'   per-variable list may specify the ID as \code{method} along with options
@@ -43,9 +50,13 @@
 #'   \code{list(method = "mantelhaen.test", strata = "SITE")}.
 #' @param n Compute pooled non-missing counts per variable.
 #' @param difference Compute treatment differences against a reference
-#'   group. Requires at least two groups in \code{by}.
+#'   group. Requires at least two groups in \code{by}. With several
+#'   \code{by} columns, \code{reference} must be supplied.
 #' @param reference The reference treatment group, one of the group levels.
-#'   Defaults to the first group. Requires \code{difference = TRUE}.
+#'   Defaults to the first group when \code{by} has one column. For several
+#'   \code{by} columns, supply levels in \code{by} order, such as
+#'   \code{c("Placebo", "F")}. If named, names must match \code{by} in
+#'   order. Requires \code{difference = TRUE}.
 #' @param conf.level Confidence level, strictly between 0 and 1 (default
 #'   0.95), of the t interval for the mean of continuous variables
 #'   (\code{mean_ci_low}, \code{mean_ci_high}) and, with
@@ -84,8 +95,8 @@
 #' Rows with \code{context = "design:variable"} give each variable's
 #' \code{order} (label in \code{stat_label}) and type (\code{stat_name}
 #' \code{"continuous"}: 1 continuous, 0 categorical). Category order rows
-#' have \code{stat_name = "order"}, missing \code{group_var} and
-#' \code{group_level}, and the category in \code{context} and
+#' have \code{stat_name = "order"}, missing group selectors,
+#' and the category in \code{context} and
 #' \code{stat_label}, numbered across all categorical variables. For numeric
 #' QC of results only, drop rows with \code{variable} \code{"design"} or
 #' \code{stat_name} \code{"order"} or \code{"continuous"}. A column named
@@ -163,7 +174,7 @@
 #' returning partial results. Warnings from the underlying R tests are
 #' signalled normally, not stored in the ARD.
 #'
-#' Test rows have \code{context = "test"} and a missing \code{group_level}:
+#' Test rows have \code{context = "test"}, group names, and missing group levels:
 #' the p-value (\code{p.value}), the test statistic (\code{statistic}), and
 #' the degrees of freedom or other test parameter (\code{parameter}). A test
 #' that returns no statistic or parameter, such as Fisher's exact test, or
@@ -201,7 +212,7 @@
 #' has zero width when both proportions are 0 or 1. A comparison involving a group with no values or a zero denominator
 #' is not estimable: its values are \code{NA}.
 #'
-#' Difference rows have \code{group_level} \code{"<group> vs <reference>"},
+#' Difference rows store the comparison group's levels (without the reference),
 #' \code{context} \code{"difference"} for a continuous variable or
 #' \code{"difference:<level>"} for a level, and \code{stat_name}
 #' \code{estimate}, \code{conf.low}, \code{conf.high}, and
@@ -212,8 +223,7 @@
 #' population and record filters, and the provenance of the denominator
 #' populations and derivations. The ARD stores aggregate results, not that
 #' provenance. Review small counts and category labels before sharing.
-#' @returns A data frame with the ARD columns \code{group_var},
-#'   \code{group_level}, \code{strata_var}, \code{strata_level},
+#' @returns A data frame with the ARD group pairs, if grouped, followed by
 #'   \code{variable}, \code{variable_label}, \code{context},
 #'   \code{stat_name}, \code{stat_label}, \code{stat_value} (numeric), and
 #'   \code{fmt_fn}: the design rows first, then the results. Display it with
@@ -253,7 +263,8 @@
 #' ## Treatment differences match base R
 #' diff_ard <- ard_summary(saf, by = "TRT01A", variables = c("AGE", "SEX"),
 #'   difference = TRUE, reference = "Placebo")
-#' d <- subset(diff_ard, group_level == "Xanomeline High Dose vs Placebo")
+#' d <- subset(diff_ard, group1_level == "Xanomeline High Dose" &
+#'   startsWith(context, "difference"))
 #' ci <- function(ctx) d$stat_value[d$context == ctx][1:3] # est, low, high
 #' s <- split(saf, saf$TRT01A)
 #' hi <- s[["Xanomeline High Dose"]]
@@ -299,7 +310,18 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   if (difference && is.null(by)) {
     .ard_stop("`difference` requires a grouping column in `by`.")
   }
-  state <- .tlg_summary_input(data, by, variables, label, type)
+  if (difference && length(by) > 1L && is.null(reference)) {
+    .ard_stop(paste(
+      "With several `by` columns, `difference = TRUE` needs an explicit",
+      "`reference` vector in `by` order; use `strata` in",
+      "`ard_categorical()` or subset the data for within-subgroup contrasts."
+    ))
+  }
+  joint <- .ard_joint_by(list(data = data), by)
+  if (difference) reference <- .ard_joint_reference(reference, joint)
+  state <- .tlg_summary_input(joint$frames$data, joint$by, variables, label,
+    type, exclude = c(joint$by, by))
+  by <- joint$by
   if ("design" %in% state$include) {
     .ard_stop("`design` is reserved for ARD layout rows; rename that column.")
   }
@@ -328,10 +350,10 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   design <- .tlg_summary_design(by, grouped$groups,
     if (difference) reference, state$include, state$labels,
     state$continuous, grouped$categories)
-  out <- rbind(design, grouped$ard, pooled$ard, tested$ard, counted,
-    contrasted$ard)
+  out <- rbind(design, grouped$ard, pooled$ard,
+    tested$ard, counted, contrasted$ard)
   rownames(out) <- NULL
-  out
+  .ard_to_wire(out, joint)
 }
 
 #' Build the design rows of a summary ARD.
@@ -470,13 +492,15 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
     .ard_stop("`ard` difference estimates must use one categorical interval method.")
   }
   columns <- lapply(js, function(j) {
-    comparison <- sprintf("%s vs %s", arms[[j]], reference)
-    conf <- rows$stat_value[rows$group_level == comparison &
+    comparison <- sprintf("%s vs %s",
+      .ard_group_label(ard, spec$by, arms[[j]]),
+      .ard_group_label(ard, spec$by, reference))
+    conf <- rows$stat_value[rows$group_level == arms[[j]] &
       rows$stat_name == "conf.level"]
     if (!length(conf)) {
       .ard_stop("`ard` has no difference results for `%s`.", comparison)
     }
-    list(group_var = spec$by, comparison = comparison,
+    list(group_var = spec$by, arm = arms[[j]], comparison = comparison,
       conf.level = conf[[1L]], method = method)
   })
   names(columns) <- paste0("diff_", js)
@@ -525,6 +549,14 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   }
   design <- .tlg_summary_design(x$by, x$groups, x$reference, vars, x$labels,
     x$continuous, x$categories)
+  joint <- ard$variable %in% "design" &
+    ard$context %in% .ard_design_by_context
+  parts <- .ard_design_by_info(ard)
+  if (nrow(parts) && (!all(parts$group_var %in% by) ||
+    !setequal(parts$group_level, x$groups$levels))) {
+    .ard_stop("`ard` joint group design rows must describe the summary groups.")
+  }
+  is_design <- is_design & !joint
   if (sum(is_design) != nrow(design) ||
     !setequal(.ard_keys(ard[is_design, , drop = FALSE]), .ard_keys(design))) {
     .ard_stop("`ard` contains design rows that do not describe an `ard_summary()` result.")
@@ -546,7 +578,7 @@ ard_summary <- function(data, by = NULL, variables = NULL, label = NULL,
   }
   stats <- c(.tlg_diff_stats, "conf.level")
   do.call(rbind, lapply(columns, function(column) {
-    .tlg_analysis_keys(x$by, column$comparison,
+    .tlg_analysis_keys(x$by, column$arm,
       rep(targets$variable, each = length(stats)),
       rep(.tlg_diff_context(targets), each = length(stats)),
       rep(stats, nrow(targets)))

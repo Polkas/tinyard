@@ -47,6 +47,7 @@
 #' @md
 #' @export
 tbl_model <- function(ard, digits = NULL, column_labels = NULL) {
+  source <- ard
   contexts <- c("model:coefficient:response:student-t",
     "model:coefficient:log-odds:wald-normal")
   ard <- .tbl_engine_ard(ard, "tbl_model", "ard_model", contexts)
@@ -88,7 +89,7 @@ tbl_model <- function(ard, digits = NULL, column_labels = NULL) {
     sprintf(paste("Linear regression coefficients; %s uses Student t with",
       "the residual degrees of freedom."), ci)
   }
-  tbl_from_ard(ard, rows, column_labels = labels, stub_label = "Term",
-    cells = cells) |>
+  tbl_from_ard(source, rows, column_labels = labels, stub_label = "Term",
+    cells = .ard_to_wire(cells)) |>
     add_footnote(note)
 }

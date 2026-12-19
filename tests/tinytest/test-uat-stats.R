@@ -14,7 +14,7 @@ newcombe_ref <- function(n1, N1, n0, N0, level = 0.95) {
     sqrt((w1[2] - p1)^2 + (p0 - w0[1])^2)))
 }
 value_of <- function(ard, group, context, stat) {
-  v <- ard$stat_value[ard$group_level %in% group & ard$context == context &
+  v <- ard$stat_value[ard$group1_level %in% group & ard$context == context &
     ard$stat_name == stat]
   expect_identical(length(v), 1L)
   v
@@ -27,7 +27,7 @@ sparse <- data.frame(
   y = factor(rep("No", 59L), levels = c("Yes", "No"))
 )
 s1 <- ard_summary(sparse, by = "arm", difference = TRUE)
-est <- vapply(diff_stats, function(s) value_of(s1, "B vs A", "difference:Yes",
+est <- vapply(diff_stats, function(s) value_of(s1, "B", "difference:Yes",
   s), numeric(1))
 near(est, newcombe_ref(0, 29, 0, 30))
 expect_true(est[["conf.low"]] < 0 && est[["conf.high"]] > 0)
@@ -41,13 +41,13 @@ expect_true(any(grepl("Newcombe", s1_tab$meta$footnotes, fixed = TRUE)))
 # Wald remains available on request, with its documented zero width here.
 s1_wald <- ard_summary(sparse, by = "arm", difference = TRUE, method = "wald")
 expect_identical(vapply(diff_stats, function(s) {
-  value_of(s1_wald, "B vs A", "difference:Yes", s)
+  value_of(s1_wald, "B", "difference:Yes", s)
 }, numeric(1)), c(estimate = 0, conf.low = 0, conf.high = 0))
 # Continuous differences are unchanged (Welch).
 cont <- data.frame(arm = rep(c("A", "B"), each = 4L), x = c(1, 3, 4, 8, 2, 2, 5, 9))
 cd <- ard_summary(cont, by = "arm", difference = TRUE)
 welch <- t.test(cont$x[5:8], cont$x[1:4])
-near(vapply(diff_stats, function(s) value_of(cd, "B vs A", "difference", s),
+near(vapply(diff_stats, function(s) value_of(cd, "B", "difference", s),
   numeric(1)), c(diff(rev(welch$estimate)), welch$conf.int))
 
 # AE differences default to Newcombe on subject incidence vs population N.
@@ -56,10 +56,10 @@ ae <- data.frame(id = c(1, 2, 31), soc = c("S", "S", "S"), pt = c("a", "b", "a")
 ae_ard <- ard_ae(ae, pop, "arm", "id", "soc", "pt", difference = TRUE)
 pt_b <- "ae:pt:1:S1:b"
 near(vapply(diff_stats, function(s) {
-  value_of(ae_ard, "B vs A", paste0("difference:", pt_b), s)
+  value_of(ae_ard, "B", paste0("difference:", pt_b), s)
 }, numeric(1)), newcombe_ref(0, 29, 1, 30))
 near(vapply(diff_stats, function(s) {
-  value_of(ae_ard, "B vs A", "difference:ae:any", s)
+  value_of(ae_ard, "B", "difference:ae:any", s)
 }, numeric(1)), newcombe_ref(1, 29, 2, 30))
 expect_true(any(grepl("Newcombe", tbl_ae(ae_ard)$meta$footnotes,
   fixed = TRUE)))
@@ -70,14 +70,12 @@ expect_true(any(grepl("Wald", tbl_ae(ae_wald)$meta$footnotes, fixed = TRUE)))
 none <- ard_ae(ae[ae$pt == "b", ], pop, "arm", "id", "soc", "pt",
   difference = TRUE)
 lim <- vapply(c("conf.low", "conf.high"), function(s) {
-  value_of(none, "B vs A", paste0("difference:", pt_b), s)
+  value_of(none, "B", paste0("difference:", pt_b), s)
 }, numeric(1))
 expect_true(lim[[1]] < 0 && lim[[2]] > 0)
 
 # S2. Explicit p-value digits keep the display bounds.
 p_ard <- data.frame(
-  group_var = NA_character_, group_level = "Overall",
-  strata_var = NA_character_, strata_level = NA_character_,
   variable = paste0("v", 1:6), variable_label = "p",
   context = "test", stat_name = "p.value", stat_label = "p-value",
   stat_value = c(1e-20, 0.9995, 0.0495, 0.00099, 0.5, 1),
@@ -190,6 +188,6 @@ expect_identical(stacked$table_body$label[3L],
   "Mean 90% CI lower, Mean 90% CI upper")
 # With differences, the same level applies to both intervals.
 both <- ard_summary(ci_data, by = "arm", difference = TRUE, conf.level = 0.9)
-expect_identical(value_of(both, "B vs A", "difference", "conf.level"), 0.9)
+expect_identical(value_of(both, "B", "difference", "conf.level"), 0.9)
 near(value_of(both, "A", "variable", "mean_ci_low"),
   t.test(ci_data$v[1:5], conf.level = 0.9)$conf.int[1])

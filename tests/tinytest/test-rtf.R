@@ -31,6 +31,12 @@ rtf_boundaries <- function(text) {
 rtf_rows <- function(text) {
   strsplit(text, "\\trowd", fixed = TRUE)[[1L]][-1L]
 }
+flat_ard <- ard_custom(data.frame(variable = c("first", "second"), mean = c(1, 2)),
+  variable = ~variable, stats = "mean")
+flat_table <- tbl_from_ard(flat_ard, data.frame(variable = c("first", "second"),
+  label = c("First", "Second"), template = "{mean}", context = "custom"))
+expect_identical(rtf_control(rtf_rows(as_rtf(flat_table)), "trkeepfollow"),
+  c(TRUE, FALSE, FALSE))
 rtf_balanced <- function(text) {
   # Consume escape pairs before counting structural braces; a literal
   # backslash followed by the end of a group is not an escaped brace.

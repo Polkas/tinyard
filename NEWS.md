@@ -1,3 +1,18 @@
+# tinyard 0.4.1.9000
+
+* ARDs now use numbered `groupN`/`groupN_level` and
+  `strataN`/`strataN_level` pairs instead of the former single selectors.
+  Regenerate saved ARDs and rebuild serialized tables from their analyses;
+  legacy CSVs are rejected. Categorical denominator inputs must use the
+  analysis's selectors, plus `variable` and `N`.
+* Multiple `by` columns define joint comparison groups, with one reference
+  level per column for contrasts. Group-order and reference details are
+  stored in design rows; `design:by` rows are no longer exported.
+* `ard_continuous()` and `ard_categorical()` accept multiple `strata`
+  columns. Other analyses gain no new strata options.
+* Add `ard_custom()` for precomputed results. In `tbl_from_ard()`, `by`
+  selects stored grouping columns; row and cell selectors specify strata.
+
 # tinyard 0.4.1
 
 * Standardize the API: `ard_*()` computes results and `tbl_*()` displays the

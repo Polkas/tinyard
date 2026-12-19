@@ -20,19 +20,22 @@ Stack ARDs, for example from \code{\link{ard_ae}()} and
 data frame that can be saved and reloaded as a single file.
 }
 \details{
-Each input is validated against the ARD schema. Rows are stacked
-  in input order and exact duplicate rows are dropped, keeping the first.
+Each input is validated against the ARD schema. Shorter group
+  and stratum tuples are padded with missing pairs. Rows are stacked in
+  input order and exact duplicate rows are dropped, keeping the first.
   This lets producers that share layout rows combine: two analyses of the
   same population grouped by the same column both store identical group
   design rows (display order and group \code{N}), which appear once in
   the result.
 
-  A result key (\code{group_var}, \code{group_level}, \code{strata_var},
-  \code{strata_level}, \code{variable}, \code{context}, \code{stat_name})
+  A result key (all numbered group and stratum name/level pairs,
+  \code{variable}, \code{context}, and \code{stat_name})
   that occurs in two inputs with a different \code{stat_value},
   \code{variable_label}, \code{stat_label}, or \code{fmt_fn} is an error
-  naming the key, the inputs, and the differing columns. A typical cause
-  is two analyses on different populations: their group \code{N} design
+  naming the key, the inputs, and the differing columns. Distinct
+  joint-group tuples remain distinct even when their display labels
+  coincide. A typical cause of a conflict is two analyses on different
+  populations: their group \code{N} design
   rows disagree. Keep such analyses as separate ARDs, and record the
   population, filters, and program of each in a manifest kept alongside
   them; the ARD has no column for provenance, so stacking results of

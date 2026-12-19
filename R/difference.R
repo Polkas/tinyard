@@ -159,12 +159,6 @@
       call. = FALSE
     )
   }
-  if (any(grepl(" vs ", arms, fixed = TRUE))) {
-    stop(sprintf(
-      "Treatment group labels must not contain \" vs \" when `difference = TRUE`; comparison labels would be ambiguous: %s.",
-      paste(arms[grepl(" vs ", arms, fixed = TRUE)], collapse = ", ")
-    ), call. = FALSE)
-  }
   if (is.null(reference)) reference <- arms[[1L]]
   if (!.tlg_scalar_text(reference) || !reference %in% arms) {
     stop(sprintf(
@@ -223,7 +217,7 @@
     }
     each <- function(v) rep(v, each = 4L)
     rows <- .ard_row(
-      by, comparison, each(targets$variable), each(targets$variable_label),
+      by, arms[[j]], each(targets$variable), each(targets$variable_label),
       each(context), c(.tlg_diff_stats, "conf.level"),
       as.vector(rbind(
         method_labels, sprintf("%s CI lower limit", level),
@@ -234,7 +228,7 @@
     )
     pieces[[k]] <- rows
     columns[[k]] <- list(
-      group_var = by, comparison = comparison, conf.level = conf.level,
+      group_var = by, arm = arms[[j]], comparison = comparison, conf.level = conf.level,
       method = method
     )
   }
@@ -291,7 +285,7 @@
     # to select ARD rows, and do not parse category text out of a context.
     rows <- .ard_schema()
     if (n) {
-      keys <- .tlg_analysis_keys(column$group_var, column$comparison,
+      keys <- .tlg_analysis_keys(column$group_var, column$arm,
         each(targets$variable), context, rep(stat_names, n))
       rows <- .tlg_analysis_rows(ard, keys)
       levels <- rows$stat_value[rows$stat_name == "conf.level"]

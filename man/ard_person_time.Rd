@@ -19,17 +19,17 @@ ard_person_time(
 \arguments{
 \item{data}{Data frame of events with one row per event record and a
 subject identifier. Event subjects must belong to \code{population}. If
-\code{by} is supplied and also appears in \code{data}, its values must
-agree with the population assignment.}
+\code{by} is supplied, \code{data} may contain none or all of the
+grouping columns. If present, they must agree with the population.}
 
 \item{population}{Subject-level analysis population with exactly one row
 per subject, the subject identifier, follow-up time, and (when
-\code{by} is supplied) treatment/grouping column. This population, not
+\code{by} is supplied) the grouping columns. This population, not
 the event records, determines arm sizes and person-time.}
 
-\item{by}{Optional name of a treatment or grouping column in
-\code{population} and, optionally, \code{data}. Missing group values
-are not allowed.}
+\item{by}{Optional character vector of grouping column names in
+\code{population}. Multiple columns define joint groups. Missing group
+values are not allowed.}
 
 \item{subject}{Name of the subject identifier column in both data frames.}
 

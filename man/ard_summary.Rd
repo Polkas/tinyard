@@ -23,12 +23,15 @@ ard_summary(
 \arguments{
 \item{data}{A data frame of observations.}
 
-\item{by}{Optional name of the column defining the groups. Observations
-with missing group values are excluded, including from overall
-summaries, non-missing counts, hypothesis tests and differences.}
+\item{by}{Optional character vector naming one or more columns defining
+groups. Multiple columns form joint groups (for example, treatment by
+sex), not separate strata. Observations with a missing value in any
+grouping column are excluded, including from overall summaries,
+non-missing counts, hypothesis tests and differences. For differences
+between joint groups, supply one reference level per column in \code{by}.}
 
 \item{variables}{Character vector of columns to summarize. \code{NULL}
-uses all columns except the grouping column and date or time
+uses all columns except the grouping columns and date or time
 columns, such as ADaM \code{TRTSDT}.}
 
 \item{label}{Labels named by variable. Unspecified labels fall back to
@@ -41,7 +44,7 @@ columns can be continuous. Date, date-time, and \code{difftime}
 columns are rejected; convert them to numbers or text first.}
 
 \item{overall}{Compute pooled results over all eligible records
-(group level \code{"Overall"}, missing \code{group_var}). Requires
+(all group selectors missing). Requires
 \code{by}.}
 
 \item{p}{Compute a hypothesis test per variable. Requires \code{by}.}
@@ -55,7 +58,10 @@ columns are rejected; convert them to numbers or text first.}
 (Cochran-Mantel-Haenszel), \code{"chisq.test"} (Pearson chi-squared;
 see Details for the continuity correction), and \code{"fisher.test"}
 (Fisher's exact test; Fisher-Freeman-Halton for tables larger than
-2-by-2). For paired continuous data, \code{"t.test"} and
+2-by-2). For \code{"mantelhaen.test"}, its \code{strata} option
+configures that pooled test; it does not request separate within-stratum
+analyses or add ARD stratum keys. For paired continuous data,
+\code{"t.test"} and
 \code{"wilcox.test"} also accept \code{paired = TRUE} and a \code{pair}
 option naming the explicit subject/pair identifier column. A
 per-variable list may specify the ID as \code{method} along with options
@@ -65,10 +71,14 @@ for that test, for example
 \item{n}{Compute pooled non-missing counts per variable.}
 
 \item{difference}{Compute treatment differences against a reference
-group. Requires at least two groups in \code{by}.}
+group. Requires at least two groups in \code{by}. With several
+\code{by} columns, \code{reference} must be supplied.}
 
 \item{reference}{The reference treatment group, one of the group levels.
-Defaults to the first group. Requires \code{difference = TRUE}.}
+Defaults to the first group when \code{by} has one column. For several
+\code{by} columns, supply levels in \code{by} order, such as
+\code{c("Placebo", "F")}. If named, names must match \code{by} in
+order. Requires \code{difference = TRUE}.}
 
 \item{conf.level}{Confidence level, strictly between 0 and 1 (default
 0.95), of the t interval for the mean of continuous variables
@@ -87,8 +97,7 @@ use the Welch interval. Requires
 \code{difference = TRUE} when supplied.}
 }
 \value{
-A data frame with the ARD columns \code{group_var},
-  \code{group_level}, \code{strata_var}, \code{strata_level},
+A data frame with the ARD group pairs, if grouped, followed by
   \code{variable}, \code{variable_label}, \code{context},
   \code{stat_name}, \code{stat_label}, \code{stat_value} (numeric), and
   \code{fmt_fn}: the design rows first, then the results. Display it with
@@ -98,8 +107,9 @@ A data frame with the ARD columns \code{group_var},
 Compute unrounded continuous and categorical summaries, optionally with
 pooled results, hypothesis tests, non-missing counts and treatment
 differences, as one flat Analysis Results Data (ARD) frame. The ARD also
-stores the table design (group order and N, variable order, labels and
-types, category order, test descriptions and difference methods) as
+stores the table design (group order and N,
+variable order, labels and types, category order, test descriptions and
+difference methods) as
 ordinary rows, so it can be saved, combined or exported as CSV and later
 displayed with \code{\link{tbl_summary}()} without the input data.
 }
@@ -127,8 +137,8 @@ summaries from the pooled records rather than averaging group results;
 Rows with \code{context = "design:variable"} give each variable's
 \code{order} (label in \code{stat_label}) and type (\code{stat_name}
 \code{"continuous"}: 1 continuous, 0 categorical). Category order rows
-have \code{stat_name = "order"}, missing \code{group_var} and
-\code{group_level}, and the category in \code{context} and
+have \code{stat_name = "order"}, missing group selectors,
+and the category in \code{context} and
 \code{stat_label}, numbered across all categorical variables. For numeric
 QC of results only, drop rows with \code{variable} \code{"design"} or
 \code{stat_name} \code{"order"} or \code{"continuous"}. A column named
@@ -206,7 +216,7 @@ observations in only one arm), \code{ard_summary()} errors instead of
 returning partial results. Warnings from the underlying R tests are
 signalled normally, not stored in the ARD.
 
-Test rows have \code{context = "test"} and a missing \code{group_level}:
+Test rows have \code{context = "test"}, group names, and missing group levels:
 the p-value (\code{p.value}), the test statistic (\code{statistic}), and
 the degrees of freedom or other test parameter (\code{parameter}). A test
 that returns no statistic or parameter, such as Fisher's exact test, or
@@ -244,7 +254,7 @@ is \eqn{100[(p_1 - p_0) \pm z
 has zero width when both proportions are 0 or 1. A comparison involving a group with no values or a zero denominator
 is not estimable: its values are \code{NA}.
 
-Difference rows have \code{group_level} \code{"<group> vs <reference>"},
+Difference rows store the comparison group's levels (without the reference),
 \code{context} \code{"difference"} for a continuous variable or
 \code{"difference:<level>"} for a level, and \code{stat_name}
 \code{estimate}, \code{conf.low}, \code{conf.high}, and
@@ -291,7 +301,8 @@ stopifnot(
 ## Treatment differences match base R
 diff_ard <- ard_summary(saf, by = "TRT01A", variables = c("AGE", "SEX"),
   difference = TRUE, reference = "Placebo")
-d <- subset(diff_ard, group_level == "Xanomeline High Dose vs Placebo")
+d <- subset(diff_ard, group1_level == "Xanomeline High Dose" &
+  startsWith(context, "difference"))
 ci <- function(ctx) d$stat_value[d$context == ctx][1:3] # est, low, high
 s <- split(saf, saf$TRT01A)
 hi <- s[["Xanomeline High Dose"]]

@@ -328,7 +328,9 @@ as_rtf <- function(x, file = NULL,
   # Chain each variable's label to its level and missing rows, and the
   # last block to footnotes after the table, but never one block to the
   # next.
-  keep_next <- c(nested[-1L], in_table)
+  variable <- x@table_body$variable
+  same_variable <- if (length(variable)) variable[-1L] == variable[-n]
+  keep_next <- c(nested[-1L] & same_variable, in_table)
   tabs <- if (decimal) .rtf_decimal_tabs(body, columns, ends, font_size)
   rows <- vapply(seq_len(n), function(i) {
     .rtf_row(lapply(body, `[[`, i), ends, align, font,

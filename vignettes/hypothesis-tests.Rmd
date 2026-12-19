@@ -151,11 +151,16 @@ stopifnot(
 Statistics and parameters not returned by a test have no ARD row; no estimates
 or intervals are stored. Base R warnings (e.g. sparse Pearson tables) are
 signalled, not stored.
+For a test across groups, the ARD keeps the grouping column names (such as
+`group1 = "TRT01A"`) but all group levels are `NA`. In contrast, pooled
+descriptive rows have both names and levels missing.
 
 ## Treatment differences with confidence intervals
 
-`ard_summary(difference = TRUE)` computes one comparison per arm against a
-reference arm, and `tbl_summary()` shows each in its own column. It gives the mean
+`ard_summary(difference = TRUE)` compares each non-reference arm with a
+reference arm, and `tbl_summary()` shows each in its own column. The ARD
+key names the comparison arm alone; the reference comes from design
+metadata and appears in the display heading. The analysis gives the mean
 difference with a Welch interval from `t.test()` for continuous variables, and
 the risk difference in percentage points with a Newcombe hybrid-score
 interval (from two Wilson score intervals) for categorical levels, using the
@@ -168,7 +173,7 @@ contrast <- ard_summary(saf, by = "TRT01A", variables = vars,
 diffs <- tbl_summary(contrast)
 diffs$table_body[c("label", "diff_2", "diff_3")]
 d <- subset(contrast, variable == "AGE" & context == "difference" &
-  group_level == "Xanomeline High Dose vs Placebo" &
+  group1_level == "Xanomeline High Dose" &
   stat_name %in% c("conf.low", "conf.high"))
 ci <- t.test(AGE ~ relevel(TRT01A, "Xanomeline High Dose"), two)$conf.int
 stopifnot(abs(d$stat_value[match(c("conf.low", "conf.high"), d$stat_name)] - ci) < 1e-10)

@@ -18,7 +18,7 @@ artifact <- ard_summary(artifact_data,
 
 # ard_summary() returns a plain ARD data frame without raw records.
 expect_identical(class(artifact), "data.frame")
-expect_null(tinyard:::.tlg_ard_problem(artifact))
+expect_null(tinyard:::.ard_wire_problem(artifact))
 expect_false(grepl("raw-record-sentinel-",
   rawToChar(serialize(artifact, NULL, ascii = TRUE)), fixed = TRUE
 ))
@@ -28,7 +28,7 @@ design_rows <- function(ard, context, stat) {
   ard[ard$context == context & ard$stat_name == stat, ]
 }
 groups <- design_rows(artifact, "design:group", "N")
-expect_identical(groups$group_level, c("B", "A", "Empty"))
+expect_identical(groups$group1_level, c("B", "A", "Empty"))
 expect_identical(groups$stat_value, c(5, 4, 0))
 expect_identical(design_rows(artifact, "design:group", "order")$stat_value,
   c(1, 2, 3))
@@ -151,12 +151,13 @@ reference_p <- c(
 )
 expect_true(all(abs(p_rows$stat_value - reference_p[p_rows$variable]) <= 1e-10))
 
-score_groups <- list(A = a, B = b, Empty = numeric(), Overall = c(a, b))
-for (arm in names(score_groups)) {
-  values <- score_groups[[arm]]
+score_groups <- list(a, b, numeric(), c(a, b))
+for (i in seq_along(score_groups)) {
+  arm <- c("A", "B", "Empty", NA_character_)[[i]]
+  values <- score_groups[[i]]
   observed <- values[!is.na(values)]
   rows <- subset(artifact,
-    variable == "score" & context == "variable" & group_level == arm
+    variable == "score" & context == "variable" & group1_level %in% arm
   )
   stats <- stats::setNames(rows$stat_value, rows$stat_name)
   expect_equal(unname(stats[c("N", "n", "n_miss")]),
@@ -179,7 +180,7 @@ expect_error(tbl_summary(ard_continuous(artifact_data, by = "arm",
 
 # A missing result key is different from an existing result whose value is NA.
 required <- with(artifact, which(
-  group_var == "arm" & group_level == "B" & variable == "score" &
+  group1 == "arm" & group1_level == "B" & variable == "score" &
     context == "variable" & stat_name == "mean"
 ))
 expect_identical(length(required), 1L)
@@ -201,17 +202,16 @@ wrong_group_n$stat_value[wrong_group_n$context == "design:group" &
 expect_error(tbl_summary(wrong_group_n),
   pattern = "group counts do not agree")
 wrong_overall_n <- artifact
-wrong_overall_n$stat_value[wrong_overall_n$group_level %in% "Overall" &
+wrong_overall_n$stat_value[is.na(wrong_overall_n$group1_level) &
   wrong_overall_n$variable == "score" &
   wrong_overall_n$stat_name == "N"] <- 999
 expect_error(tbl_summary(wrong_overall_n),
   pattern = "group counts do not agree")
 
-# Ungrouped summaries use a single "Overall" design group.
+# Ungrouped summaries retain one design N but omit group selectors.
 ungrouped <- ard_summary(artifact_data, variables = "score")
-expect_true(all(is.na(ungrouped$group_var)))
-expect_identical(design_rows(ungrouped, "design:group", "N")$group_level,
-  "Overall")
+expect_false(any(grepl("^group", names(ungrouped))))
+expect_identical(nrow(design_rows(ungrouped, "design:group", "N")), 1L)
 expect_identical(names(tbl_summary(ungrouped)$table_body),
   c("variable", "row_type", "label", "stat_1"))
 expect_error(ard_summary(artifact_data, variables = "score", p = TRUE),
@@ -245,3 +245,69 @@ expect_identical(zero_view$table_body$n[zero_view$table_body$row_type == "label"
 expect_true(all(subset(zero_view$ard, stat_name == "n_miss")$stat_value == 0))
 expect_true(all(is.na(subset(zero_view$ard, stat_name == "p_miss")$stat_value)))
 expect_true(all(c("score", "category") %in% zero_view$ard$variable))
+
+# Joint groups are distinct comparison groups, with the first `by` column
+# controlling the table spanners. References are tuples in `by` order.
+joint_summary_data <- data.frame(
+  arm = factor(rep(c("A", "B"), each = 4L), levels = c("A", "B")),
+  sex = factor(rep(c("F", "M"), 4L), levels = c("F", "M")),
+  score = c(1, 3, 5, 7, 2, 4, 8, 10)
+)
+joint_summary <- ard_summary(joint_summary_data, by = c("arm", "sex"),
+  difference = TRUE, reference = c("A", "F"))
+joint_groups <- design_rows(joint_summary, "design:group", "N")
+expect_identical(joint_groups$group1, rep("arm", 4L))
+expect_identical(joint_groups$group2, rep("sex", 4L))
+expect_identical(joint_groups$group1_level, c("A", "A", "B", "B"))
+expect_identical(joint_groups$group2_level, c("F", "M", "F", "M"))
+expect_identical(joint_groups$stat_value, c(2, 2, 2, 2))
+expect_false(any(joint_summary$context == "design:by"))
+expect_identical(
+  subset(joint_summary, context == "difference" &
+    stat_name == "estimate" & group1_level == "A" & group2_level == "M")$stat_value,
+  2
+)
+single_arm <- ard_summary(
+  joint_summary_data[joint_summary_data$arm == "A", ],
+  by = "sex", difference = TRUE, reference = "F"
+)
+expect_identical(
+  subset(joint_summary, context == "difference" &
+    stat_name == "estimate" & group1_level == "A" & group2_level == "M")$stat_value,
+  subset(single_arm, context == "difference" &
+    stat_name == "estimate")$stat_value
+)
+joint_table <- tbl_summary(joint_summary)
+expect_identical(names(joint_table$meta$spanners), c("A", "B"))
+expect_identical(unname(joint_table$meta$spanners[[1L]]),
+  c("stat_1", "stat_2"))
+expect_identical(joint_table$meta$headers[c("stat_1", "stat_2")],
+  c(stat_1 = "F\n(N = 2)", stat_2 = "M\n(N = 2)"))
+expect_identical(joint_table$meta$headers[["diff_2"]],
+  "Difference (95% CI)\nA / M vs A / F")
+expect_error(ard_summary(joint_summary_data, by = c("arm", "sex"),
+  difference = TRUE), "explicit")
+expect_error(ard_summary(joint_summary_data, by = c("arm", "sex"),
+  difference = TRUE, reference = c("F", "A")), "reference")
+joint_default <- ard_summary(joint_summary_data, by = c("arm", "sex"))
+expect_false(any(c("arm", "sex") %in% design_rows(
+  joint_default, "design:variable", "order"
+)$variable))
+
+# Pair columns scale with `by`; pooled results have no tuple at any position.
+three_by <- ard_summary(transform(joint_summary_data, site = "Site / 1"),
+  by = c("arm", "sex", "site"), variables = "score",
+  overall = TRUE, difference = TRUE, reference = c("A", "F", "Site / 1"))
+group_pairs <- c("group1", "group1_level", "group2", "group2_level",
+  "group3", "group3_level")
+expect_identical(head(names(three_by), 6L), group_pairs)
+pooled <- subset(three_by, context == "variable" & stat_name == "N" &
+  is.na(group1))
+expect_identical(pooled$stat_value, 8)
+expect_true(all(is.na(pooled[group_pairs])))
+compare <- subset(three_by, context == "difference" & stat_name == "estimate")
+expect_identical(compare$group1_level, c("A", "B", "B"))
+expect_identical(compare$group2_level, c("M", "F", "M"))
+expect_identical(compare$group3, rep("site", 3L))
+expect_identical(compare$group3_level, rep("Site / 1", 3L))
+expect_false(any(three_by$context == "design:by"))

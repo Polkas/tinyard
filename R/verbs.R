@@ -115,7 +115,9 @@
 #' @noRd
 .tlg_summary_n <- function(state) {
   n <- vapply(
-    state$data[state$include], function(v) sum(!is.na(v)),
+    state$data[state$include], function(v) {
+      sum(!is.na(if (is.factor(v)) as.character(v) else v))
+    },
     integer(1)
   )
   .ard_row(

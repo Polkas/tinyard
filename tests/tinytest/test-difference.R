@@ -1,6 +1,6 @@
 diff_value <- function(x, comparison, variable, context, stat) {
   ard <- x$ard
-  value <- ard$stat_value[ard$group_level %in% comparison &
+  value <- ard$stat_value[ard$group1_level %in% comparison &
     ard$variable == variable &
     ard$context == context & ard$stat_name == stat]
   expect_identical(length(value), 1L)
@@ -56,17 +56,17 @@ for (category in c("Yes", "No")) {
     B = sum(boundary$arm == "B" & !is.na(boundary$response), na.rm = TRUE)
   )
   actual <- vapply(c("estimate", "conf.low", "conf.high"), function(s) {
-    diff_value(newcombe_tab, "B vs A", "response",
+    diff_value(newcombe_tab, "B", "response",
       paste0("difference:", category), s)
   }, numeric(1))
   near(actual, newcombe(counts[["B"]], denominators[["B"]],
     counts[["A"]], denominators[["A"]]))
 }
 expect_identical(
-  diff_value(newcombe_tab, "B vs A", "response", "difference:Yes", "estimate"),
+  diff_value(newcombe_tab, "B", "response", "difference:Yes", "estimate"),
   100
 )
-expect_true(diff_value(newcombe_tab, "B vs A", "response",
+expect_true(diff_value(newcombe_tab, "B", "response",
   "difference:Yes", "conf.low") < 100)
 expect_identical(
   newcombe_tab$ard$stat_label[newcombe_tab$ard$context == "difference:Yes" &
@@ -76,7 +76,7 @@ expect_identical(
 expect_true(any(grepl("Newcombe hybrid score", newcombe_tab$meta$footnotes,
   fixed = TRUE)))
 empty_newcombe <- newcombe_tab$ard[
-  newcombe_tab$ard$group_level == "Empty vs A" &
+  newcombe_tab$ard$group1_level == "Empty" &
     newcombe_tab$ard$context == "difference:Yes" &
     newcombe_tab$ard$stat_name %in% c("estimate", "conf.low", "conf.high"), ]
 expect_true(all(is.na(empty_newcombe$stat_value)))
@@ -108,7 +108,7 @@ stats_of <- function(x, ref) {
   c(unname(t$estimate[[1L]] - t$estimate[[2L]]), t$conf.int)
 }
 for (arm in c("Low", "High")) {
-  comparison <- paste(arm, "vs Pbo")
+  comparison <- arm
   near(vapply(c("estimate", "conf.low", "conf.high"), function(s) {
     diff_value(tab, comparison, "score", "difference", s)
   }, numeric(1)), stats_of(arms[[arm]], arms$Pbo))
@@ -129,7 +129,7 @@ for (arm in c("Low", "High")) {
   }
 }
 expect_identical(diff_value(
-  tab, "Low vs Pbo", "score", "difference",
+  tab, "Low", "score", "difference",
   "conf.level"
 ), 0.9)
 expect_identical(
@@ -169,8 +169,9 @@ expect_identical(tab$meta$footnotes, c(
 expect_false(any(grepl("^\\[[0-9]+\\] ", tab$meta$footnotes)))
 
 # An empty arm is not estimable: NA in the ARD, "NE" in the display.
-empty <- tab$ard[tab$ard$group_level == "Empty vs Pbo" &
-  tab$ard$stat_name != "conf.level", ]
+empty <- subset(tab$ard, group1_level == "Empty" &
+  (context == "difference" | startsWith(context, "difference:")) &
+  stat_name != "conf.level")
 expect_true(nrow(empty) > 0L && all(is.na(empty$stat_value)))
 expect_identical(unique(body$diff_4[body$row_type != "missing" &
   (body$row_type == "level" |
@@ -178,7 +179,7 @@ expect_identical(unique(body$diff_4[body$row_type != "missing" &
 
 # Result keys stay unique and the ARD keeps every summary row.
 key <- c(
-  "group_var", "group_level", "strata_var", "strata_level",
+  "group1", "group1_level",
   "variable", "context", "stat_name"
 )
 expect_false(anyDuplicated(tab$ard[key]) > 0L)
@@ -198,11 +199,11 @@ z <- tbl_summary(ard_summary(zero, by = "arm", difference = TRUE,
   reference = "B", method = "wald"), missing = "no", difference_digits = 2
 )
 near(vapply(c("estimate", "conf.low", "conf.high"), function(s) {
-  diff_value(z, "A vs B", "y", "difference:Yes", s)
+  diff_value(z, "A", "y", "difference:Yes", s)
 }, numeric(1)), wald(0, 2, 1, 2))
-expect_identical(diff_value(z, "A vs B", "x", "difference", "estimate"), -3.5)
+expect_identical(diff_value(z, "A", "x", "difference", "estimate"), -3.5)
 for (s in c("conf.low", "conf.high")) {
-  expect_identical(diff_value(z, "A vs B", "x", "difference", s), NA_real_)
+  expect_identical(diff_value(z, "A", "x", "difference", s), NA_real_)
 }
 expect_identical(z$table_body$diff_1[[1L]], "-3.50 (NE, NE)")
 expect_identical(
@@ -218,11 +219,11 @@ f <- tbl_summary(ard_summary(flat, by = "arm", difference = TRUE))
 flat_estimates <- c(x = 1, all_zero = 0, near_flat = 1)
 for (v in names(flat_estimates)) {
   expect_identical(
-    diff_value(f, "B vs A", v, "difference", "estimate"),
+    diff_value(f, "B", v, "difference", "estimate"),
     flat_estimates[[v]]
   )
   for (s in c("conf.low", "conf.high")) {
-    expect_identical(diff_value(f, "B vs A", v, "difference", s), NA_real_)
+    expect_identical(diff_value(f, "B", v, "difference", s), NA_real_)
   }
 }
 
@@ -258,7 +259,7 @@ expect_identical(names(a$meta$headers), c(
   "diff_1"
 ))
 near(vapply(c("estimate", "conf.low", "conf.high"), function(s) {
-  diff_value(a, "Act vs Pbo", "id", "difference:ae:any", s)
+  diff_value(a, "Act", "id", "difference:ae:any", s)
 }, numeric(1)), wald(3, 4, 1, 4))
 expect_true(all(nzchar(a$table_body$diff_1)))
 expect_false(anyDuplicated(a$ard[key]) > 0L)

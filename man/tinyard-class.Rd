@@ -46,10 +46,8 @@ Each display row must refer to a variable in the ARD unless it
 
 \describe{
 \item{\code{ard}}{A flat analysis results data frame with numeric
-\code{stat_value} entries. Result keys include \code{group_var},
-\code{group_level}, \code{strata_var}, \code{strata_level},
-\code{variable}, \code{context}, and \code{stat_name}. Unstratified
-results have missing values in both stratum fields.}
+\code{stat_value} entries. Result keys include all numbered group and
+stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.}
 
 \item{\code{table_body}}{A display data frame with \code{variable},
 \code{row_type} (\code{label}, \code{level}, \code{missing}, or

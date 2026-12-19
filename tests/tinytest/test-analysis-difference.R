@@ -20,15 +20,15 @@ contrast_ard <- ard_summary(contrast_data,
 # The reference arm is flagged in the group design rows.
 reference_rows <- subset(contrast_ard, context == "design:group" &
   stat_name == "reference")
-expect_identical(setNames(reference_rows$stat_value, reference_rows$group_level),
+expect_identical(setNames(reference_rows$stat_value, reference_rows$group1_level),
   c(Active = 0, Control = 1, Empty = 0))
 
 # The saved ARD must contain numeric results keyed by contrast, variable,
 # category and statistic, not formatted cells or positions in the table.
 contrast_value <- function(ard, group, var, ctx, stats) {
   vapply(stats, function(stat) {
-    rows <- which(ard$group_var == "arm" & ard$group_level == group &
-      is.na(ard$strata_var) & is.na(ard$strata_level) & ard$variable == var &
+    rows <- which(ard$group1 == "arm" & ard$group1_level == group &
+      ard$variable == var &
       ard$context == ctx & ard$stat_name == stat)
     expect_identical(length(rows), 1L)
     ard$stat_value[rows]
@@ -45,7 +45,7 @@ control <- eligible[eligible$arm == "Control", ]
 welch <- stats::t.test(active$score, control$score,
   var.equal = FALSE, conf.level = contrast_level)
 expect_equal(
-  contrast_value(contrast_ard, "Active vs Control", "score", "difference",
+  contrast_value(contrast_ard, "Active", "score", "difference",
     contrast_stats),
   c(welch$estimate[[1L]] - welch$estimate[[2L]], welch$conf.int, contrast_level),
   tolerance = 1e-10
@@ -61,14 +61,14 @@ for (category in levels(eligible$response)) {
     sqrt(p1 * (1 - p1) / length(active_resp) +
       p0 * (1 - p0) / length(control_resp))
   expect_equal(
-    contrast_value(contrast_ard, "Active vs Control", "response",
+    contrast_value(contrast_ard, "Active", "response",
       paste0("difference:", category), contrast_stats),
     c(100 * (p1 - p0 + c(0, -half, half)), contrast_level),
     tolerance = 1e-10
   )
 }
 # An existing empty-arm contrast is not a missing key (or a zero estimate).
-expect_equal(contrast_value(contrast_ard, "Empty vs Control", "response",
+expect_equal(contrast_value(contrast_ard, "Empty", "response",
   "difference:Unused", contrast_stats), c(NA_real_, NA_real_, NA_real_, 0.9))
 
 # The Newcombe selection and its method label survive saving and rendering.
@@ -101,7 +101,7 @@ hybrid_reference <- 100 * c(
     (control_w[["p"]] - control_w[["low"]])^2)
 )
 expect_equal(
-  contrast_value(newcombe_saved, "Active vs Control", "response",
+  contrast_value(newcombe_saved, "Active", "response",
     "difference:Yes", contrast_stats),
   c(hybrid_reference, contrast_level), tolerance = 1e-10
 )
@@ -153,8 +153,8 @@ for (object in list(saved_contrast, contrast_view)) {
     rawToChar(serialize(object, NULL, ascii = TRUE)), fixed = TRUE))
 }
 
-pooled_counts <- subset(contrast_ard, is.na(group_var) &
-  group_level == "Overall" & context == "variable" & stat_name == "n_nonmiss")
+pooled_counts <- subset(contrast_ard, is.na(group1) &
+  is.na(group1_level) & context == "variable" & stat_name == "n_nonmiss")
 expected_counts <- colSums(!is.na(eligible[contrast_vars]))
 expect_equal(setNames(pooled_counts$stat_value, pooled_counts$variable)[contrast_vars],
   expected_counts)
@@ -184,8 +184,8 @@ expect_false(any(hidden$ard$stat_name == "n_nonmiss" |
 expect_error(tbl_summary(saved_contrast, difference = FALSE,
   difference_digits = 2), "`difference_digits` requires")
 
-required <- with(saved_contrast, which(group_var == "arm" &
-  group_level == "Active vs Control" & variable == "response" &
+required <- with(saved_contrast, which(group1 == "arm" &
+  group1_level == "Active" & variable == "response" &
   context == "difference:Yes" & stat_name == "conf.high"))
 expect_identical(length(required), 1L)
 incomplete_contrast <- saved_contrast[-required, ]
@@ -199,7 +199,7 @@ no_reference <- saved_contrast[saved_contrast$stat_name != "reference", ]
 expect_error(tbl_summary(no_reference), "not described by its design rows")
 wrong_conf <- saved_contrast
 wrong_conf$stat_value[wrong_conf$stat_name == "conf.level" &
-  wrong_conf$group_level == "Active vs Control"] <- 0.8
+  wrong_conf$group1_level %in% "Active"] <- 0.8
 expect_error(tbl_summary(wrong_conf, difference = FALSE),
   "share one confidence level")
 
@@ -212,9 +212,12 @@ literal_data <- data.frame(
 )
 literal_diff <- ard_summary(literal_data, by = "arm", difference = TRUE,
   reference = "difference:C")
-# " vs " would make the "<arm> vs <reference>" comparison label ambiguous.
-expect_error(ard_summary(transform(literal_data, arm = sub(":", " vs ", arm,
-  fixed = TRUE)), by = "arm", difference = TRUE), "must not contain \" vs \"")
+# A separator in an arm label does not alter the stored arm selector.
+literal_vs <- ard_summary(transform(literal_data, arm = sub(":", " vs ", arm,
+  fixed = TRUE)), by = "arm", difference = TRUE)
+expect_identical(unique(subset(literal_vs,
+  startsWith(context, "difference:") & stat_name == "estimate")$group1_level),
+  "difference vs C")
 literal_tab <- tbl_summary(literal_diff)
 expect_true(all(c("difference:", "difference:variable", "difference:difference",
   "difference:difference:literal", "difference:test") %in% literal_tab$ard$context))
@@ -227,9 +230,9 @@ expect_identical(tbl_summary(literal_diff, variables = "unobserved")$
 first_ref <- ard_summary(contrast_data, by = "arm", variables = "score",
   difference = TRUE)
 expect_identical(subset(first_ref, stat_name == "reference" &
-  stat_value == 1)$group_level, "Active")
-expect_true(all(c("Control vs Active", "Empty vs Active") %in%
-  first_ref$group_level))
+  stat_value == 1)$group1_level, "Active")
+expect_identical(subset(first_ref, context == "difference" &
+  stat_name == "estimate")$group1_level, c("Control", "Empty"))
 
 no_contrasts <- ard_summary(contrast_data, by = "arm",
   variables = contrast_vars, n = TRUE)

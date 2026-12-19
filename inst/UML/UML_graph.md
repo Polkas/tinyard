@@ -13,6 +13,7 @@ statistics or reading input records. `tinyard` is not a kind of
 flowchart LR
     data[("ADaM data.frame")]
     fit[("lm / glm fit")]
+    precomputed[("Precomputed statistics")]
     subgraph compute["Compute: ard_*() returns an ARD data.frame"]
         ard_summary["ard_summary()"]
         ard_ae["ard_ae()"]
@@ -20,7 +21,8 @@ flowchart LR
         ard_ancova["ard_ancova()"]
         ard_model["ard_model()"]
         ard_person_time["ard_person_time()"]
-        blocks["ard_continuous(), ard_categorical(), binom_interval(), own results"]
+        blocks["ard_continuous(), ard_categorical()"]
+        ard_custom["ard_custom()"]
     end
     subgraph display["Display: tbl_*(ard) returns a tinyard"]
         tbl_summary["tbl_summary()"]
@@ -43,6 +45,7 @@ flowchart LR
     fit --> ard_model --> tbl_model
     data --> ard_person_time --> tbl_person_time
     data --> blocks --> tbl_from_ard
+    precomputed --> ard_custom --> tbl_from_ard
     tbl_ancova -.->|built on| tbl_from_ard
     tbl_model -.->|built on| tbl_from_ard
     tbl_person_time -.->|built on| tbl_from_ard
@@ -59,7 +62,7 @@ flowchart LR
 | `ard_ancova(data, by, response, covariates, reference, visit, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
 | `ard_model(model, conf.level)` | `tbl_model(ard, digits, column_labels)` | `result_j` |
 | `ard_person_time(data, population, by, subject, follow_up, follow_up_unit, rate_multiplier, rate_unit, conf.level)` | `tbl_person_time(ard, digits, column_labels)` | `result_j` |
-| `ard_continuous()`, `ard_categorical()`, or any flat ARD | `tbl_from_ard(ard, rows, by, column_labels, stub_label, cells)` | `result_j` |
+| `ard_continuous()`, `ard_categorical()`, `ard_custom()`, or any valid ARD | `tbl_from_ard(ard, rows, by, column_labels, stub_label, cells)` | `result_j` |
 
 Data producers share one argument order: `data`, then `population` when a
 subject-level denominator data set is needed, then `by`, then column-name
@@ -90,8 +93,8 @@ classDiagram
     }
     class ARD {
         <<data.frame>>
-        +group_var, group_level: character
-        +strata_var, strata_level: character key
+        +groupN, groupN_level: zero or more character pairs
+        +strataN, strataN_level: zero or more character pairs
         +variable, context, stat_name: character key
         +variable_label, stat_label, fmt_fn: character
         +stat_value: numeric
@@ -100,7 +103,8 @@ classDiagram
         <<rows of ARD>>
         +group: variable design, context design:group
         +group stat_name: order | N | reference
-        +order: stat_name order, missing group
+        +order: stat_name order, all group fields missing
+        +visit order: context design:strata, stat_name strata_order
         +variables: context design:variable
         +type: stat_name continuous, 1 or 0
     }
@@ -141,9 +145,13 @@ classDiagram
 ```
 
 Only `tinyard` and upstream `tinytable` are classes; the other boxes are
-components. An analysis ARD is a plain `data.frame` with the eleven columns
-shown, so it can be saved with `saveRDS()` or as CSV, combined with
-`rbind()`, and reconciled with `compare_ard()`.
+components. An ARD is a plain `data.frame` with numbered group pairs,
+numbered stratum pairs (both starting at 1), then `variable`,
+`variable_label`, `context`, `stat_name`, `stat_label`, `stat_value`, and
+`fmt_fn` in that order. `stat_value` is unrounded numeric data; display
+metadata is kept in character fields. Save an ARD with `saveRDS()` or
+`write_ard_csv()`, combine it with `bind_ard()`, or reconcile it with
+`compare_ard()`. Legacy CSVs must be regenerated.
 
 ## Design rows
 
@@ -154,11 +162,13 @@ header of `R/design.R`), so the ARD alone rebuilds its table:
   `context == "design:group"`, one set per group (and stratum) with `stat_name` `order` (1..k), `N`, and, when
   the analysis has a comparator, `reference` (1 for the reference group,
   else 0).
-- Order rows: `stat_name == "order"` with missing `group_var` and
-  `group_level`. With `context == "design:variable"` they order variables;
+- Order rows: `stat_name == "order"` with all group fields missing.
+  With `context == "design:variable"` they order variables;
   any other context orders the display rows (`variable`, `context`). Each
   set is numbered 1..k within a stratum, and `stat_label` holds the display
   label.
+- Visit order rows (ANCOVA): `variable == "design"`,
+  `context == "design:strata"`, `stat_name == "strata_order"`.
 - Variable type rows (summaries): `context == "design:variable"`,
   `stat_name == "continuous"`, 1 for a continuous and 0 for a categorical
   variable.
@@ -167,6 +177,35 @@ A `tbl_*()` function reads them
 for group order, column `N`, reference, row order, and labels; the `ard`
 slot of the resulting `tinyard` holds only the displayed result rows,
 without design rows.
+
+## Joint groups and strata
+
+`by = c("TRT01A", "SEX")` defines one joint comparison group for each
+treatment-by-sex combination. The first `by` column varies slowest and
+controls the outer table spanner. Each component has its own numbered
+name/level pair; there are no exported `design:by` rows. Pooled rows have
+all group fields missing. Across-group tests have the group names set
+with all levels missing. A contrast key names only the comparison group;
+the numeric reference flag is used to build display headings. Supply one
+reference level per `by` column, in `by` order.
+
+`strata` has a different role: `ard_continuous()` and `ard_categorical()`
+compute separately within each observed stratum tuple. The numbered
+stratum pairs are never folded into the joint group key. ANCOVA still
+fits separate models by `visit`; the `strata` option of `mantelhaen.test`
+is a test-specific setting, not a request for separate ARD strata.
+In `tbl_from_ard()`, row and cell selectors use the public pairs; custom
+headers for joint groups are unnamed and positional.
+
+```mermaid
+flowchart LR
+    by["by columns (ordered)"] --> joint["joint group"]
+    joint --> groupkey["groupN / groupN_level pairs"]
+    strata["strata columns (ordered)"] --> partition["separate results by observed tuple"]
+    partition --> stratumkey["strataN / strataN_level pairs"]
+    groupkey --> result["ARD result key"]
+    stratumkey --> result
+```
 
 ## The tinyard class
 
@@ -210,6 +249,7 @@ footnotes. They never read `state`, recompute statistics, or modify the ARD.
 - Compute: `ard_summary()`, `ard_ae()`, `ard_lab_shift()`, `ard_ancova()`,
   `ard_model()`, `ard_person_time()`, `ard_continuous()`,
   `ard_categorical()`, `binom_interval()`.
+- Reshape precomputed results: `ard_custom()`.
 - Display: `tbl_summary()`, `tbl_ae()`, `tbl_lab_shift()`, `tbl_ancova()`,
   `tbl_model()`, `tbl_person_time()`, `tbl_from_ard()`, `tbl_stack()`.
 - Display verbs: `modify_header()`, `modify_spanning_header()`,
@@ -219,9 +259,9 @@ footnotes. They never read `state`, recompute statistics, or modify the ARD.
 - QC: `compare_ard()`.
 - Class: `tinyard` with `$`, `$<-`, and `show()` methods.
 
-Use the flat ARD and its result key (`group_var`, `group_level`,
-`strata_var`, `strata_level`, `variable`, `context`, `stat_name`) for numeric
-QC, not the formatted cells in `$table_body`.
+Use the flat ARD and its result key (all group and stratum pairs plus
+`variable`, `context`, `stat_name`) for numeric QC, not the formatted
+cells in `$table_body`.
 
 From an installed package, use `vignette(package = "tinyard")` to list
 available vignettes; `vignette("object-model", package = "tinyard")` walks

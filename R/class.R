@@ -11,10 +11,8 @@
 #' @param name One of \code{ard}, \code{table_body}, or \code{meta}.
 #' @param value Not used; assignment always errors.
 #' @slot ard A flat analysis results data frame with numeric
-#'   \code{stat_value} entries. Result keys include \code{group_var},
-#'   \code{group_level}, \code{strata_var}, \code{strata_level},
-#'   \code{variable}, \code{context}, and \code{stat_name}. Unstratified
-#'   results have missing values in both stratum fields.
+#'   \code{stat_value} entries. Result keys include all numbered group and
+#'   stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.
 #' @slot table_body A display data frame with \code{variable},
 #'   \code{row_type} (\code{label}, \code{level}, \code{missing}, or
 #'   \code{term}),
@@ -64,7 +62,7 @@ methods::setClass(
     table_body = data.frame(
       variable = character(), row_type = character(), label = character()
     ),
-    ard = .ard_schema(),
+    ard = .ard_wire_schema(),
     meta = list(
       headers = c(label = "Characteristic"), alignments = c(label = "l"),
       spanners = list(), footnotes = character(), titles = character(),
@@ -304,8 +302,6 @@ methods::setClass(
   NULL
 }
 
-.tlg_cell_map_columns <- c("row", "column", .ard_key_columns)
-
 #' Map display cells (`row`, display column ID) to full ARD result keys.
 #' `keys` holds the key columns of the results, one per mapped value.
 #' @noRd
@@ -324,18 +320,25 @@ methods::setClass(
 #' @noRd
 .tlg_cell_map_problem <- function(map, body, ard) {
   if (is.null(map)) return(NULL)
+  wire <- !identical(names(ard), names(.ard_schema()))
+  cols <- if (wire) .ard_wire_key_columns(ard) else .ard_key_columns
+  keys <- if (wire) .ard_wire_keys else .ard_keys
   ids <- setdiff(.tlg_display_ids(body), "label")
-  if (!is.data.frame(map) || !identical(names(map), .tlg_cell_map_columns) ||
+  if (!is.data.frame(map) || !identical(names(map), c("row", "column", cols)) ||
     !is.integer(map$row) || anyNA(map$row) ||
     any(map$row < 1L | map$row > nrow(body)) ||
     !.tlg_text_vector(map$column) || !all(map$column %in% ids) ||
-    !all(vapply(map[.ard_key_columns], .tlg_text_vector, logical(1),
+    !all(vapply(map[cols], .tlg_text_vector, logical(1),
       allow_na = TRUE))) {
     return(paste("state$ard_cells must map display rows and result columns",
       "to ARD result keys."))
   }
-  if (!all(.ard_keys(map) %in% .ard_keys(ard))) {
+  if (!all(keys(map) %in% keys(ard))) {
     return("state$ard_cells refers to results that are not in the ARD.")
+  }
+  if (!identical(unname(map$variable), unname(body$variable[map$row])) ||
+    anyDuplicated(map)) {
+    return("state$ard_cells must map each displayed variable to distinct results for that variable.")
   }
   NULL
 }
@@ -347,7 +350,9 @@ methods::setValidity("tinyard", function(object) {
   ard <- object@ard
   meta <- object@meta
   body_problem <- .tlg_body_problem(body)
-  ard_problem <- .tlg_ard_problem(ard)
+  ard_problem <- if (identical(names(ard), names(.ard_schema()))) {
+    .tlg_ard_problem(ard)
+  } else .ard_wire_problem(ard)
   meta_problem <- .tlg_meta_problem(meta, .tlg_display_ids(body))
   problems <- c(
     body_problem, ard_problem, meta_problem,
@@ -385,6 +390,12 @@ methods::setValidity("tinyard", function(object) {
     if (!is.null(problem)) stop(problem, call. = FALSE)
   }
   invisible(x)
+}
+
+.tlg_assert_current_ard <- function(x) {
+  if (any(names(x@ard) %in% .ard_legacy_selectors)) {
+    .ard_stop("This table uses the legacy ARD schema; rebuild it from the original analysis.")
+  }
 }
 
 #' @rdname tinyard-class

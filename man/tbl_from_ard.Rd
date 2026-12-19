@@ -14,56 +14,62 @@ tbl_from_ard(
 )
 }
 \arguments{
-\item{ard}{A data frame of precomputed analysis results, either produced by
-a tinyard \verb{ard_*()} function or constructed from results computed
-elsewhere. Each row represents one statistic for a particular variable,
-context, group, and stratum. Supply exactly these columns in order:
-\code{group_var}, \code{group_level}, \code{strata_var}, \code{strata_level}, \code{variable},
-\code{variable_label}, \code{context}, \code{stat_name}, \code{stat_label}, \code{stat_value}, and
-\code{fmt_fn}. \code{stat_value} is numeric and may contain \code{NA_real_}; all other
-columns are character and use \code{NA_character_} where missing values are
-allowed. All columns must be present, even when their values are \code{NA}.
+\item{ard}{A data frame in the tinyard ARD schema. It may come from a
+tinyard \verb{ard_*()} function, from \code{\link[=ard_custom]{ard_custom()}} when results were
+computed elsewhere, or be constructed directly. Analysis rows contain
+precomputed statistics; this function does not calculate them. Optional
+design rows may store display order. Each row represents one statistic
+for a variable, context, group tuple, and stratum tuple. Supply
+consecutive \code{groupN}/\code{groupN_level} pairs, then consecutive
+\code{strataN}/\code{strataN_level} pairs, followed by \code{variable},
+\code{variable_label}, \code{context}, \code{stat_name}, \code{stat_label}, \code{stat_value},
+and \code{fmt_fn} in that order. Either set of selector pairs may be absent.
+\code{stat_value} is numeric and may contain \code{NA_real_}; other columns are
+character.
 Use \code{stat_name} in the placeholders in \code{rows$template}; \code{fmt_fn}
 specifies how to format the value. \code{variable}, \code{context}, and
-\code{stat_name} must not contain \code{NA}. The combination of \code{group_var},
-\code{group_level}, \code{strata_var}, \code{strata_level}, \code{variable}, \code{context}, and
-\code{stat_name} must be unique. For unstratified results, set both stratum
-fields to \code{NA_character_}; otherwise \code{strata_var} must be nonempty and
-\code{strata_level} may be \code{NA_character_}. Group fields may be
-\code{NA_character_}. All-missing
-logical text columns are restored to character.}
+\code{stat_name} must not contain \code{NA}. The combination of all group and
+stratum fields, \code{variable}, \code{context}, and \code{stat_name} must be unique.
+All-missing logical text columns are restored to character.}
 
 \item{rows}{A data frame in display order. Supply character columns
 \code{variable} (ARD identifier), \code{label} (stub text), and \code{template}
 (for example \code{"{estimate} ({conf.low}, {conf.high})"}).
-Optional columns are \code{context} (default \code{"variable"}), \code{strata_var}
-and \code{strata_level} (both default to \code{NA_character_}), \code{digits}
+Optional columns are \code{context} (default \code{"variable"}), exact
+\code{strataN}/\code{strataN_level} pairs (omitted trailing pairs default to
+\code{NA_character_}), \code{digits}
 (0 to 15 decimals for non-integer statistics, \code{NA} for format defaults),
 and \code{row_type} (\code{"level"} by default, \code{"label"}, \code{"missing"}, or
 \code{"term"} for an unindented, unbolded row).
 An empty template on a \code{"label"} row creates a heading with no results;
 other templates must contain at least one statistic placeholder.}
 
-\item{by}{One ARD \code{group_var} to display. Nonmissing \code{group_level}s appear
-in first-appearance order unless selected by \code{column_labels}.
-With \code{NULL}, select rows with missing \code{group_var} and show a single
-\code{group_level} (which can itself be missing).}
+\item{by}{Optional character vector naming the grouping columns to display,
+in ARD pair order (for example \code{c("TRT01A", "SEX")}). This selects stored
+groups; it does not regroup observations or calculate statistics.
+Group tuples with nonmissing levels are taken from the strata requested
+by \code{rows}, then ordered by stored \code{design:group} rows when available or
+by first appearance otherwise. With \code{NULL}, only ungrouped results are
+selected and one result column is shown. To show selected groups across
+different strata or include incomplete joint tuples, use \code{cells} with
+exact group and stratum selectors.}
 
 \item{column_labels}{Optional character vector named by the exact
-\code{group_level}s to show, in display order. Its values are the column
-headers; use an \code{NA_character_} name to select a missing level.
-For a single ungrouped column this can also be one unnamed header. With
-\code{cells}, name labels by every display column ID instead.}
+single-group levels to show, in display order. Use an \code{NA_character_}
+name to select a missing level. For joint groups supply one unnamed
+header per tuple, in display order. For a single ungrouped column
+supply one header. With \code{cells}, name labels by every display column
+ID instead.}
 
 \item{stub_label}{Heading for the label column.}
 
 \item{cells}{Optional explicit cell map. It must contain one record for
 every \code{rows} row and display column, with \code{row} (1-based row index),
-\code{column} (display column ID), \code{group_var}, \code{group_level}, and \code{blank}.
-Group fields are exact ARD key values; \code{NA} is an exact missing key
-component. Set \code{blank = TRUE} only for a structural blank. Optional
-\code{context}, \code{strata_var}, and \code{strata_level} columns override the
-corresponding row selectors; optional \code{template} and \code{digits}
+\code{column} (display column ID), and \code{blank}. Supply exact
+\code{groupN}/\code{groupN_level} pairs; omitted trailing group pairs select
+missing key components. Set \code{blank = TRUE} only for a structural
+blank. Optional \code{context} and \code{strataN}/\code{strataN_level} columns
+override the corresponding row selectors; optional \code{template} and \code{digits}
 override the row values, with \code{NA} inheriting the row value. When
 \code{cells} is supplied, \code{by} must be \code{NULL} and \code{column_labels}, if
 supplied, must be named by every distinct \code{cells$column}. Display column
@@ -99,23 +105,21 @@ unrounded p-value.
 
 The table supports display verbs and all existing renderers, but not
 verbs that compute results or interpolate population counts (\code{{N}})
-in headers. Without \code{cells}, display at most one grouping variable;
-mapped cells can select different exact grouping or stratum keys.
+in headers. Mapped cells can select different exact grouping or
+stratum keys. Joint group columns are shown under spanners for their
+leading component tuples; default headers show the final component.
 }
 \examples{
 # Start with mock results computed elsewhere, one row per statistic and arm.
-efficacy_ard <- data.frame(
-  group_var = "TRT01P",
-  group_level = rep(c("Placebo", "Active"), each = 3L),
-  strata_var = NA_character_,
-  strata_level = NA_character_,
-  variable = "CHG",
-  variable_label = "Change from baseline",
-  context = "adjusted_mean",
+estimates <- data.frame(
+  TRT01P = rep(c("Placebo", "Active"), each = 3L),
   stat_name = c("estimate", "ci_low", "ci_high"),
   stat_label = c("Adjusted mean", "Lower 95\% limit", "Upper 95\% limit"),
-  stat_value = c(-1.237, -2.482, 0.008, -3.568, -4.792, -2.344),
-  fmt_fn = "decimal"
+  stat_value = c(-1.237, -2.482, 0.008, -3.568, -4.792, -2.344)
+)
+efficacy_ard <- ard_custom(estimates, by = "TRT01P",
+  variable = "CHG", variable_label = "Change from baseline",
+  context = "adjusted_mean", stat_label = ~stat_label
 )
 layout <- data.frame(
   variable = "CHG",
@@ -129,8 +133,8 @@ efficacy_table$table_body
 efficacy_table$ard  # Results retain their original precision.
 
 # Map arm results and an existing comparison result to separate columns.
-difference_ard <- efficacy_ard[4:6, ]
-difference_ard$group_level <- "Active vs Placebo"
+difference_ard <- subset(efficacy_ard, group1_level == "Active")
+difference_ard$group1_level <- "Active"
 difference_ard$context <- "difference"
 difference_ard$stat_value <- c(-2.331, -4.792, -0.500)
 mixed_ard <- rbind(efficacy_ard, difference_ard)
@@ -144,8 +148,8 @@ mixed_rows <- data.frame(
 cell_map <- data.frame(
   row = rep(1:2, each = 3L),
   column = rep(c("placebo", "active", "difference"), 2L),
-  group_var = c("TRT01P", "TRT01P", NA, NA, NA, "TRT01P"),
-  group_level = c("Placebo", "Active", NA, NA, NA, "Active vs Placebo"),
+  group1 = c("TRT01P", "TRT01P", NA, NA, NA, "TRT01P"),
+  group1_level = c("Placebo", "Active", NA, NA, NA, "Active"),
   context = c("adjusted_mean", "adjusted_mean", NA, NA, NA, "difference"),
   blank = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE)
 )
@@ -172,5 +176,5 @@ tab$table_body
 \seealso{
 \code{vignette("custom-analyses", package = "tinyard")} for a worked
 custom analysis (compute, store as ARD, lay out, and QC);
-\code{\link[=ard_summary]{ard_summary()}}, \code{\link[=compare_ard]{compare_ard()}}, \code{\link[=as_tinytable]{as_tinytable()}}, \code{\link[=as_rtf]{as_rtf()}}
+\code{\link[=ard_custom]{ard_custom()}}, \code{\link[=ard_summary]{ard_summary()}}, \code{\link[=compare_ard]{compare_ard()}}, \code{\link[=as_tinytable]{as_tinytable()}}, \code{\link[=as_rtf]{as_rtf()}}
 }

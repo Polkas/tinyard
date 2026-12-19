@@ -115,6 +115,173 @@
   )
 }
 
+# Several `by` columns define joint groups (one group per combination). The
+# combination is stored as one ordinary column so every analysis runs on a
+# single grouping column. Working keys use length-prefixed components.
+# Factor and logical columns contribute all
+# declared levels, so empty combinations of them are kept; other columns
+# contribute only combinations observed together. The first column varies
+# slowest. A record missing any component has no group.
+.ard_by_sep <- " / "
+
+#' Return the stored grouping name for one or more grouping columns.
+#' @noRd
+.ard_joint_name <- function(by) {
+  if (!.tlg_text_vector(by) || !length(by) || anyNA(by) ||
+    any(!nzchar(by)) || anyDuplicated(by)) {
+    .ard_stop("`by` must contain distinct, non-empty column names.")
+  }
+  if (length(by) == 1L) unname(by) else paste0(.ard_key_part(by), collapse = "")
+}
+
+#' Combine several `by` columns of each data frame into one joint column.
+#'
+#' `frames` is a named list of data frames; the first defines the groups.
+#' Later frames get the joint column only when they hold every component.
+#' Returns the updated frames, the joint column name as `by`, and the
+#' `components` (NULL for a single column) for ARD conversion.
+#' @noRd
+.ard_joint_by <- function(frames, by) {
+  if (is.null(by) || length(by) == 1L) {
+    return(list(frames = frames, by = by, components = NULL))
+  }
+  for (i in seq_along(frames)) .ard_check_data(frames[[i]], names(frames)[[i]])
+  data <- frames[[1L]]
+  if (!is.character(by) || anyNA(by) || any(!nzchar(by)) ||
+    anyDuplicated(by) || !all(by %in% names(data))) {
+    .ard_stop("`by` must name one or more distinct columns in `%s`.",
+      names(frames)[[1L]])
+  }
+  by <- unname(by)
+  name <- .ard_joint_name(by)
+  while (name %in% unlist(lapply(frames, names))) name <- paste0(name, "_")
+  columns <- lapply(by, function(b) .ard_column(data, b, "by"))
+  levels <- lapply(columns, .ard_levels)
+  declared <- vapply(columns, function(x) is.factor(x) || is.logical(x),
+    logical(1))
+  index <- vapply(seq_along(by), function(k) {
+    match(as.character(columns[[k]]), levels[[k]])
+  }, integer(nrow(data)))
+  index <- matrix(index, nrow(data))
+  complete <- !apply(is.na(index), 1L, any)
+  level_grid <- function(columns) {
+    if (!length(columns)) return(matrix(integer(), nrow = 1L, ncol = 0L))
+    as.matrix(rev(expand.grid(rev(lapply(levels[columns], seq_along)),
+      KEEP.OUT.ATTRS = FALSE)))
+  }
+  factor_grid <- level_grid(which(declared))
+  observed <- if (any(complete)) {
+    unique(as.data.frame(index[complete, !declared, drop = FALSE]))
+  } else {
+    as.data.frame(matrix(integer(), nrow = 0L, ncol = sum(!declared)))
+  }
+  if (ncol(observed)) {
+    observed <- observed[do.call(order, c(as.list(observed),
+      list(method = "radix"))), , drop = FALSE]
+  }
+  observed <- as.matrix(observed)
+  if (all(declared)) {
+    grid <- factor_grid
+  } else if (!any(declared)) {
+    grid <- observed
+  } else if (!nrow(observed)) {
+    grid <- matrix(integer(), nrow = 0L, ncol = length(by))
+  } else {
+    pairs <- expand.grid(factor = seq_len(nrow(factor_grid)),
+      observed = seq_len(nrow(observed)), KEEP.OUT.ATTRS = FALSE)
+    grid <- matrix(NA_integer_, nrow(pairs), length(by))
+    grid[, declared] <- factor_grid[pairs$factor, , drop = FALSE]
+    grid[, !declared] <- observed[pairs$observed, , drop = FALSE]
+    grid <- grid[do.call(order, c(as.list(as.data.frame(grid)),
+      list(method = "radix"))), , drop = FALSE]
+  }
+  values <- vapply(seq_along(by), function(k) levels[[k]][grid[, k]],
+    character(nrow(grid)))
+  values <- matrix(values, nrow(grid))
+  labels <- .ard_joint_levels(as.data.frame(values))
+  joint <- function(frame) {
+    x <- lapply(by, function(b) as.character(.ard_column(frame, b, "by")))
+    text <- .ard_joint_levels(as.data.frame(x, optional = TRUE))
+    text[Reduce(`|`, lapply(x, is.na))] <- NA_character_
+    factor(text, levels = labels)
+  }
+  for (i in seq_along(frames)) {
+    present <- by %in% names(frames[[i]])
+    if (i > 1L && any(present) && !all(present)) {
+      .ard_stop(
+        "All `by` columns must be present in `%s`, or none may be present.",
+        names(frames)[[i]]
+      )
+    }
+    if (i == 1L || all(present)) {
+      frames[[i]][[name]] <- joint(frames[[i]])
+    }
+  }
+  list(frames = frames, by = name,
+    components = list(by = by, levels = labels, values = values))
+}
+
+.ard_joint_levels <- function(values) {
+  .ard_wire_keys(values, names(values))
+}
+
+.ard_joint_reference <- function(reference, joint) {
+  comp <- joint$components
+  if (is.null(comp)) return(reference)
+  by <- comp$by
+  if (!.tlg_text_vector(reference) || length(reference) != length(by) ||
+    (!is.null(names(reference)) && !identical(names(reference), by))) {
+    .ard_stop("`reference` must give one level per `by` column, in `by` order (with matching names if supplied).")
+  }
+  key <- paste0(.ard_key_part(reference), collapse = "")
+  if (!key %in% comp$levels) {
+    .ard_stop("`reference` must identify an existing joint group.")
+  }
+  key
+}
+
+.ard_design_by_context <- "design:by"
+
+#' Read the component values of joint groups from design rows.
+#'
+#' Returns a data frame with `group_var`, `group_level`, `component`
+#' (column name), `value` and `position`, in stored order. Each group must
+#' list the same two or more components at positions 1..m, and its values
+#' encoded as a tuple must give its working key.
+#' @noRd
+.ard_design_by_info <- function(ard) {
+  rows <- ard[ard$variable %in% "design" &
+    ard$context %in% .ard_design_by_context, , drop = FALSE]
+  info <- data.frame(group_var = rows$group_var,
+    group_level = rows$group_level, component = rows$stat_name,
+    value = rows$stat_label, position = rows$stat_value,
+    stringsAsFactors = FALSE)
+  if (!nrow(info)) return(info)
+  info <- info[order(match(info$group_var, unique(info$group_var)),
+    info$position), , drop = FALSE]
+  group <- .ard_key_fields(info, c("group_var", "group_level"))
+  ok <- !anyNA(info$group_var) && !anyNA(info$group_level) &&
+    !anyNA(info$value) && all(vapply(split(seq_len(nrow(info)),
+      factor(group, unique(group))), function(i) {
+      length(i) >= 2L && identical(info$position[i], as.numeric(seq_along(i))) &&
+        identical(paste0(.ard_key_part(info$value[i]), collapse = ""),
+          info$group_level[[i[[1L]]]])
+    }, logical(1))) &&
+    all(vapply(split(seq_len(nrow(info)), info$group_var), function(i) {
+      parts <- split(info$component[i], group[i])
+      all(vapply(parts, identical, logical(1), parts[[1L]]))
+    }, logical(1)))
+  if (!ok) {
+    .ard_stop(paste(
+      "`ard` joint group design rows (context \"%s\") must give every",
+      "group the same components at positions 1..m matching the working",
+      "group key."
+    ), .ard_design_by_context)
+  }
+  rownames(info) <- NULL
+  info
+}
+
 #' Tabulate integer group and outcome indices, retaining empty cells.
 #' @noRd
 .ard_crosstab <- function(group, n_groups, x, n_x) {
@@ -170,19 +337,63 @@
   x <- .ard_column(data, strata, "strata")
   eligible <- !is.na(groups$index)
   observed <- x[eligible]
+  text <- as.character(x)
+  text[is.na(x)] <- NA_character_
   levels <- .ard_levels(observed)
-  present <- unique(as.character(observed[!is.na(observed)]))
-  levels <- levels[levels %in% present]
-  if (anyNA(observed)) levels <- c(levels, NA_character_)
+  levels <- levels[levels %in% text[eligible]]
+  if (anyNA(text[eligible])) levels <- c(levels, NA_character_)
   list(
     variable = strata, levels = levels,
-    index = match(as.character(x), levels)
+    index = match(text, levels)
   )
 }
 
-.ard_category_key_columns <- c(
-  "group_var", "group_level", "strata_var", "strata_level", "variable"
-)
+#' Resolve observed joint strata to ordered engine IDs and public selectors.
+#' @noRd
+.ard_strata_tuples <- function(data, strata, by, groups) {
+  if (is.null(strata)) {
+    info <- .ard_strata_info(data, NULL, groups)
+    info$pairs <- data.frame()
+    return(info)
+  }
+  if (!.tlg_text_vector(strata) || !length(strata) || any(!nzchar(strata)) ||
+    anyDuplicated(strata) || !all(strata %in% names(data))) {
+    .ard_stop("`strata` must be NULL or name distinct columns in `data`.")
+  }
+  if (any(strata %in% by)) {
+    .ard_stop("`strata` and `by` must identify different columns.")
+  }
+  use <- which(!is.na(groups$index))
+  parts <- lapply(unname(strata), function(s) .ard_strata_info(data, s, groups))
+  ranks <- lapply(parts, function(p) p$index[use])
+  # Only integer ranks form the key, so punctuation in labels cannot collide.
+  key <- do.call(paste, c(ranks, sep = ":"))
+  ordered <- do.call(order, c(ranks, list(method = "radix")))
+  first <- ordered[!duplicated(key[ordered])]
+  index <- rep(NA_integer_, nrow(data))
+  index[use] <- match(key, key[first])
+  ids <- as.character(seq_along(first))
+  pairs <- lapply(seq_along(strata), function(j) {
+    list(rep(strata[[j]], length(ids)), parts[[j]]$levels[ranks[[j]][first]])
+  })
+  pairs <- as.data.frame(stats::setNames(unlist(pairs, recursive = FALSE),
+    .ard_wire_pair_names("strata", length(strata))), stringsAsFactors = FALSE)
+  list(variable = strata[[1L]], levels = ids, index = index, pairs = pairs)
+}
+
+#' Convert legacy rows using the public selectors of each engine stratum ID.
+#' @noRd
+.ard_strata_to_wire <- function(x, joint, k, info) {
+  m <- ncol(info$pairs) %/% 2L
+  # Empty inputs need only the selector columns, not a group lookup.
+  if (!nrow(x)) joint <- NULL
+  out <- .ard_wire_pad(.ard_to_wire(x, joint = joint), k, m)
+  if (m && nrow(out)) {
+    out[names(info$pairs)] <- info$pairs[as.integer(out$strata1_level), ,
+      drop = FALSE]
+  }
+  out
+}
 
 #' Encode a selected set of ARD fields as collision-safe keys.
 #' @noRd
@@ -220,21 +431,37 @@
   do.call(rbind, lapply(variables, one_variable))
 }
 
-#' Validate exact, unique supplied categorical denominator keys.
+#' Match supplied categorical denominators to exact public cell selectors.
 #' @noRd
 .ard_match_denominators <- function(denominators, cells) {
   .ard_check_data(denominators, "denominators")
-  required <- c(.ard_category_key_columns, "N")
-  missing <- setdiff(required, names(denominators))
+  if (any(names(denominators) %in% .ard_legacy_selectors)) {
+    .ard_stop("`denominators` uses legacy selectors; use numbered group and stratum pairs.")
+  }
+  key_cols <- names(cells)
+  missing <- setdiff(c(key_cols, "N"), names(denominators))
   if (length(missing)) {
     .ard_stop(
       "`denominators` is missing required columns: %s.",
       paste(missing, collapse = ", ")
     )
   }
-  keys <- denominators[.ard_category_key_columns]
-  if (!all(vapply(keys, .tlg_text_vector, logical(1), allow_na = TRUE))) {
+  # Allow padding from a wider wire frame, but not extra populated keys.
+  supplied_pairs <- c(.ard_wire_pairs(names(denominators), "group"),
+    .ard_wire_pairs(names(denominators), "strata"))
+  indexed <- grep("^(group|strata)[0-9]+(_level)?$", names(denominators), value = TRUE)
+  if (!all(indexed %in% supplied_pairs)) {
+    .ard_stop("`denominators` group and stratum pairs must be numbered from 1.")
+  }
+  extra_cols <- setdiff(supplied_pairs, key_cols)
+  key_cols <- c(key_cols, extra_cols)
+  if (!all(vapply(denominators[key_cols], .tlg_text_vector, logical(1),
+    allow_na = TRUE))) {
     .ard_stop("`denominators` key columns must be character vectors.")
+  }
+  for (stem in c("group", "strata")) {
+    invalid <- .ard_wire_pair_problem(denominators, stem)
+    if (!is.null(invalid)) .ard_stop("Invalid `denominators`: %s", invalid)
   }
   N <- denominators$N
   if (!.tlg_numeric_vector(N) || anyNA(N) || any(!is.finite(N)) ||
@@ -243,23 +470,24 @@
       "`denominators$N` must contain finite nonnegative whole-number counts."
     )
   }
-  supplied_keys <- .ard_key_fields(denominators, .ard_category_key_columns)
-  if (anyDuplicated(supplied_keys)) {
+  for (col in extra_cols) cells[[col]] <- rep(NA_character_, nrow(cells))
+  expected <- .ard_wire_keys(cells, key_cols)
+  supplied <- .ard_wire_keys(denominators, key_cols)
+  if (anyDuplicated(supplied)) {
     .ard_stop("`denominators` must have one row per matching cell key.")
   }
-  expected_keys <- .ard_key_fields(cells, .ard_category_key_columns)
-  absent <- !expected_keys %in% supplied_keys
-  extra <- !supplied_keys %in% expected_keys
-  if (any(absent) || any(extra)) {
+  at <- match(expected, supplied)
+  unmatched <- sum(!supplied %in% expected)
+  if (anyNA(at) || unmatched) {
     .ard_stop(
       paste(
         "`denominators` keys must exactly match categorical cells",
         "(%d missing and %d unmatched)."
       ),
-      sum(absent), sum(extra)
+      sum(is.na(at)), unmatched
     )
   }
-  N[match(expected_keys, supplied_keys)]
+  N[at]
 }
 
 #' Compute one unnamed quantile, or NA when no values are observed.
@@ -424,9 +652,17 @@
 #'
 #' @param data A data frame of observations, adverse events, or laboratory
 #'   records, depending on the analysis.
-#' @param by Optional name of the treatment or grouping column.
-#'   \code{NULL} omits treatment grouping; categorical results can still be
-#'   stratified with \code{strata}.
+#' @param by Optional character vector naming one or more treatment or
+#'   grouping columns. With multiple columns, each observed combination
+#'   defines one joint group (for example, treatment by sex). Factor and
+#'   logical columns retain their declared levels, including empty joint
+#'   groups; character and numeric columns contribute only observed
+#'   combinations. Missing group values are omitted from descriptive
+#'   summaries; safety-population analyses reject missing assignments.
+#'   \code{NULL} omits grouping.
+#'   Joint groups are distinct from \code{strata}: \code{by} defines groups
+#'   compared with one another, while \code{strata} partitions the
+#'   descriptive analysis into independent subsets.
 #' @param variables Character vector of column names to summarize.
 #' @param quantile_type Quantile algorithm, an integer from 1 to 9, passed to
 #'   \code{\link[stats]{quantile}}.
@@ -447,19 +683,15 @@
 #'   term rows in \code{ard_ae()}. That category contributes to
 #'   the applicable denominators. Records with missing grouping values
 #'   remain excluded when \code{by} is supplied.
-#' @param strata Optional name of one categorical stratum column. Only
-#'   observed strata among records eligible for grouping are included (all
-#'   records when \code{by = NULL}); observed missing stratum values form
-#'   their own stratum.
-#'   Factor levels retain their declared order, but unused stratum levels
-#'   are not generated.
+#' @param strata Optional character vector of distinct stratum columns
+#'   for \code{ard_continuous()} and \code{ard_categorical()}. Each
+#'   observed tuple among eligible records is analyzed separately, including
+#'   tuples with missing stratum values. Unused stratum combinations are
+#'   not generated. A column cannot appear in both \code{by} and \code{strata}.
 #' @param denominators Optional data frame of externally supplied categorical
-#'   denominators. It must contain character columns \code{group_var},
-#'   \code{group_level}, \code{strata_var}, \code{strata_level}, and
-#'   \code{variable}, plus numeric whole-number \code{N}. These are the exact
-#'   matching fields in the ARD cell key; \code{NA} is used for
-#'   \code{group_var} when \code{by = NULL} and for both stratum fields when
-#'   \code{strata = NULL}. Supply exactly one row for every variable,
+#'   denominators. Supply the same character group and stratum pairs as
+#'   in the resulting ARD, plus character \code{variable} and numeric
+#'   whole-number \code{N}. Supply exactly one row for every variable,
 #'   treatment-group, and observed-stratum cell, including empty factor
 #'   treatment groups; duplicate, missing, or unmatched keys are errors.
 #'   \code{N} is the number of eligible input records in the denominator
@@ -471,11 +703,11 @@
 #' @param subject Name of the subject identifier column.
 #' @param soc,pt Names of the system organ class and preferred term columns.
 #' @param population A safety population data frame containing the subject
-#'   identifier and, when \code{by} is supplied, the grouping column.
+#'   identifier and, when \code{by} is supplied, every grouping column.
 #'   All record subjects must be in \code{population}. Subject IDs and
-#'   population treatment assignments cannot be missing, and each subject
-#'   must have an unambiguous assignment. If the grouping column is also in
-#'   \code{data}, its values must be non-missing and agree with
+#'   population grouping assignments cannot be missing, and each subject
+#'   must have an unambiguous assignment. If grouping columns are also in
+#'   \code{data}, all must be present, non-missing and agree with
 #'   \code{population}.
 #' @param parameter Name of the laboratory parameter column.
 #' @param baseline,post_baseline Names of the baseline and post-baseline
@@ -512,8 +744,13 @@
 #' @param difference For \code{ard_ae()}, whether to add treatment
 #'   differences in subject incidence for every row, comparing each group
 #'   with \code{reference}. Requires \code{by} with at least two groups.
+#'   With several \code{by} columns, \code{reference} must be supplied as
+#'   one level per \code{by} column, in that order.
 #' @param reference For \code{ard_ae()} with \code{difference = TRUE}, the
-#'   reference treatment group; defaults to the first group.
+#'   reference treatment group; defaults to the first group when \code{by}
+#'   has one column. For several \code{by} columns, supply a character
+#'   vector such as \code{c("Placebo", "F")}; if named, names must match
+#'   \code{by} in order.
 #' @param conf.level Confidence level, strictly between 0 and 1 (default
 #'   0.95). For \code{ard_continuous()}, the level of the two-sided t
 #'   interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
@@ -610,8 +847,8 @@
 #'
 #' With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
 #' \eqn{100(p_1 - p_0)} in percentage points for every row, from the same
-#' counts and population denominators. Its rows have \code{group_level}
-#' \code{"<group> vs <reference>"}, \code{context}
+#' counts and population denominators. The group levels identify the
+#' comparison group (not the reference). These rows have \code{context}
 #' \code{"difference:<row context>"}, and \code{stat_name}
 #' \code{estimate}, \code{conf.low}, \code{conf.high}, and
 #' \code{conf.level}; the \code{stat_label} of \code{estimate} names the
@@ -623,20 +860,19 @@
 #' \code{"design"} and \code{context} \code{"design:group"}, with the
 #' display \code{order}, safety population \code{N} and, with
 #' differences, a \code{reference} flag for each group. Display-order rows
-#' have \code{stat_name} \code{"order"}, missing \code{group_var} and
-#' \code{group_level}, the \code{variable} and \code{context} of each table
+#' have \code{stat_name} \code{"order"}, missing group selectors, the
+#' \code{variable} and \code{context} of each table
 #' row, and the row label in \code{stat_label}. A laboratory shift with no
 #' parameters keeps one order row for the parameter column with
 #' \code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
 #' those with \code{variable} \code{"design"} or \code{stat_name}
 #' \code{"order"}.
 #' @section Result key and row order:
-#' A result is identified by \code{group_var}, \code{group_level},
-#' \code{strata_var}, \code{strata_level}, \code{variable}, \code{context},
+#' A result is identified by all group and stratum pairs,
+#' \code{variable}, \code{context},
 #' and \code{stat_name}; join on these, never on row positions or labels.
-#' Unstratified results have missing values in both stratum fields. A
-#' missing observed stratum has a non-missing \code{strata_var} and a
-#' missing \code{strata_level}, so it is distinct from an unstratified
+#' Unstratified results have no stratum selectors. An observed missing
+#' stratum value retains the stratum name, so it is distinct from an unstratified
 #' result. \code{context} is the category for
 #' categorical results and \code{"variable"} for continuous results. Context
 #' alone is not a key: a category may itself be named \code{"variable"}, and
@@ -644,14 +880,19 @@
 #' \code{stat_name} from missing-count rows that \code{\link{tbl_summary}}
 #' adds for the same variable.
 #'
-#' A row with a non-missing \code{group_var} and a missing
-#' \code{group_level} is an across-group result, such as the test
+#' When \code{by} names several columns, they define joint groups in the
+#' supplied order. Each component name and level occupies its own pair
+#' of columns. Strata use separate pairs: each observed stratum tuple
+#' is an independent analysis partition, not a comparison group.
+#'
+#' A row with group names and all group levels missing can be an
+#' across-group result, such as the test
 #' statistic and p-value that \code{\link{ard_summary}(p = TRUE)} stores
 #' with \code{context} \code{"test"}: it compares all levels of
-#' \code{group_var} rather than describing one of them. Rows with both
-#' missing are ungrouped: layout (order) rows, or results of an analysis
-#' without \code{by}. Treatment comparisons have a \code{group_level} of
-#' the form \code{"<group> vs <reference>"}.
+#' the named grouping variables rather than describing one level tuple.
+#' Rows without group selectors are ungrouped or pooled. In difference
+#' contexts, levels identify the comparison group; the reference is in
+#' the group design rows.
 #'
 #' Rows are ordered by variable, observed stratum, context in display order,
 #' group in level order, then statistic. \code{stat_label} and \code{fmt_fn}
@@ -705,8 +946,9 @@
 #' Supplied categorical denominators are not deduplicated subject counts;
 #' use the dedicated safety builders when the denominator must come from a
 #' subject population.
-#' @returns A data frame with columns \code{group_var}, \code{group_level},
-#' \code{strata_var}, \code{strata_level}, \code{variable},
+#' @returns A data frame with zero or more \code{group1}/\code{group1_level},
+#' \code{group2}/\code{group2_level}, etc. pairs, then zero or more
+#' \code{strata1}/\code{strata1_level}, etc. pairs, followed by \code{variable},
 #' \code{variable_label}, \code{context}, \code{stat_name},
 #' \code{stat_label}, \code{stat_value}, and \code{fmt_fn}.
 #' \code{stat_value} is numeric; every other column is character.
@@ -720,7 +962,7 @@
 #'   \href{https://pharmaverse.github.io/cards/reference/ard_hierarchical.html}{cards hierarchical reference}
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
-#' key <- c("group_level", "context", "stat_name", "stat_value")
+#' key <- c("group1_level", "context", "stat_name", "stat_value")
 #'
 #' head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
 #' head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
@@ -730,7 +972,7 @@
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
 #'   pt = "AEDECOD"
 #' )
-#' any_ae <- subset(ae, context == "ae:any" & !is.na(group_level))
+#' any_ae <- subset(ae, context == "ae:any" & !is.na(group1_level))
 #' any_ae[key]
 #' # QC: any-event n against independently deduplicated subjects
 #' ids <- unique(adae$USUBJID)
@@ -772,7 +1014,7 @@
 #'     by = "arm", variables = "response",
 #'     denom = denom, include_na = include_na
 #'   )
-#'   subset(res, group_level == "A" & context == "Yes",
+#'   subset(res, group1_level == "A" & context == "Yes",
 #'     select = c(stat_name, stat_value)
 #'   )
 #' }
@@ -783,7 +1025,23 @@
 #' @rdname ard
 #' @export
 ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
-                           conf.level = 0.95) {
+                           conf.level = 0.95, strata = NULL) {
+  .ard_check_data(data)
+  joint <- .ard_joint_by(list(data = data), by)
+  groups <- .ard_group_info(joint$frames$data, joint$by)
+  strata_info <- .ard_strata_tuples(data, strata, by, groups)
+  out <- .ard_continuous(data, by, variables, quantile_type, conf.level,
+    joint = joint, groups = groups, strata_info = strata_info)
+  out <- .ard_strata_to_wire(out, joint, length(by), strata_info)
+  if (!nrow(out)) return(.ard_wire_schema(length(by), length(strata)))
+  out
+}
+
+.ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
+                            conf.level = 0.95,
+                            joint = .ard_joint_by(list(data = data), by),
+                            groups = .ard_group_info(joint$frames$data, joint$by),
+                            strata_info = .ard_strata_info(data, NULL, groups)) {
   variables <- .ard_variables(data, variables)
   if (!is.numeric(quantile_type) || length(quantile_type) != 1L ||
     !quantile_type %in% 1:9) {
@@ -791,16 +1049,18 @@ ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
   }
   .ard_check_conf_level(conf.level)
   stat_name <- .ard_continuous_field("name")
-  groups <- .ard_group_info(data, by)
   n_groups <- length(groups$group_level)
+  n_strata <- length(strata_info$levels)
   eligible <- !is.na(groups$index)
-  rows <- split(seq_len(nrow(data)), factor(groups$index, seq_len(n_groups)))
+  use <- which(eligible)
+  cell <- groups$index[use] + n_groups * (strata_info$index[use] - 1L)
+  rows <- split(use, factor(cell, seq_len(n_groups * n_strata)))
   pieces <- lapply(variables, function(variable) {
     x <- .ard_column(data, variable, "variables")
     if (!is.numeric(x)) {
       .ard_stop("`%s` must be numeric for a continuous summary.", variable)
     }
-    if (!n_groups) {
+    if (!n_groups || !n_strata) {
       return(NULL)
     }
     if (any(is.infinite(x) & eligible)) {
@@ -814,10 +1074,13 @@ ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
       numeric(length(stat_name))
     )
     .ard_row(
-      groups$group_var, rep(groups$group_level, each = nrow(stats)),
+      groups$group_var, rep(groups$group_level, each = nrow(stats),
+        times = n_strata),
       variable, variable, "variable", stat_name,
       .ard_continuous_labels(conf.level), stats,
-      .ard_continuous_field("fmt_fn")
+      .ard_continuous_field("fmt_fn"),
+      strata_var = strata_info$variable,
+      strata_level = rep(strata_info$levels, each = nrow(stats) * n_groups)
     )
   })
   do.call(rbind, c(list(.ard_schema()), pieces))
@@ -831,6 +1094,35 @@ ard_categorical <- function(data, by = NULL, variables,
                             denominators = NULL) {
   variables <- .ard_variables(data, variables)
   denom <- match.arg(denom)
+  if (!is.null(denominators) && denom != "column") {
+    .ard_stop("`denom` must be \"column\" when `denominators` are supplied.")
+  }
+  joint <- .ard_joint_by(list(data = data), by)
+  groups <- .ard_group_info(joint$frames$data, joint$by)
+  strata_info <- .ard_strata_tuples(data, strata, by, groups)
+  supplied_N <- NULL
+  if (!is.null(denominators)) {
+    cells <- .ard_category_cells(groups, strata_info, variables)
+    cells <- .ard_strata_to_wire(cells, joint, length(by), strata_info)
+    supplied_N <- .ard_match_denominators(denominators, cells)
+  }
+  out <- .ard_categorical(data, by, variables, denom, include_na,
+    joint = joint, groups = groups, strata_info = strata_info,
+    supplied_N = supplied_N)
+  out <- .ard_strata_to_wire(out, joint, length(by), strata_info)
+  if (!nrow(out)) return(.ard_wire_schema(length(by), length(strata)))
+  out
+}
+
+.ard_categorical <- function(data, by = NULL, variables,
+                             denom = c("column", "row", "all"),
+                             include_na = FALSE, strata = NULL,
+                             joint = .ard_joint_by(list(data = data), by),
+                             groups = .ard_group_info(joint$frames$data, joint$by),
+                             strata_info = .ard_strata_info(data, strata, groups),
+                             supplied_N = NULL) {
+  variables <- .ard_variables(data, variables)
+  denom <- match.arg(denom)
   if (!is.logical(include_na) || length(include_na) != 1L ||
     is.na(include_na)) {
     .ard_stop("`include_na` must be TRUE or FALSE.")
@@ -840,32 +1132,21 @@ ard_categorical <- function(data, by = NULL, variables,
       !nzchar(strata) || !strata %in% names(data))) {
     .ard_stop("`strata` must be NULL or name one column in `data`.")
   }
-  if (!is.null(strata) && identical(strata, by)) {
+  if (!is.null(strata) && strata %in% by) {
     .ard_stop("`strata` and `by` must identify different columns.")
   }
-  if (!is.null(denominators) && denom != "column") {
-    .ard_stop(
-      "`denom` must be \"column\" when `denominators` are supplied."
-    )
-  }
-  groups <- .ard_group_info(data, by)
-  strata_info <- .ard_strata_info(data, strata, groups)
   n_groups <- length(groups$group_level)
   n_strata <- length(strata_info$levels)
-  cells <- .ard_category_cells(groups, strata_info, variables)
-  supplied_N <- if (is.null(denominators)) {
-    NULL
-  } else {
-    .ard_match_denominators(denominators, cells)
-  }
   n_cells_per_variable <- n_groups * n_strata
   pieces <- lapply(variables, function(variable) {
     x <- .ard_column(data, variable, "variables")
     levels <- .ard_levels(x)
-    index <- match(as.character(x), levels)
-    if (include_na && any(is.na(x) & !is.na(groups$index))) {
+    text <- as.character(x)
+    missing <- is.na(text)
+    index <- match(text, levels)
+    if (include_na && any(missing & !is.na(groups$index))) {
       levels <- c(levels, .ard_missing_context(levels))
-      index[is.na(x)] <- length(levels)
+      index[missing] <- length(levels)
     }
     n_levels <- length(levels)
     if (!n_groups || !n_strata || !n_levels) return(.ard_schema())
@@ -880,7 +1161,6 @@ ard_categorical <- function(data, by = NULL, variables,
           row = rep(colSums(counts), each = n_groups),
           all = rep.int(sum(counts), length(counts))
         )
-        cell_N <- rowSums(counts)
       } else {
         first <- (match(variable, variables) - 1L) * n_cells_per_variable +
           (s - 1L) * n_groups + 1L
@@ -1210,6 +1490,14 @@ ard_ae <- function(data, population, by = NULL, subject, soc, pt,
   }
   sort <- match.arg(sort)
   method <- match.arg(method)
+  if (difference && length(by) > 1L && is.null(reference)) {
+    .ard_stop("With several `by` columns, `difference = TRUE` needs an explicit `reference` vector in `by` order.")
+  }
+  joint <- .ard_joint_by(list(population = population, data = data), by)
+  if (difference) reference <- .ard_joint_reference(reference, joint)
+  population <- joint$frames$population
+  data <- joint$frames$data
+  by <- joint$by
   built <- .ard_ae(data, by, subject, soc, pt, population, sort, grade)
   rows <- built$rows
   groups <- built$groups
@@ -1233,12 +1521,12 @@ ard_ae <- function(data, population, by = NULL, subject, soc, pt,
       if (is.null(by)) NA_character_ else by, groups, NULL, reference,
       conf.level, method)$ard
   }
-  rbind(
+  .ard_to_wire(rbind(
     built$ard, contrasts,
     .ard_design_groups(by, groups$levels, groups$n,
       reference = if (difference) reference),
     .ard_design_order(rows$variable, labels, rows$context, rows$label)
-  )
+  ), joint)
 }
 
 #' Resolve a named or custom post-baseline selection rule.
@@ -1440,6 +1728,10 @@ ard_lab_shift <- function(data, population, by = NULL, subject, parameter,
   if (is.null(categories) && is.null(breaks)) {
     categories <- .ard_lab_categories(data, baseline, post_baseline)
   }
+  joint <- .ard_joint_by(list(population = population, data = data), by)
+  population <- joint$frames$population
+  data <- joint$frames$data
+  by <- joint$by
   built <- .ard_lab_shift(
     data, population, by, subject, parameter, baseline,
     post_baseline, breaks, categories, post_rule
@@ -1453,11 +1745,11 @@ ard_lab_shift <- function(data, population, by = NULL, subject, parameter,
     .ard_design_order(parameter, parameter, .ard_lab_empty_context,
       "No parameters to summarize")
   }
-  rbind(
+  .ard_to_wire(rbind(
     built$ard,
     .ard_design_groups(by, built$groups$levels, built$groups$n),
     order
-  )
+  ), joint)
 }
 
 .ard_lab_empty_context <- "lab:empty"

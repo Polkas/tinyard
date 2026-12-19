@@ -28,9 +28,8 @@
 #' @returns A data frame with one row per displayed result value: \code{row}
 #'   (row index in \code{x$table_body}), \code{column} (display column ID,
 #'   a column name of \code{x$table_body}), the ARD result keys
-#'   \code{group_var}, \code{group_level}, \code{strata_var},
-#'   \code{strata_level}, \code{variable}, \code{context}, and
-#'   \code{stat_name}, and the unrounded \code{stat_value}. Rows are in
+#'   (all group and stratum pairs, \code{variable}, \code{context}, and
+#'   \code{stat_name}), and the unrounded \code{stat_value}. Rows are in
 #'   display column order, then display row order.
 #' @examples
 #' tab <- ard_summary(adsl[c("TRT01A", "AGE", "SEX")], by = "TRT01A") |>
@@ -46,13 +45,15 @@
 #' @export
 trace_ard <- function(x) {
   .tlg_assert(x, check_state = FALSE)
+  .tlg_assert_current_ard(x)
   map <- x@state[["ard_cells"]]
   if (is.null(map)) {
     .ard_stop("`x` has no cell map; rebuild it with a tinyard table function.")
   }
   map <- map[order(match(map$column, names(x@table_body)), map$row), ,
     drop = FALSE]
-  map$stat_value <- x@ard$stat_value[match(.ard_keys(map), .ard_keys(x@ard))]
+  map$stat_value <- x@ard$stat_value[
+    match(.ard_wire_keys(map), .ard_wire_keys(x@ard))]
   rownames(map) <- NULL
   map
 }

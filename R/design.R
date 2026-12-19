@@ -217,7 +217,7 @@
   if (!is.data.frame(ard)) {
     .ard_stop("`ard` must be an ARD data frame; %s.", hint)
   }
-  ard <- .ard_restore_types(ard)
+  ard <- .ard_for_engine(ard, producer)
   if (!identical(names(ard), names(.ard_schema()))) {
     .ard_stop("`ard` is not an ARD (raw data?); %s. Problem: %s", hint,
       .ard_columns_problem(names(ard), names(.ard_schema())))
@@ -265,14 +265,11 @@
 #' the stored reference of the row's stratum (blank in the reference
 #' column), and `"none"` leaves every cell blank (headings). `groups` is
 #' `.ard_design_group_info()` output; a group absent from a stratum is
-#' blank. `comparison(level, reference)` gives the comparison
-#' `group_level`. Display column IDs are the group levels in design order.
+#' blank. Comparisons use the non-reference arm as their key. Display
+#' column IDs are the group levels in design order.
 #' Returns a `cells` data frame for `tbl_from_ard()`.
 #' @noRd
-.tbl_arm_cells <- function(rows, kind, groups,
-                           comparison = function(level, reference) {
-                             paste(level, "vs", reference)
-                           }) {
+.tbl_arm_cells <- function(rows, kind, groups) {
   stopifnot(length(kind) == nrow(rows),
     all(kind %in% c("arm", "comparison", "none")))
   stratum <- function(x) {
@@ -296,7 +293,7 @@
       if (length(reference) != 1L) {
         .ard_stop("`ard` needs one stored reference group per stratum.")
       }
-      level[i] <- comparison(column[i], reference)
+      level[i] <- column[i]
     }
   }
   blank <- is.na(level)
@@ -306,6 +303,69 @@
 }
 
 .ard_design_strata_context <- "design:strata"
+
+#' Nest joint group headers under spanners named by the leading components.
+#'
+#' A display column whose mapped cells all come from one joint group with
+#' component metadata is shown under a spanner
+#' with the leading component values; a header that starts with the joint
+#' working key keeps the rest of its text after the last component value.
+#' Tables that already have spanners are left unchanged.
+#' @noRd
+.tlg_by_spanners <- function(meta, map, ard) {
+  info <- .ard_design_by_info(ard)
+  if (!nrow(info) || length(meta$spanners) || is.null(map)) return(meta)
+  ids <- setdiff(names(meta$headers), "label")
+  prefix <- parent <- last <- level <- rep(NA_character_, length(ids))
+  info_key <- .ard_key_fields(info, c("group_var", "group_level"))
+  for (j in seq_along(ids)) {
+    use <- map[map$column == ids[[j]], , drop = FALSE]
+    keys <- unique(.ard_key_fields(use, c("group_var", "group_level")))
+    if (length(keys) != 1L) next
+    parts <- info[info_key == keys, , drop = FALSE]
+    if (nrow(parts) < 2L) next
+    parts <- parts[order(parts$position), , drop = FALSE]
+    m <- nrow(parts)
+    prefix[[j]] <- .ard_tuple_label(parts$value[-m])
+    parent[[j]] <- paste0(.ard_key_part(parts$value[-m]), collapse = "")
+    last[[j]] <- parts$value[[m]]
+    level[[j]] <- use$group_level[[1L]]
+  }
+  grouped <- which(!is.na(prefix))
+  if (!length(grouped)) return(meta)
+  runs <- cumsum(c(TRUE, diff(grouped) != 1L |
+    parent[grouped][-1L] != parent[grouped][-length(grouped)]))
+  labels <- prefix[grouped][!duplicated(runs)]
+  labels[!nzchar(labels)] <- '""'
+  labels <- make.unique(labels)
+  meta$spanners <- stats::setNames(
+    unname(split(ids[grouped], runs)), labels)
+  for (j in grouped) {
+    header <- meta$headers[[ids[[j]]]]
+    if (startsWith(header, level[[j]])) {
+      leaf <- if (nzchar(last[[j]])) last[[j]] else '""'
+      meta$headers[[ids[[j]]]] <- paste0(leaf,
+        substring(header, nchar(level[[j]]) + 1L))
+    }
+
+  }
+  meta
+}
+
+.ard_group_label <- function(ard, by, level, quote = TRUE) {
+  info <- .ard_design_by_info(ard)
+  parts <- info$value[info$group_var %in% by & info$group_level %in% level]
+  if (!length(parts)) return(level)
+  if (quote) .ard_tuple_label(parts) else paste(parts, collapse = .ard_by_sep)
+}
+
+.ard_tuple_label <- function(parts) {
+  if (length(parts) > 1L &&
+    any(grepl(.ard_by_sep, parts, fixed = TRUE) | !nzchar(parts))) {
+    return(paste(encodeString(parts, quote = '"'), collapse = .ard_by_sep))
+  }
+  paste(parts, collapse = .ard_by_sep)
+}
 
 #' Build design rows giving the display order of strata.
 #' @noRd

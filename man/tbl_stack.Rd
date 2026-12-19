@@ -23,13 +23,15 @@ in a single RTF file.
 \details{
 All tables must have the same display column IDs, column \code{Ns},
 column headers, and spanning headers; otherwise \code{tbl_stack()} stops
-and names the first incompatible table. Display rows and \code{$ard} rows
+and names the first incompatible table. Tables cannot assign different
+levels of the same grouping columns to a shared
+display column when both inputs map it to a single group.
+Display rows and \code{$ard} rows
 are concatenated in input order. Alignments come from the first table,
 with columns in its order. Titles and footnotes are the union of all
 tables, in order of first appearance.
 
-Every ARD result key (\code{group_var}, \code{group_level},
-\code{strata_var}, \code{strata_level}, \code{variable}, \code{context},
+Every ARD result key (all group and stratum pairs, \code{variable}, \code{context},
 \code{stat_name}) must remain unique, so stacking two tables that report
 the same result, such as the same variable summarized twice by the same
 groups and strata, is an error. Keys are not renamed: they identify the

@@ -32,12 +32,17 @@ expect_true(methods::is(bound, "tinytable"))
 expect_equal(nrow(bound), length(rows) + nrow(plain))
 expect_true(grepl("Active vs Placebo", render(bound, "html"), fixed = TRUE))
 
+spanned <- tbl_summary(ard_summary(data.frame(
+  arm = "Trial\nArm", site = c("A", "B"), age = c(42, 43)
+), by = c("arm", "site"), variables = "age"))
+expect_true(grepl("Trial<br>Arm", render(as_tinytable(spanned), "html"), fixed = TRUE))
+
 # The summary ARD matches the ARD recomputed from the raw data.
 ref <- rbind(
   ard_categorical(trial, "arm", "sex"),
   ard_continuous(trial, "arm", "base")
 )
-keys <- c("group_level", "variable", "context", "stat_name")
+keys <- c("group1", "group1_level", "variable", "context", "stat_name")
 hit <- merge(ref, tab$ard, by = keys, suffixes = c(".ref", ".tab"))
 expect_equal(nrow(hit), nrow(ref))
 expect_equal(hit$stat_value.tab, hit$stat_value.ref)

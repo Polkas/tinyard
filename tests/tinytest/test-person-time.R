@@ -1,23 +1,32 @@
 pt_value <- function(x, arm, stat) {
-  x$stat_value[x$context == "person_time" & x$group_level == arm &
+  level <- if ("group1_level" %in% names(x)) x$group1_level else
+    rep(NA_character_, nrow(x))
+  x$stat_value[x$context == "person_time" & level %in% arm &
     x$stat_name == stat]
 }
-expect_pt_schema <- function(x) {
+
+label_pop <- data.frame(id = 1:3, arm = factor(c("", "Z", "result_2"),
+  levels = c("", "Z", "result_2")), time = 1:3)
+label_ard <- ard_person_time(label_pop, label_pop, by = "arm", subject = "id",
+  follow_up = "time", follow_up_unit = "days")
+label_table <- tbl_person_time(label_ard, column_labels = c(result_2 = "Second"))
+expect_identical(unname(label_table$meta$headers[-1L]), c("", "Second", "result_2"))
+expect_identical(trace_ard(label_table)$group1_level[1L], "")
+expect_pt_schema <- function(x, grouped = TRUE) {
+  groups <- if (grouped) c("group1", "group1_level") else character()
   expect_identical(names(x), c(
-    "group_var", "group_level", "strata_var", "strata_level", "variable",
+    groups, "variable",
     "variable_label", "context", "stat_name", "stat_label", "stat_value",
     "fmt_fn"
   ))
   expect_identical(
     unname(vapply(x, typeof, "")),
-    c(rep("character", 9L), "double", "character")
+    c(rep("character", length(groups) + 5L), "double", "character")
   )
-  expect_true(all(is.na(x$strata_var)))
-  expect_true(all(is.na(x$strata_level)))
-  expect_identical(anyDuplicated(x[c(
-    "group_var", "group_level", "strata_var", "strata_level",
+  expect_identical(anyDuplicated(x[intersect(c(
+    groups,
     "variable", "context", "stat_name"
-  )]), 0L)
+  ), names(x))]), 0L)
   expect_false(anyNA(x[c("variable", "context", "stat_name")]))
 }
 
@@ -42,14 +51,14 @@ expect_identical(unique(results$stat_name), c(
   "events", "subjects_with_event", "N", "person_time", "rate",
   "rate_ci_low", "rate_ci_high", "conf.level"
 ))
-expect_identical(unique(results$group_level), levels(pop$arm))
+expect_identical(unique(results$group1_level), levels(pop$arm))
 expect_identical(results$variable, rep("event", nrow(results)))
 expect_identical(pt_value(res, "A", "conf.level"), 0.95)
 # Layout rows: group order and population N in factor-level order, no
 # reference group.
 design <- res[res$context == "design:group", ]
 expect_identical(nrow(results) + nrow(design), nrow(res))
-expect_identical(unique(design$group_level), levels(pop$arm))
+expect_identical(unique(design$group1_level), levels(pop$arm))
 expect_identical(unique(design$stat_name), c("order", "N"))
 expect_identical(design$stat_value[design$stat_name == "N"], c(2, 1, 1, 0))
 expect_identical(pt_value(res, "A", "events"), 2)
@@ -104,8 +113,8 @@ days <- ard_person_time(
   data.frame(id = character()), pop[pop$arm == "A", ],
   subject = "id", follow_up = "time", follow_up_unit = "days"
 )
-expect_identical(pt_value(days, "Overall", "events"), 0)
-expect_identical(pt_value(days, "Overall", "rate"), 0)
+expect_identical(pt_value(days, NA_character_, "events"), 0)
+expect_identical(pt_value(days, NA_character_, "rate"), 0)
 expect_true(any(grepl("per person-days", days$stat_label)))
 scaled <- ard_person_time(ev, pop, by = "arm", subject = "id",
   follow_up = "time", follow_up_unit = "days", rate_multiplier = 10,
@@ -117,13 +126,13 @@ expect_true(any(grepl("per 10 person-days", scaled$stat_label)))
 # Unstratified rate uses the whole supplied population.
 overall <- ard_person_time(ev, pop, subject = "id", follow_up = "time",
   follow_up_unit = "years")
-expect_identical(unique(overall$group_var), NA_character_)
+expect_false(any(grepl("^group", names(overall))))
+expect_pt_schema(overall, grouped = FALSE)
 expect_identical(pt_value(scaled, "A", "conf.level"), 0.9)
-expect_identical(unique(overall$group_level), "Overall")
-expect_identical(pt_value(overall, "Overall", "events"), 3)
-expect_identical(pt_value(overall, "Overall", "subjects_with_event"), 2)
-expect_identical(pt_value(overall, "Overall", "N"), 4)
-expect_identical(pt_value(overall, "Overall", "person_time"), 10)
+expect_identical(pt_value(overall, NA_character_, "events"), 3)
+expect_identical(pt_value(overall, NA_character_, "subjects_with_event"), 2)
+expect_identical(pt_value(overall, NA_character_, "N"), 4)
+expect_identical(pt_value(overall, NA_character_, "person_time"), 10)
 
 # Empty input population is a valid zero-row result for a grouped analysis.
 empty <- ard_person_time(
@@ -166,3 +175,62 @@ expect_error(ard_person_time(one_event, extreme, by = "arm",
   subject = "id", follow_up = "time", follow_up_unit = "days",
   rate_multiplier = .Machine$double.xmax),
   "The `rate_ci_high` is not finite for group `Extreme`")
+
+# Multiple by columns are one joint comparison grouping. Declared factor
+# levels retain empty combinations; population rows set N and exposure.
+joint_pop <- data.frame(
+  id = 1:4,
+  arm = factor(c("A", "A", "B", "B"), levels = c("B", "A")),
+  site = factor(c("West", "West", "East", "West"),
+    levels = c("East", "West")),
+  time = c(1, 2, 3, 4)
+)
+joint_events <- data.frame(
+  id = c(1L, 1L, 3L, 4L),
+  arm = factor(c("A", "A", "B", "B"), levels = levels(joint_pop$arm)),
+  site = factor(c("West", "West", "East", "West"),
+    levels = levels(joint_pop$site))
+)
+joint <- ard_person_time(joint_events, joint_pop, by = c("arm", "site"),
+  subject = "id", follow_up = "time", follow_up_unit = "days")
+joint_rows <- function(x, stat) {
+  subset(x, context == "person_time" & stat_name == stat)
+}
+joint_n <- joint_rows(joint, "N")
+expect_identical(joint_n$group1, rep("arm", 4L))
+expect_identical(joint_n$group2, rep("site", 4L))
+expect_identical(joint_n$group1_level, c("B", "B", "A", "A"))
+expect_identical(joint_n$group2_level, c("East", "West", "East", "West"))
+expect_identical(joint_n$stat_value, c(1, 1, 0, 2))
+expect_identical(joint_rows(joint, "person_time")$stat_value, c(3, 4, 0, 3))
+expect_identical(joint_rows(joint, "events")$stat_value, c(1, 1, 0, 2))
+expect_identical(joint_rows(joint, "subjects_with_event")$stat_value, c(1, 1, 0, 1))
+expect_false(any(joint$context == "design:by"))
+
+# Character components contribute only combinations observed in population,
+# and are ordered deterministically rather than by input row order.
+character_pop <- data.frame(
+  id = c("x", "y"), arm = c("B", "A"), site = c("z", "a"),
+  time = c(2, 1)
+)
+character_joint <- ard_person_time(data.frame(id = character()),
+  character_pop, by = c("arm", "site"), subject = "id",
+  follow_up = "time", follow_up_unit = "days")
+character_n <- joint_rows(character_joint, "N")
+expect_identical(character_n$group1_level, c("A", "B"))
+expect_identical(character_n$group2_level, c("a", "z"))
+expect_identical(character_n$stat_value, c(1, 1))
+
+# Event records with supplied joint grouping columns must match the subject's
+# population assignment; partial component columns are rejected.
+bad_joint_events <- joint_events
+bad_joint_events$arm[[1L]] <- "B"
+expect_error(ard_person_time(bad_joint_events, joint_pop,
+  by = c("arm", "site"), subject = "id", follow_up = "time",
+  follow_up_unit = "days"), "must agree")
+expect_error(ard_person_time(data.frame(id = 1L, arm = "B"), joint_pop,
+  by = c("arm", "site"), subject = "id", follow_up = "time",
+  follow_up_unit = "days"), "All `by` columns must be present")
+expect_error(ard_person_time(joint_events, joint_pop,
+  by = c("arm", "arm"), subject = "id", follow_up = "time",
+  follow_up_unit = "days"), "distinct columns")

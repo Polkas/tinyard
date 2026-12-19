@@ -1,7 +1,6 @@
 production <- ard_continuous(data.frame(x = c(1, 2, 6)), variables = "x")
 reference <- production[c(
-  "group_var", "group_level", "strata_var", "strata_level", "variable",
-  "context", "stat_name", "stat_value"
+  "variable", "context", "stat_name", "stat_value"
 )]
 clean <- compare_ard(production, reference[rev(seq_len(nrow(reference))), ])
 expect_true(all(vapply(clean[1:3], nrow, integer(1)) == 0L))
@@ -23,10 +22,10 @@ strict <- compare_ard(actual, reference, tolerance = 0)
 expect_true(setequal(strict$changed$stat_name, c("mean", "min")))
 
 edge <- data.frame(
-  group_var = c(NA, "NA", rep("arm", 5L)),
-  group_level = c(rep("Overall", 5L), "A\rb", "A"),
-  strata_var = c(rep(NA_character_, 5L), "site", "site"),
-  strata_level = c(rep(NA_character_, 5L), NA_character_, "North"),
+  group1 = c(NA, "NA", rep("arm", 5L)),
+  group1_level = c(NA, rep("Overall", 4L), "A\rb", "A"),
+  strata1 = c(rep(NA_character_, 5L), "site", "site"),
+  strata1_level = c(rep(NA_character_, 5L), NA_character_, "North"),
   variable = c(rep("x", 5L), "c", "b\rc"), context = "variable",
   stat_name = c("n", "n", "missing", "infinite", "undefined", "p", "p"),
   stat_value = c(1, 2, NA_real_, Inf, NaN, 3, 4)
@@ -35,7 +34,7 @@ qc <- edge[nrow(edge):1L, ]
 expect_identical(nrow(compare_ard(edge, qc)$changed), 0L)
 qc$stat_value[qc$stat_name == "undefined"] <- NA_real_
 qc$stat_value[qc$stat_name == "infinite"] <- -Inf
-qc$stat_value[qc$group_var %in% "NA"] <- 1
+qc$stat_value[qc$group1 %in% "NA"] <- 1
 expect_identical(
   compare_ard(edge, qc)$changed$stat_name, c("n", "infinite", "undefined")
 )
@@ -48,9 +47,11 @@ expect_error(compare_ard(edge, transform(qc, variable = NA_character_)),
   "must not be missing"
 )
 bad_strata <- edge
-bad_strata$strata_level[1L] <- "North"
-expect_error(compare_ard(bad_strata, qc), "strata_var and strata_level")
-expect_error(compare_ard(edge, qc[-1L]), "missing required columns")
+bad_strata$strata1_level[1L] <- "North"
+expect_error(compare_ard(bad_strata, qc), "invalid.*strata1")
+expect_error(compare_ard(edge, qc[-1L]), "Invalid `expected`")
+expect_error(compare_ard(edge, qc[names(qc) != "context"]),
+  "missing required columns: context")
 expect_error(compare_ard(edge, qc, tolerance = -1), "nonnegative")
 
 # difference column, ok flag, and relative tolerance
@@ -71,9 +72,10 @@ expect_identical(names(compare_ard(edge, qc)$changed),
 
 # CSV readers return all-missing text columns as logical NA.
 csv_like <- reference
-csv_like$group_var <- NA
-csv_like$strata_var <- NA
-csv_like$strata_level <- NA
+csv_like$group1 <- NA
+csv_like$group1_level <- NA
+csv_like$strata1 <- NA
+csv_like$strata1_level <- NA
 expect_true(compare_ard(csv_like, reference)$ok)
 csv_like$stat_value <- NA
 expect_identical(nrow(compare_ard(csv_like, reference)$changed),
@@ -83,6 +85,35 @@ expect_error(compare_ard(transform(reference, variable = 1), reference),
 expect_error(compare_ard(transform(reference, stat_value = "1"), reference),
   "numeric stat_value vector, not character")
 
+# Compare across widths, retaining both selectors in the output. A missing
+# level in a named stratum is not the same as an absent stratum.
+base <- reference[1L, ]
+joint <- cbind(group1 = "arm", group1_level = "A",
+  group2 = "sex", group2_level = "F", base)
+site <- cbind(strata1 = "site", strata1_level = NA_character_, base)
+both <- cbind(group1 = "arm", group1_level = "A",
+  group2 = "sex", group2_level = "F",
+  strata1 = "site", strata1_level = "North",
+  strata2 = "clinic", strata2_level = "NA", base)
+other <- transform(both, group2_level = "M", strata2_level = NA_character_)
+collision <- rbind(both, other, transform(both, strata2_level = NA_character_))
+expect_true(compare_ard(collision, collision[3:1, ])$ok)
+mixed <- compare_ard(joint, site)
+expect_identical(mixed$missing$strata1, "site")
+expect_identical(mixed$missing$group2, NA_character_)
+expect_identical(mixed$extra$group2_level, "F")
+expect_identical(mixed$extra$strata1, NA_character_)
+expect_identical(compare_ard(both, joint)$extra$strata2_level, "NA")
+expect_false(compare_ard(base, site)$ok)
+expect_true(compare_ard(cbind(group1 = NA_character_, group1_level = NA_character_,
+  base), base)$ok)
+expect_true(compare_ard(base[0L, ], both[0L, ])$ok)
+expect_error(compare_ard(both, both[names(both) != "strata2_level"]),
+  "Invalid `expected`")
+expect_error(compare_ard(joint, joint[-(1:2)]), "Invalid `expected`")
+expect_error(compare_ard(base, transform(base, group_var = "arm")),
+  "legacy ARD selectors")
+
 # A table object gets a hint; its $ard has no layout rows.
 qc_tab <- tbl_summary(ard_summary(adsl, by = "TRT01A", variables = "AGE"))
 expect_error(compare_ard(qc_tab, reference), "pass `x\\$ard`")
@@ -90,10 +121,21 @@ full <- ard_summary(adsl, by = "TRT01A", variables = "AGE")
 layout <- compare_ard(qc_tab$ard, full)
 expect_true(nrow(layout$missing) > 0L)
 is_layout <- function(x) {
-  x$variable == "design" | (is.na(x$group_var) & is.na(x$group_level) &
+  x$variable == "design" | (is.na(x$group1) & is.na(x$group1_level) &
     x$stat_name %in% c("order", "continuous"))
 }
 expect_true(all(is_layout(layout$missing)))
 expect_true(compare_ard(qc_tab$ard, full[!is_layout(full), ])$ok)
+
+contrast_data <- data.frame(arm = rep(c("A", "B", "C"), each = 3L),
+  x = c(1, 3, 4, 1, 3, 4, 11, 13, 14))
+contrast_ard <- function(ref) {
+  ard <- ard_summary(contrast_data, "arm", "x", difference = TRUE, reference = ref)
+  subset(ard, (group1_level == "C" & context == "difference") |
+    (context == "design:group" & stat_name == "reference"))
+}
+contrast_check <- compare_ard(contrast_ard("A"), contrast_ard("B"), tolerance = 0)
+expect_false(contrast_check$ok)
+expect_identical(unique(contrast_check$changed$stat_name), "reference")
 expect_error(compare_ard(rbind(edge, edge[1L, ]), qc),
-  "1 duplicated, including \\(group_var = NA, group_level = \"Overall\"")
+  "must be unique.*group1 = NA, group1_level = NA")

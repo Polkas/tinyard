@@ -46,7 +46,7 @@ bad_ard$stat_value <- as.character(bad_ard$stat_value)
 expect_error(new_tlg(body, bad_ard, meta), "numeric stat_value")
 expect_error(
   new_tlg(body, ard[, rev(names(ard))], meta),
-  "ordered columns group_var"
+  "ordered columns group1"
 )
 bad_ard <- ard
 bad_ard$stat_value <- matrix(ard$stat_value, ncol = 1L)
@@ -60,8 +60,8 @@ bad_ard <- ard
 bad_ard$context <- matrix(ard$context, ncol = 1L)
 expect_error(new_tlg(body, bad_ard, meta), "must be character vectors")
 bad_ard <- ard
-bad_ard$strata_level[1L] <- "North"
-expect_error(new_tlg(body, bad_ard, meta), "strata_var and strata_level")
+bad_ard$group1[1L] <- NA_character_
+expect_error(new_tlg(body, bad_ard, meta), "invalid name/level selectors in group1")
 for (column in c("variable", "context", "stat_name")) {
   bad_ard <- ard
   bad_ard[[column]][1L] <- NA_character_
@@ -81,15 +81,17 @@ expect_error(
 )
 
 # A real arm can be called Overall, and response labels are not reserved.
-# Pooled and test results legitimately omit different grouping fields.
+# Pooled results omit both selectors; tests name the factor but not a level.
 grouped <- tbl_summary(ard_summary(data.frame(
   ARM = rep(c("Overall", "B"), each = 4L),
   RESPONSE = c("", "variable", "test", NA, "", "variable", "test", "test")
 ), by = "ARM", overall = TRUE, n = TRUE, p = TRUE))
 expect_true(methods::validObject(grouped))
 g <- grouped$ard
-expect_true(any(is.na(g$group_var) & g$group_level == "Overall", na.rm = TRUE))
-expect_true(any(is.na(g$group_level) & g$stat_name == "p.value"))
+expect_true(any(is.na(g$group1) & is.na(g$group1_level) & g$stat_name == "n"))
+expect_true(any(g$group1 %in% "ARM" & g$group1_level %in% "Overall"))
+expect_true(any(g$group1 %in% "ARM" & is.na(g$group1_level) &
+  g$stat_name == "p.value"))
 expect_true(any(g$context == ""))
 
 bad_body <- body

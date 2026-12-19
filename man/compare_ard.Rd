@@ -7,13 +7,12 @@
 compare_ard(actual, expected, tolerance = 1e-10, relative = FALSE)
 }
 \arguments{
-\item{actual, expected}{Data frames containing the seven character key
-columns (\code{group_var}, \code{group_level}, \code{strata_var},
-\code{strata_level}, \code{variable}, \code{context}, and
-\code{stat_name}) and numeric \code{stat_value}. Keys must be unique.
-\code{strata_var} and \code{strata_level} are both missing for
-unstratified results; \code{strata_level} may be missing for an
-observed missing stratum when \code{strata_var} is present.
+\item{actual, expected}{Data frames containing the character key columns
+(numbered group and stratum name/level pairs, \code{variable},
+\code{context}, and \code{stat_name}) and numeric \code{stat_value}.
+Keys must be unique. Shorter group and stratum tuples are padded with
+missing pairs. A supplied selector name may have a missing level;
+this is distinct from an absent selector.
 \code{variable}, \code{context}, and \code{stat_name} cannot be missing.
 Key columns that are entirely missing logical vectors, as CSV readers
 return for empty text columns, are treated as missing character keys.
@@ -53,10 +52,13 @@ Missing key components are distinct from literal strings such as
   Comparing one with the other reports the layout rows as \code{missing}
   or \code{extra}; compare two full ARDs or two \code{$ard} slots, or
   drop the layout rows first: rows with \code{variable} \code{"design"}
-  and ungrouped rows (missing \code{group_var} and \code{group_level})
+  and ungrouped rows (no populated group pairs)
   with \code{stat_name} \code{"order"} or \code{"continuous"}. A
   base-R reference usually covers only some results, so subset the
   production ARD to those results.
+  For contrasts, retain the design rows identifying the reference group
+  or verify the reference separately. The result key identifies only the
+  comparison group; results-only comparisons cannot verify the reference.
 
   Only \code{stat_value} is compared. \code{stat_label} and \code{fmt_fn}
   are display hints: for example \code{fmt_fn = "percent"} means "format

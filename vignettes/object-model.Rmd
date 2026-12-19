@@ -22,16 +22,19 @@ tinyard separates computing results from displaying them:
 | `ard_ancova()` | `tbl_ancova()` |
 | `ard_model()` | `tbl_model()` |
 | `ard_person_time()` | `tbl_person_time()` |
-| your own results | `tbl_from_ard()` |
+| `ard_custom()` (reshape your own results) | `tbl_from_ard()` |
 
 Tables never read raw data, and they never compute statistics.
 
 ## The ARD: results and layout rows
 
-An ARD is a plain data frame with one row per unrounded number. Each row is
-identified by its group (`group_var`, `group_level`), stratum
-(`strata_var`, `strata_level`), `variable`, `context`, and `stat_name`;
-the number is in `stat_value`.
+An ARD is a plain data frame with one row per unrounded number. Its columns
+are zero or more `groupN`/`groupN_level` pairs, then zero or more
+`strataN`/`strataN_level` pairs (each numbered from 1), then `variable`,
+`variable_label`, `context`, `stat_name`, `stat_label`, `stat_value`, and
+`fmt_fn`. All selector pairs plus `variable`, `context`, and `stat_name`
+identify the row. `stat_value` is numeric; the other columns are
+character. Labels and formatting hints are not part of the key.
 
 ```{r}
 library(tinyard)
@@ -42,7 +45,7 @@ ard <- ard_summary(adsl,
 )
 results <- ard$variable != "design" &
   !ard$stat_name %in% c("order", "continuous")
-head(ard[results, c("group_level", "variable", "context", "stat_name",
+head(ard[results, c("group1_level", "variable", "context", "stat_name",
   "stat_value")])
 ```
 
@@ -53,7 +56,7 @@ order of the category rows (`stat_name == "order"`). The display labels are
 in `stat_label`.
 
 ```{r}
-ard[!results, c("group_level", "variable", "context", "stat_name",
+ard[!results, c("group1_level", "variable", "context", "stat_name",
   "stat_label", "stat_value")]
 ```
 

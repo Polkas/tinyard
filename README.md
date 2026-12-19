@@ -19,8 +19,7 @@ integrated with `tinytable`. It is not a drop-in replacement for their broader
 feature sets.
 
 Vincent Arel-Bundock, author of `tinytable`, has expressed enthusiasm for
-`tinyard` and described it as an important project. This is a personal
-message of encouragement, not a formal endorsement or shared maintenance.
+`tinyard` and described it as an important project. This is only a personal message of encouragement.
 
 <details>
 <summary>Play the animated table gallery</summary>
@@ -116,16 +115,36 @@ The ARD is a plain data frame, not a `cards` or `cardx` object.
 | `ard_model()` | `tbl_model()` | Coefficients of a fitted `lm()` or logistic `glm()` |
 | `ard_person_time()` | `tbl_person_time()` | Exposure-adjusted event rates with exact Poisson limits |
 
+Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
+defines joint treatment-by-sex groups. For a joint-group contrast, give
+one reference level per `by` column in the same order, for example
+`reference = c("Placebo", "F")`. The descriptive builders
+`ard_continuous()` and `ard_categorical()` also accept one or more `strata`
+columns and summarize each observed stratum tuple separately. Strata do
+not define comparison groups. ANCOVA still supports visit strata through
+`visit`, and the stratum in a `mantelhaen.test` specification configures
+that test only.
+
 The `tbl_*()` functions take only an ARD, never raw data. For any other
 layout, combine `ard_continuous()`, `ard_categorical()`, or your own results
 with `tbl_from_ard()` (see below).
 
 ## Compute once, display many times
 
-Each ARD carries its own layout rows (`variable == "design"` for group order,
-`N`, and reference; `stat_name == "order"` for row and variable order and
-labels), so a saved ARD, as RDS or CSV, is all you need to rebuild the table.
-It contains aggregate results only, no input records.
+The public ARD schema is zero or more `groupN`/`groupN_level` pairs,
+then zero or more `strataN`/`strataN_level` pairs (each numbered from 1),
+then `variable`, `variable_label`, `context`, `stat_name`, `stat_label`,
+`stat_value`, and `fmt_fn`. Values are unrounded numbers in `stat_value`;
+the other columns are character. Pooled rows have all group fields
+missing; across-group tests retain group names with missing levels.
+Contrast rows identify the comparison arm, not a `"treatment vs reference"`
+label.
+
+Table-level ARDs store numeric layout rows for group order, `N`, reference,
+and row and variable order. Save the full ARD as RDS or with
+`write_ard_csv()` to rebuild the table without input records. Legacy CSVs
+with the old fixed selectors are rejected; regenerate them from the original
+analysis.
 
 ```r
 library(tinyard)
@@ -150,17 +169,16 @@ tbl_summary(saved, variables = "AGE",
 )
 
 means <- subset(saved,
-  group_var %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
+  group1 %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
 )
-barplot(means$stat_value, names.arg = means$group_level,
+barplot(means$stat_value, names.arg = means$group1_level,
   ylab = "Mean age (years)"
 )
 
 # QC: reconcile against an independent base-R calculation.
 itt <- adsl[adsl$ITTFL == "Y", ]
 m <- tapply(itt$AGE, itt$TRT01A, mean)
-expected <- data.frame(group_var = "TRT01A", group_level = names(m),
-  strata_var = NA_character_, strata_level = NA_character_,
+expected <- data.frame(group1 = "TRT01A", group1_level = names(m),
   variable = "AGE", context = "variable", stat_name = "mean",
   stat_value = as.vector(m))
 compare_ard(means, expected)  # three empty data frames: no discrepancies
@@ -177,7 +195,8 @@ sharing. See the [ARD and QC guide](https://polkas.github.io/tinyard/articles/ar
 
 The `ard_*()`/`tbl_*()` pairs cover common tables. For every other
 analysis, compute the results yourself (base R or any package), store them
-as a flat numeric ARD, and display them with `tbl_from_ard()`.
+as a flat numeric ARD with `ard_custom()`, and display them with
+`tbl_from_ard()`.
 
 **New to custom ARD?** The [custom analyses vignette](https://polkas.github.io/tinyard/articles/custom-analyses.html#if-you-already-have-calculated-results)
 walks through constructing the data frame and its display layout from
@@ -202,20 +221,15 @@ N <- as.vector(table(pop$TRT01P))
 ci <- binom_interval(n, N, method = "wilson")
 
 # One ARD row per arm and statistic, unrounded; percentages on a 0-100 scale.
-ard <- data.frame(
-  group_var = "TRT01P",
-  group_level = rep(arms, each = 5L),
-  strata_var = NA_character_,
-  strata_level = NA_character_,
-  variable = "CRIT1FL",
+responders <- data.frame(TRT01P = factor(arms, levels = arms), n, N,
+  pct = 100 * ci$estimate, ci_low = 100 * ci$conf.low, ci_high = 100 * ci$conf.high
+)
+ard <- ard_custom(responders, by = "TRT01P", variable = "CRIT1FL",
   variable_label = "ADAS-Cog improvement >= 4 points",
   context = "responder",
-  stat_name = c("n", "N", "pct", "ci_low", "ci_high"),
-  stat_label = "",
-  stat_value = as.vector(
-    rbind(n, N, 100 * ci$estimate, 100 * ci$conf.low, 100 * ci$conf.high)
-  ),
-  fmt_fn = c("integer", "integer", rep("percent", 3L))
+  stats = c("n", "N", "pct", "ci_low", "ci_high"),
+  fmt_fn = c(n = "integer", N = "integer", pct = "percent",
+    ci_low = "percent", ci_high = "percent")
 )
 
 layout <- data.frame(

@@ -4,6 +4,18 @@ stack_data <- data.frame(
   sex = factor(c("F", "M", "F", "M", "M", "F", "F", "M")),
   done = factor(c("Yes", "No", "Yes", "Yes", "Yes", "Yes", "No", "Yes"))
 )
+
+fixed_group_table <- function(levels, variable) {
+  values <- data.frame(arm = "A", sex = factor(c("F", "M"), levels),
+    mean = c(1, 2))
+  ard <- ard_custom(values, by = c("arm", "sex"), variable = variable,
+    stats = "mean")
+  tbl_from_ard(ard, data.frame(variable, label = variable, context = "custom",
+    template = "{mean}"), by = c("arm", "sex"),
+    column_labels = c("First", "Second"))
+}
+expect_error(tbl_stack(fixed_group_table(c("F", "M"), "x"),
+  fixed_group_table(c("M", "F"), "y")), "different group tuple.*result_1")
 demo_ard <- ard_summary(stack_data, by = "arm", variables = c("age", "sex"),
   n = TRUE)
 demo <- tbl_summary(demo_ard, n = FALSE) |>
@@ -108,8 +120,8 @@ expect_identical(
 expect_error(
   tbl_stack(demo, dispo, demo),
   paste(
-    "Tables 1 and 3 both contain the ARD result (group_var = \"arm\",",
-    "group_level = \"A\", strata_var = NA, strata_level = NA,",
+    "Tables 1 and 3 both contain the ARD result (group1 = \"arm\",",
+    "group1_level = \"A\",",
     "variable = \"age\""
   ),
   fixed = TRUE
@@ -122,7 +134,7 @@ na_group[["NA"]] <- "Overall"
 grouped <- tbl_summary(ard_summary(na_group, by = "NA", variables = "age"))
 expect_identical(
   tbl_stack(pooled, grouped)$ard,
-  `rownames<-`(rbind(pooled$ard, grouped$ard), NULL)
+  bind_ard(pooled$ard, grouped$ard)
 )
 
 p_age <- tbl_summary(ard_summary(stack_data, by = "arm", variables = "age",

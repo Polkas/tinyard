@@ -36,6 +36,46 @@ and explicitly selects the ITT population. You can set
 display labels with `label`; otherwise the builder uses each variable's
 `label` attribute when present.
 
+Where an analysis accepts multiple grouping columns, use
+`by = c("TRT01A", "SEX")` for joint treatment-by-sex groups (one group per
+combination). When computing differences from a joint group, give its
+reference levels in `by` order, for example `reference = c("Placebo", "F")`.
+In `ard_continuous()` and `ard_categorical()`, `strata` instead requests
+separate analyses within each observed tuple of one or more strata columns.
+
+For example, the summary table below compares each treatment-by-sex group
+and nests sex under treatment in the headers:
+
+```{r}
+joint_demo_ard <- ard_summary(itt,
+  by = c("TRT01A", "SEX"), variables = c("AGE", "BMIBL")
+)
+joint_demo <- tbl_summary(joint_demo_ard) |>
+  add_title("Age and BMI by treatment and sex")
+joint_demo
+```
+
+In the categorical analysis below, `TRT01A` and `SEX` still define the joint
+groups. Each observed combination of age category and BMI availability
+defines a separate stratum. The ARD keeps those roles in separate pairs:
+
+```{r}
+itt$bmi_recorded <- !is.na(itt$BMIBL)
+race_by_joint_ard <- ard_categorical(itt,
+  by = c("TRT01A", "SEX"), variables = "RACE",
+  strata = c("AGEGR1", "bmi_recorded")
+)
+head(subset(race_by_joint_ard,
+  stat_name == "n" & group1_level == "Placebo" & group2_level == "F",
+  select = c(group1, group1_level, group2, group2_level,
+    strata1, strata1_level, strata2, strata2_level, context, stat_value)
+))
+```
+
+`ard_summary()` supports joint `by` groups but has no general stratification
+argument; the `strata` option inside a `mantelhaen.test` specification
+configures that test only.
+
 Arm headers count all eligible records. Each variable's percentages and
 statistics use its non-missing values, and missing values get their own
 row: one subject has no baseline BMI.
@@ -98,8 +138,11 @@ cognition <- tbl_summary(cognition_ard) |>
 cognition
 
 subset(cognition_ard, context == "difference" & stat_name == "estimate",
-  select = c(group_level, stat_value))
+  select = c(group1_level, stat_value))
 ```
+
+The result key names only the comparison arm. A numeric design row marks
+the reference arm, which `tbl_summary()` uses in the contrast heading.
 
 ### Adjusted analysis with ANCOVA
 
@@ -128,7 +171,7 @@ The ARD keeps the unrounded results, so you can check them against base R:
 fit <- lm(CHG ~ TRT01P + BASE, data = wk8)
 term <- "TRT01PXanomeline High Dose"
 high <- subset(ancova_ard, context == "ancova:difference" &
-  group_level == "Xanomeline High Dose vs Placebo")
+  group1_level == "Xanomeline High Dose")
 high <- setNames(high$stat_value, high$stat_name)
 f_p <- subset(ancova_ard, context == "ancova:test" &
   stat_name == "p.value")$stat_value
@@ -144,7 +187,8 @@ stopifnot(
 
 As an observed-case sensitivity analysis, use the `ANL01FL` records at each
 post-baseline visit. With `visit = "AVISIT"`, `ard_ancova()` fits one
-independent model per visit and keys the results by visit stratum; this is
+independent model per visit and keys the results by `strata1` and
+`strata1_level`; this is
 not a mixed model for repeated measures (MMRM). `tbl_ancova()` shows one
 block of rows per visit.
 

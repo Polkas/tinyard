@@ -7,25 +7,31 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-The Analysis Results Data (ARD) in `tinyard` is a flat `data.frame` with
-eleven columns. `stat_value` is numeric and unrounded, with percentages on a
-0 to 100 scale; every other column is character. `stat_label` and `fmt_fn`
-are display hints, not results. This is an internal schema, not a CDISC
+The Analysis Results Data (ARD) in `tinyard` is a flat `data.frame`. Its
+columns are zero or more `groupN`/`groupN_level` pairs, then zero or more
+`strataN`/`strataN_level` pairs (each numbered from 1), then `variable`,
+`variable_label`, `context`, `stat_name`, `stat_label`, `stat_value`, and
+`fmt_fn`. `stat_value` is numeric and unrounded, with percentages expressed
+on a 0 to 100 scale; every other column is character. Labels and `fmt_fn`
+are display hints, not results. This package schema is not a CDISC
 submission model or a `cards` object, and it claims no conformance to any
 CDISC standard.
 
 ## Result key
 
-`group_var`, `group_level`, `strata_var`, `strata_level`, `variable`,
-`context`, and `stat_name` identify a row, and a `tinyard` object rejects
-duplicate keys. Unstratified rows have both stratum fields missing; an
-observed missing stratum has `strata_var` set and `strata_level = NA`.
+All group and stratum pairs plus `variable`, `context`, and `stat_name`
+identify a row, and a `tinyard` object rejects duplicate keys.
+An unstratified row has no stratum selectors (or all missing if padded);
+an observed missing stratum component has its name set and its level `NA`.
 `context` is the category, an opaque SOC/PT or lab-transition identifier,
 `"variable"` for continuous and missing-count rows, `"test"` for
 hypothesis-test rows, or `"difference"` (and `"difference:<level>"`) for
-treatment differences. Pooled rows have `group_var = NA` and
-`group_level = "Overall"`; test rows have `group_level = NA`. Join on the
-full key, never on row position or display labels.
+treatment differences. Pooled rows have every group selector missing
+(`"Overall"` is only a display label). Across-group test rows have the
+group names set and every group level `NA`. Contrast rows use the
+comparison group's tuple; the reference is in the design metadata and
+the display heading. Join on the full key, never on row position or
+display labels.
 
 ## Layout rows
 
@@ -36,15 +42,18 @@ as ordinary numeric rows with the same key:
 - `variable = "design"`, `context = "design:group"`: one row per group with
   `stat_name` `"order"` (display order), `"N"` (header count) and, when
   differences were computed, `"reference"` (1 for the reference group).
-- `stat_name = "order"` with missing `group_var` and `group_level`: the
+- `stat_name = "order"` with all group fields missing: the
   display order of variables (`context = "design:variable"`) or of the rows
   within a variable; `stat_label` holds the display label.
 - `context = "design:variable"`, `stat_name = "continuous"`: 1 for a
   continuous summary, 0 for a categorical one.
+- `variable = "design"`, `context = "design:strata"`: ANCOVA visit order
+  (`stat_name = "strata_order"`).
 
 The matching `tbl_*()` function reads these rows, so the ARD alone rebuilds
 the table. `ard_continuous()` and `ard_categorical()` are building blocks
-and return results only.
+and return results only. Joint group components are represented by the
+selector pairs, not separate `design:by` rows.
 
 ## Save an ARD and rebuild the table
 
@@ -85,6 +94,8 @@ every number exactly, keep a missing value distinct from the text `"NA"`
 the reloaded ARD is identical to the original, not merely close.
 `utils::write.csv()` with `read.csv()` loses both: it rounds numbers to 15
 significant digits and reads a quoted `"NA"` as missing.
+Legacy ARD CSVs use a different schema and are rejected by `read_ard_csv()`;
+regenerate them from the original analysis.
 
 ```{r}
 path <- tempfile(fileext = ".csv")
@@ -123,14 +134,14 @@ was not computed is an error. To change the reference group, confidence
 level, or tests, run `ard_summary()` again on the data.
 
 Read the numeric ARD directly for a plot rather than parsing table cells.
-Select the treatment-arm means by `group_var` so the pooled mean is not
+Select the treatment-arm means by `group1` so the pooled mean is not
 plotted alongside the arms.
 
 ```{r}
 means <- subset(saved,
-  group_var %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
+  group1 %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
 )
-barplot(means$stat_value, names.arg = means$group_level,
+barplot(means$stat_value, names.arg = means$group1_level,
   ylab = "Mean age (years)"
 )
 ```
@@ -156,9 +167,14 @@ compare_ard(rerun(itt), saved)$ok
 
 qc <- compare_ard(rerun(itt[-1, ]), saved)
 head(subset(qc$changed, variable == "design" | stat_name == "mean",
-  select = c(group_level, variable, stat_name, actual, expected, difference)
+  select = c(group1_level, variable, stat_name, actual, expected, difference)
 ))
 ```
+
+When reconciling treatment contrasts, retain and compare the reference
+design rows, or verify the reference separately. A contrast result key
+identifies the comparison group, not its reference. Two results-only
+subsets can match numerically even if they used different references.
 
 An independent base-R QC usually recomputes only results, not layout. Subset
 the production ARD to the results you recomputed; otherwise its design rows
@@ -167,14 +183,14 @@ are reported as `extra`.
 ```{r}
 stats <- c(mean = mean, sd = sd)
 arms <- split(itt$AGE, itt$TRT01A)
-expected <- expand.grid(group_level = names(arms), stat_name = names(stats),
+expected <- expand.grid(group1_level = names(arms), stat_name = names(stats),
   stringsAsFactors = FALSE)
 expected$stat_value <- mapply(function(g, s) stats[[s]](arms[[g]]),
-  expected$group_level, expected$stat_name)
-expected <- cbind(expected, group_var = "TRT01A", strata_var = NA_character_,
-  strata_level = NA_character_, variable = "AGE", context = "variable")
+  expected$group1_level, expected$stat_name)
+expected <- cbind(expected, group1 = "TRT01A", variable = "AGE",
+  context = "variable")
 
-production <- subset(saved, group_var %in% "TRT01A" & variable == "AGE" &
+production <- subset(saved, group1 %in% "TRT01A" & variable == "AGE" &
   stat_name %in% names(stats))
 qc <- compare_ard(production, expected)
 stopifnot(qc$ok)
@@ -200,31 +216,30 @@ stopifnot(
   all(vapply(result[names(result) != "stat_value"], is.character, NA))
 )
 
-counts <- with(saf, table(group_level = TRT01A, context = AGEGR1))
+counts <- with(saf, table(group1_level = TRT01A, context = AGEGR1))
 cells <- as.data.frame(counts, responseName = "n", stringsAsFactors = FALSE)
-cells$N <- unname(rowSums(counts)[cells$group_level])
+cells$N <- unname(rowSums(counts)[cells$group1_level])
 cells$p <- ifelse(cells$N > 0, 100 * cells$n / cells$N, NA_real_)
 expected <- do.call(rbind, lapply(c("n", "N", "p"), function(s) {
-  data.frame(cells[c("group_level", "context")],
+  data.frame(cells[c("group1_level", "context")],
     stat_name = s,
     stat_value = cells[[s]]
   )
 }))
-expected$group_var <- "TRT01A"
-expected$strata_var <- NA_character_
-expected$strata_level <- NA_character_
+expected$group1 <- "TRT01A"
 expected$variable <- "AGEGR1"
 qc <- compare_ard(result, expected, tolerance = 1e-12)
 vapply(qc[c("missing", "extra", "changed")], nrow, integer(1))
 stopifnot(qc$ok)
 ```
 
-Categorical summaries can also be stratified by one observed column. Factor
-strata follow declared order, unused strata are omitted, and missing stratum
-values have an explicit key (`strata_var` is set and `strata_level` is
-missing). External `denominators` are matched exactly on the five key fields
-shown below; their `N` values count eligible input records,
-not unique subjects.
+Both descriptive builders accept one or more strata columns. Only tuples
+observed among grouping-eligible records are used. Factor components follow
+declared level order, unused tuples are omitted, and a missing component
+keeps its stratum name with a missing level. External categorical
+`denominators` are matched exactly on all group and stratum pairs and
+`variable`, one row per analysis cell including empty factor groups.
+Their `N` values count eligible input records, not unique subjects.
 
 The numeric `N` rows show the denominators used, not how you selected
 them. For categorical exports, retain `denom`, `include_na`, grouping and
@@ -234,21 +249,23 @@ Different rules can yield the same numeric ARD, so counts alone cannot
 recover this provenance.
 
 ```{r}
-strat <- ard_categorical(saf, by = "TRT01A", variables = "AGEGR1",
-  strata = "SEX")
+strata <- c("SEX", "AGEGR1")
+strat <- ard_categorical(saf, by = "TRT01A", variables = "RACE",
+  strata = strata)
 cells <- unique(strat[c(
-  "group_var", "group_level", "strata_var", "strata_level", "variable"
+  "group1", "group1_level", "strata1", "strata1_level",
+  "strata2", "strata2_level", "variable"
 )])
 cells$N <- 100L # example only: these are record counts on the input scale
-strat_external <- ard_categorical(saf, by = "TRT01A", variables = "AGEGR1",
-  strata = "SEX", denominators = cells)
+strat_external <- ard_categorical(saf, by = "TRT01A", variables = "RACE",
+  strata = strata, denominators = cells)
 head(strat_external)
 ```
 
 ## Trace a displayed cell
 
 `trace_ard()` maps every displayed cell to the ARD rows it was formatted
-from: display `row` and `column` id, the seven key columns, and
+from: display `row` and `column` id, the result key columns, and
 `stat_value`. Each table records this map when it is built, so it works for
 summary, safety, model, person-time and custom tables alike. A cell such as
 `"{mean} ({sd})"` maps to one record per statistic.
@@ -278,13 +295,14 @@ dat <- data.frame(
   )
 )
 edge <- ard_categorical(dat, by = "arm", variables = "response")
-subset(edge, context == "Other", select = c(group_level, stat_name, stat_value))
+subset(edge, context == "Other", select = c(group1_level, stat_name, stat_value))
 ```
 
 Arm A's unused `Other` level has `n = 0`, `N = 3`, and `p = 0`. Arm B (one
 missing response) and arm C (no records) have `N = 0`, so `p` is `NA`:
-undefined, not zero. An analysis with no variables returns the same eleven
-typed columns and zero rows, so a QC join still has a schema to check.
+undefined, not zero. An analysis with no variables returns zero rows but
+retains the typed columns for the requested group and stratum pairs and
+the seven core fields.
 
 ```{r}
 str(ard_categorical(dat, by = "arm", variables = character()))
@@ -296,7 +314,7 @@ str(ard_categorical(dat, by = "arm", variables = character()))
 design rows for arm order and population `N` and order rows for every
 displayed SOC, PT, or lab transition. `tbl_ae()` and `tbl_lab_shift()`
 rebuild the display from that ARD alone. AE treatment differences are
-computed by `ard_ae(difference = TRUE, reference = )`.
+computed by `ard_ae(difference = TRUE, reference = "Placebo")`.
 
 Adverse event and lab shift results take `N` from unique subjects in the
 supplied population, here ADSL, not from the event records; their `N` rows
@@ -305,24 +323,25 @@ counts. Contexts encode each SOC and PT as its byte length and text, so an
 independent recount of ADAE can rebuild the key:
 
 ```{r}
-ae <- ard_ae(adae,
+teae <- adae[adae$TRTEMFL == "Y", ]
+ae <- ard_ae(teae,
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"
 )
 enc <- function(x) paste0(nchar(x, "bytes"), ":", x)
-soc <- unique(adae[c("USUBJID", "AEBODSYS")])
+soc <- unique(teae[c("USUBJID", "AEBODSYS")])
 arm <- saf$TRT01A[match(soc$USUBJID, saf$USUBJID)]
-ref <- as.data.frame(table(group_level = arm, soc = soc$AEBODSYS),
+ref <- as.data.frame(table(group1_level = arm, soc = soc$AEBODSYS),
   responseName = "reference", stringsAsFactors = FALSE
 )
 ref$context <- paste0("ae:soc:", enc(ref$soc))
 n <- subset(ae, stat_name == "n" & startsWith(context, "ae:soc:"))
-qc <- merge(n, ref, by = c("group_level", "context"))
+qc <- merge(n, ref, by = c("group1_level", "context"))
 N <- subset(ae, stat_name == "N") # result and design rows
 stopifnot(
   nrow(qc) == nrow(n), nrow(qc) == nrow(ref),
   qc$stat_value == qc$reference,
-  N$stat_value == table(saf$TRT01A)[N$group_level]
+  N$stat_value == table(saf$TRT01A)[N$group1_level]
 )
 ```
 

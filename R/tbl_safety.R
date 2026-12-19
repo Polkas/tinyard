@@ -1,6 +1,6 @@
 #' Build the display table from safety row descriptors and ARD.
 #' @noRd
-.tlg_safety_table <- function(ard, rows, groups, kind) {
+.tlg_safety_table <- function(ard, rows, groups, kind, design = ard) {
   meta <- .tlg_meta(groups)
   meta$headers[["label"]] <- .tlg_safety_stub[[kind]]
   body <- rows[c("variable", "row_type", "label")]
@@ -29,8 +29,12 @@
         rep(rows$variable[shown], each = 2L),
         rep(rows$context[shown], each = 2L), rep(c("n", "p"), k)))
   }
-  .new_tinyard(body, ard, meta,
-    list(kind = kind, ard_cells = do.call(rbind, maps)))
+  cells <- do.call(rbind, maps)
+  header_groups <- if (length(shown)) cells else data.frame(
+    column = names(meta$Ns), group_var = groups$by, group_level = groups$levels
+  )
+  .new_tinyard(body, ard, .tlg_by_spanners(meta, header_groups, design),
+    list(kind = kind, ard_cells = cells))
 }
 
 # Default label-column headers name the nesting shown in the rows.
@@ -143,7 +147,7 @@
 #' @md
 #' @export
 tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
-  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  ard <- .ard_for_engine(ard, "ard_ae")
   design <- .tlg_safety_design(ard, "ard_ae", "tbl_ae")
   rows <- design$rows
   role <- .tlg_ae_roles(rows$context)
@@ -154,22 +158,22 @@ tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
   rows$label[grade] <- paste0(strrep("\u00a0", 4L), rows$label[grade])
   rows$row_type <- ifelse(role %in% c("pt", "grade"), "level", "label")
   results <- .tlg_safety_results(ard, design$groups, rows, "ard_ae")
-  out <- .tlg_safety_table(results, rows, design$groups, "ae")
+  out <- .tlg_safety_table(results, rows, design$groups, "ae", ard)
   out <- .tlg_ae_difference(out, ard, design$groups, difference,
     difference_digits)
-  .tlg_canonical_ard(out, ard)
+  .tlg_wire_table(.tlg_canonical_ard(out, ard), ard)
 }
 
 #' @rdname tbl_safety
 #' @export
 tbl_lab_shift <- function(ard) {
-  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  ard <- .ard_for_engine(ard, "ard_lab_shift")
   design <- .tlg_safety_design(ard, "ard_lab_shift", "tbl_lab_shift")
   rows <- design$rows
   if (nrow(rows) == 1L && rows$context == .ard_lab_empty_context) {
     display <- .tlg_safety_label(rows$variable, rows$label)
-    return(.tlg_safety_table(.ard_schema(), display, design$groups,
-      "lab_shift"))
+    return(.tlg_wire_table(.tlg_safety_table(.ard_schema(), display,
+      design$groups, "lab_shift", ard), ard))
   }
   if (!all(startsWith(rows$context, "shift:"))) {
     .tlg_safety_kind_error("ard_lab_shift", "tbl_lab_shift")
@@ -185,8 +189,9 @@ tbl_lab_shift <- function(ard) {
   display <- display[order(c(seq_len(sum(first)), block),
     rep(0:1, c(sum(first), nrow(rows)))), , drop = FALSE]
   rownames(display) <- NULL
-  out <- .tlg_safety_table(results, display, design$groups, "lab_shift")
-  .tlg_canonical_ard(out, ard)
+  out <- .tlg_safety_table(results, display, design$groups, "lab_shift",
+    ard)
+  .tlg_wire_table(.tlg_canonical_ard(out, ard), ard)
 }
 
 #' Signal an ARD of the wrong kind for a safety table.
@@ -315,13 +320,11 @@ tbl_lab_shift <- function(ard) {
 .tlg_ae_difference <- function(x, ard, groups, show, digits) {
   arms <- groups$levels
   reference <- arms[groups$reference]
-  comparisons <- if (length(reference)) {
-    sprintf("%s vs %s", setdiff(arms, reference), reference)
-  }
+  contrasts <- if (length(reference)) setdiff(arms, reference)
   diff <- ard[ard$group_var %in% groups$by &
-    ard$group_level %in% comparisons &
+    ard$group_level %in% contrasts &
     startsWith(ard$context, "difference:"), , drop = FALSE]
-  available <- length(comparisons) > 0L && nrow(diff) > 0L
+  available <- length(contrasts) > 0L && nrow(diff) > 0L
   if (is.null(show)) show <- available
   .tlg_flag(show, "difference")
   if (show && !available) {
@@ -337,14 +340,16 @@ tbl_lab_shift <- function(ard) {
   }
   .tlg_check_fmt_fn(diff)
   js <- which(arms != reference)
-  columns <- stats::setNames(lapply(comparisons, function(comparison) {
-    rows <- diff[diff$group_level == comparison, , drop = FALSE]
+  columns <- stats::setNames(lapply(contrasts, function(arm) {
+    comparison <- sprintf("%s vs %s", .ard_group_label(ard, groups$by, arm),
+      .ard_group_label(ard, groups$by, reference))
+    rows <- diff[diff$group_level == arm, , drop = FALSE]
     conf <- unique(rows$stat_value[rows$stat_name == "conf.level"])
     label <- unique(rows$stat_label[rows$stat_name == "estimate"])
     if (length(conf) != 1L || length(label) != 1L) {
       .ard_stop("Invalid difference results for `%s` in `ard`.", comparison)
     }
-    list(group_var = groups$by, comparison = comparison, conf.level = conf,
+    list(group_var = groups$by, arm = arm, comparison = comparison, conf.level = conf,
       method = if (grepl("Newcombe", label, fixed = TRUE)) "newcombe" else
         "wald", label = label)
   }), paste0("diff_", js))

@@ -20,10 +20,11 @@ ard_ancova(
 \item{data}{A data frame with one row per subject (per visit when \code{visit}
 is supplied). Select the population and parameter before calling.}
 
-\item{by}{Name of a factor, character, logical, or numeric treatment
+\item{by}{Name of one factor, character, logical, or numeric treatment
 column. Unlike the descriptive producers, \code{by} is required: the model
-estimates treatment effects. It follows \code{data} positionally, as in
-every other \verb{ard_*()} producer.}
+estimates treatment effects and does not support joint grouping; use
+additional columns as covariates when appropriate. It follows \code{data}
+positionally, as in every other \verb{ard_*()} producer.}
 
 \item{response}{Name of a numeric response column.}
 
@@ -53,9 +54,9 @@ in the analysis set).}
 \item{conf.level}{Confidence level, strictly between 0 and 1.}
 }
 \value{
-A canonical ARD data frame with \code{group_var = by}. With \code{visit},
-every row has \code{strata_var = visit} and \code{strata_level} the visit level;
-otherwise both are missing. Contexts:
+A canonical ARD data frame with \code{group1 = by} on grouped rows.
+With \code{visit}, \code{strata1} names the visit column and \code{strata1_level}
+identifies the visit; otherwise the stratum columns are omitted. Contexts:
 \itemize{
 \item \code{"ancova:descriptive"}: \code{variable} is the described column,
 \code{variable_label} its display label; per arm \code{n}, \code{mean}, \code{sd} of the
@@ -64,10 +65,10 @@ non-missing values in the analysis set (\code{NA} when unavailable).
 \code{weights}): per arm \code{n} (analysis-set observations), \code{estimate},
 \code{std.error}, \code{conf.low}, \code{conf.high}, \code{conf.level}, \code{parameter}
 (residual df).
-\item \code{"ancova:difference"}: \code{group_level} \code{"<arm> vs <reference>"};
+\item \code{"ancova:difference"}: \code{group1_level} identifies the comparison arm;
 \code{estimate}, \code{std.error}, \code{conf.low}, \code{conf.high}, \code{conf.level},
 \code{parameter} (residual df), \code{statistic} (t), \code{p.value}.
-\item \code{"ancova:test"}: \code{group_level} missing; \code{p.value}, \code{statistic} (F),
+\item \code{"ancova:test"}: \code{group1_level} missing; \code{p.value}, \code{statistic} (F),
 \code{parameter_1} (numerator df), \code{parameter_2} (denominator df) from
 \code{anova()} of the model without versus with treatment.
 \item \code{"design:group"}: \code{variable} \code{"design"}; per arm (and visit) the
@@ -104,8 +105,6 @@ mixed model for repeated measures (MMRM) and make no allowance for
 missing-data mechanisms beyond complete cases. Rank-deficient fits,
 fewer than two observed arms, non-positive residual degrees of freedom,
 and zero residual variance are errors; errors within a visit name it.
-Arm labels must not contain \code{" vs "}.
-
 Treatment differences do not depend on \code{weights} in this additive
 model; only LS means do, so the weighting is encoded in their context.
 The \verb{ancova:*} contexts are tinyard-internal result names, not a
@@ -133,7 +132,7 @@ observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
-  select = c(strata_level, group_level, stat_value))
+  select = c(strata1_level, group1_level, stat_value))
 
 # Display the established ANCOVA layout.
 tbl_ancova(results)

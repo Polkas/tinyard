@@ -13,6 +13,8 @@
 #'   level (for example `c(Placebo = "PBO")`) or by display column ID
 #'   (`"result_1"`, `"result_2"`, ... in group order, the IDs used by
 #'   [modify_header()]); groups not named keep their level as header.
+#'   Display column IDs take precedence over matching group labels; use IDs
+#'   when joint group labels are ambiguous.
 #' @details Group order and labels come from the ARD design rows. The
 #'   person-time and rate row labels are the stored labels, so they carry
 #'   the follow-up and rate units; the CI label uses the stored confidence
@@ -39,6 +41,7 @@
 #' @md
 #' @export
 tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
+  source <- ard
   ard <- .tbl_engine_ard(ard, "tbl_person_time", "ard_person_time",
     "person_time")
   digits <- .tbl_digits(digits, 2)
@@ -61,8 +64,24 @@ tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
   cells <- .tbl_arm_cells(cbind(rows, strata_var = NA_character_,
     strata_level = NA_character_), rep("arm", nrow(rows)), groups)
   columns <- unique(groups$group_level)
-  labels <- .tbl_column_labels(stats::setNames(columns, columns),
-    .tbl_column_keys(columns, column_labels))
+  ids <- paste0("result_", seq_along(columns))
+  cell_ids <- if (any(!nzchar(columns))) ids else columns
+  cells$column <- cell_ids[match(cells$column, columns)]
+  shown <- vapply(columns, function(level) {
+    .ard_group_label(ard, groups$group_var[[1L]], level, quote = FALSE)
+  }, character(1), USE.NAMES = FALSE)
+  if (!is.null(names(column_labels))) {
+    keys <- names(column_labels)
+    matched <- match(keys, ids)
+    if (any(is.na(matched) & keys %in% shown[duplicated(shown)])) {
+      .ard_stop("Joint group labels are ambiguous; name `column_labels` by display column IDs.")
+    }
+    unmatched <- is.na(matched)
+    matched[unmatched] <- match(keys[unmatched], shown)
+    keys[!is.na(matched)] <- cell_ids[matched[!is.na(matched)]]
+    names(column_labels) <- keys
+  }
+  labels <- .tbl_column_labels(stats::setNames(shown, cell_ids), column_labels)
   notes <- c(
     paste("Subjects with event count each subject once; event records",
       "count every record. Rate: event records divided by summed",
@@ -70,6 +89,7 @@ tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
     sprintf("%s%% CI: exact (Garwood) Poisson interval for the event count.",
       format(100 * level))
   )
-  tbl_from_ard(ard, rows, column_labels = labels, cells = cells) |>
+  tbl_from_ard(source, rows, column_labels = labels,
+    cells = .ard_to_wire(cells, design = ard)) |>
     add_footnote(notes)
 }

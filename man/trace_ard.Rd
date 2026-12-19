@@ -16,9 +16,8 @@ tables built on it), or \code{\link{tbl_stack}()}.}
 A data frame with one row per displayed result value: \code{row}
   (row index in \code{x$table_body}), \code{column} (display column ID,
   a column name of \code{x$table_body}), the ARD result keys
-  \code{group_var}, \code{group_level}, \code{strata_var},
-  \code{strata_level}, \code{variable}, \code{context}, and
-  \code{stat_name}, and the unrounded \code{stat_value}. Rows are in
+  (all group and stratum pairs, \code{variable}, \code{context}, and
+  \code{stat_name}), and the unrounded \code{stat_value}. Rows are in
   display column order, then display row order.
 }
 \description{

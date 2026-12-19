@@ -1,9 +1,11 @@
 library(tinyard)
 
-key_cols <- c("group_var", "group_level", "strata_var", "strata_level",
-  "variable", "context", "stat_name")
+key_cols <- function(d) {
+  c(grep("^(group|strata)[1-9]", names(d), value = TRUE),
+    "variable", "context", "stat_name")
+}
 key <- function(d) {
-  do.call(paste, c(lapply(d[key_cols], function(x) {
+  do.call(paste, c(lapply(d[key_cols(d)], function(x) {
     ifelse(is.na(x), "<NA>", paste0("=", x))
   }), sep = "\r"))
 }
@@ -12,7 +14,8 @@ key <- function(d) {
 expect_traced <- function(tab) {
   cells <- trace_ard(tab)
   body <- tab$table_body
-  expect_identical(names(cells), c("row", "column", key_cols, "stat_value"))
+  expect_identical(names(cells),
+    c("row", "column", key_cols(tab$ard), "stat_value"))
   expect_true(all(key(cells) %in% key(tab$ard)))
   expect_identical(cells$stat_value,
     tab$ard$stat_value[match(key(cells), key(tab$ard))])
@@ -48,7 +51,9 @@ values <- cell(cells, row, "stat_1")
 expect_identical(names(values), c("mean", "sd"))
 expect_identical(body$stat_1[[row]],
   sprintf("%.1f (%.1f)", round(values[["mean"]], 1), round(values[["sd"]], 1)))
-expect_true(all(cells$group_level[cells$column == "stat_0"] == "Overall"))
+pooled <- subset(cells, column == "stat_0")
+expect_true(nrow(pooled) > 0L)
+expect_true(all(is.na(pooled$group1) & is.na(pooled$group1_level)))
 expect_identical(unique(cells$stat_name[cells$column == "p.value"]), "p.value")
 expect_identical(unique(cells$stat_name[cells$column == "n"]), "n_nonmiss")
 miss <- which(body$row_type == "missing")
@@ -90,9 +95,9 @@ fit <- stats::lm(mpg ~ wt + am, data = datasets::mtcars)
 model <- tbl_model(ard_model(fit))
 cells <- expect_traced(model)
 expect_identical(names(cell(cells, 1L, "result_2")), c("conf.low", "conf.high"))
-custom_ard <- data.frame(group_var = "ARM",
-  group_level = rep(c("A", "B"), each = 3L), strata_var = NA_character_,
-  strata_level = NA_character_, variable = "CHG", variable_label = "Change",
+custom_ard <- data.frame(group1 = "ARM",
+  group1_level = rep(c("A", "B"), each = 3L),
+  variable = "CHG", variable_label = "Change",
   context = "adjusted_mean", stat_name = c("estimate", "ci_low", "ci_high"),
   stat_label = "x", stat_value = c(-1.25, NA, 0.5, -3.5, -4.75, -2.25),
   fmt_fn = "decimal")
@@ -101,7 +106,7 @@ custom <- tbl_from_ard(custom_ard[6:1, ], data.frame(variable = "CHG",
   template = "{estimate} ({ci_low}, {ci_high})", digits = 1L), by = "ARM")
 cells <- expect_traced(custom)
 expect_identical(custom$table_body$result_2, "-1.3 (NE, 0.5)")
-expect_identical(cells$group_level, rep(c("B", "A"), each = 3L))
+expect_identical(cells$group1_level, rep(c("B", "A"), each = 3L))
 
 # Person-time and stacked tables keep their maps, offset by stacked rows.
 pop <- data.frame(id = c("a", "b", "c"), arm = c("A", "A", "B"),
@@ -124,7 +129,7 @@ expect_identical(tbl_summary(ard_summary(one, by = "arm"))$table_body$stat_1,
 
 # Safety tables reject unsupported formats and implausible counts.
 bad <- ae_ard
-bad$fmt_fn[bad$stat_name == "p" & !is.na(bad$group_level)][1L] <- "pct"
+bad$fmt_fn[bad$stat_name == "p" & !is.na(bad$group1_level)][1L] <- "pct"
 expect_error(tbl_ae(bad), "Unsupported `fmt_fn` `pct` for statistic `p`")
 bad <- ae_ard
 bad$stat_value[bad$stat_name == "p" & bad$context == "ae:any"][1L] <- 120
@@ -141,3 +146,56 @@ fisher <- ard_summary(demo[c("TRT01A", "SEX")], by = "TRT01A", p = TRUE,
   test = "fisher.test")
 expect_identical(fisher$stat_name[fisher$context %in% "test"], "p.value")
 expect_true(any(grepl("p-value", tbl_summary(fisher)$meta$headers)))
+
+# Joint group columns trace to the full group tuple, while explicit cell
+# maps keep stratum keys separate from that group key.
+joint_data <- data.frame(
+  ARM = factor(rep(c("A", "B"), each = 8L), levels = c("A", "B")),
+  SEX = factor(rep(c("F", "M"), 8L), levels = c("F", "M")),
+  VISIT = rep(c("BL", "W8"), 8L),
+  RESP = rep(c("Y", "N"), 8L)
+)
+joint_ard <- ard_categorical(joint_data, by = c("ARM", "SEX"),
+  variables = "RESP", strata = "VISIT")
+joint_table <- tbl_from_ard(joint_ard, data.frame(
+  variable = "RESP", label = "Yes", context = "Y", strata1 = "VISIT",
+  strata1_level = "BL", template = "{n}"
+), by = c("ARM", "SEX"))
+joint_cells <- expect_traced(joint_table)
+expect_identical(joint_cells$group1, rep("ARM", 4L))
+expect_identical(joint_cells$group2, rep("SEX", 4L))
+expect_identical(joint_cells$group1_level, c("A", "A", "B", "B"))
+expect_identical(joint_cells$group2_level, c("F", "M", "F", "M"))
+expect_true(all(joint_cells$strata1 == "VISIT"))
+expect_true(all(joint_cells$strata1_level == "BL"))
+
+explicit_rows <- data.frame(
+  variable = "RESP", label = "Yes at selected visits", context = "Y",
+  template = "{n}"
+)
+explicit_cells <- data.frame(
+  row = c(1L, 1L), column = c("baseline", "week8"),
+  group1 = "ARM", group1_level = "A", group2 = "SEX", group2_level = "F",
+  blank = FALSE, context = "Y", strata1 = "VISIT", strata1_level = c("BL", "W8"),
+  template = "{n}", digits = 0L
+)
+explicit_table <- tbl_from_ard(joint_ard, explicit_rows,
+  column_labels = c(baseline = "Baseline", week8 = "Week 8"),
+  cells = explicit_cells)
+explicit_trace <- expect_traced(explicit_table)
+expect_identical(explicit_trace$group1, rep("ARM", 2L))
+expect_identical(explicit_trace$group2, rep("SEX", 2L))
+expect_identical(explicit_trace$group1_level, rep("A", 2L))
+expect_identical(explicit_trace$group2_level, rep("F", 2L))
+expect_identical(explicit_trace$strata1, rep("VISIT", 2L))
+expect_identical(explicit_trace$strata1_level, c("BL", "W8"))
+
+legacy_table <- joint_table
+legacy_table@ard <- getFromNamespace(".ard_from_wire", "tinyard")(joint_table$ard)
+expect_error(trace_ard(legacy_table), "legacy ARD schema.*rebuild")
+expect_error(tbl_stack(legacy_table), "legacy ARD schema.*rebuild")
+
+duplicate_map <- joint_table
+original_map <- duplicate_map@state$ard_cells
+duplicate_map@state$ard_cells <- rbind(original_map, original_map[1L, ])
+expect_error(methods::validObject(duplicate_map), "distinct results")

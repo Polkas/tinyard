@@ -46,7 +46,7 @@ reference <- vapply(p$variable, function(v) {
 }, numeric(1), USE.NAMES = FALSE)
 expect_equal(p$stat_value, reference, tolerance = 1e-10)
 expect_equal(
-  ard$stat_value[which(is.na(ard$group_var) & ard$variable == "AGE" &
+  ard$stat_value[which(is.na(ard$group1) & ard$variable == "AGE" &
     ard$stat_name == "mean")],
   mean(demog$AGE, na.rm = TRUE),
   tolerance = 1e-10
@@ -354,7 +354,7 @@ expect_identical(ae$table_body$row_type, c("label", "label", "level"))
 expect_identical(ae$table_body$label, c("Any adverse event", "Skin", "Rash"))
 expect_identical(ae$table_body$stat_1, rep("1 (50.0%)", 3L))
 expect_identical(ae$table_body$stat_3, rep("0", 3L))
-expect_true(all(is.na(ae$ard$stat_value[ae$ard$group_level == "Empty" &
+expect_true(all(is.na(ae$ard$stat_value[ae$ard$group1_level == "Empty" &
   ae$ard$stat_name == "p"])))
 empty <- data.frame(
   arm = factor(c("A", "A", "B"), levels = c("A", "B")),
@@ -374,7 +374,7 @@ expect_identical(
 )
 expect_identical(unname(ae$meta$Ns), c(2L, 2L, 0L))
 expect_identical(ae$ard, subset(ard_ae(events, pop, "arm", "id", "soc", "pt"),
-  stat_name %in% c("n", "p", "N") & !is.na(group_level) &
+  stat_name %in% c("n", "p", "N") & !is.na(group1_level) &
   startsWith(context, "ae:")))
 no_events <- tbl_ae(ard_ae(events[FALSE, ], pop, "arm", "id", "soc", "pt"))
 expect_identical(no_events$table_body$label, "Any adverse event")
@@ -404,7 +404,7 @@ expect_identical(shift$table_body$label[parameter_labels], c("AST", "ALT"))
 expect_identical(shift$table_body$stat_3[parameter_labels], c("", ""))
 
 # Cells join the ARD on context, not on ARD row order or display position.
-rows <- subset(shift_ard, stat_name == "order" & is.na(group_var))
+rows <- subset(shift_ard, stat_name == "order" & is.na(group1))
 new_context <- paste0("shift:", rows$variable, "::", rows$stat_label)
 rekeyed <- shift_ard
 use <- startsWith(rekeyed$context, "shift:")

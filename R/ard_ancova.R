@@ -46,9 +46,6 @@
   if (length(arms) < 2L) {
     .ard_stop("ANCOVA requires at least two observed treatment arms.")
   }
-  if (any(grepl(" vs ", arms, fixed = TRUE))) {
-    .ard_stop("Treatment arm labels must not contain \" vs \"; comparison labels would be ambiguous.")
-  }
   if (!reference %in% arms) {
     .ard_stop("`reference` arm \"%s\" is not observed in the analysis set.",
       reference)
@@ -157,7 +154,7 @@
   for (i in setdiff(seq_along(arms), ref)) {
     z <- contrast(grid[i, ] - grid[ref, ],
       paste("difference", arms[[i]], "vs", reference))
-    rows[[length(rows) + 1L]] <- row(by, paste(arms[[i]], "vs", reference),
+    rows[[length(rows) + 1L]] <- row(by, arms[[i]],
       response, response, "ancova:difference", names(z),
       c("Estimate", "Standard error", "CI lower limit", "CI upper limit",
         "Confidence level", "Degrees of freedom", "t statistic", "p-value"),
@@ -196,10 +193,11 @@
 #'
 #' @param data A data frame with one row per subject (per visit when `visit`
 #'   is supplied). Select the population and parameter before calling.
-#' @param by Name of a factor, character, logical, or numeric treatment
+#' @param by Name of one factor, character, logical, or numeric treatment
 #'   column. Unlike the descriptive producers, `by` is required: the model
-#'   estimates treatment effects. It follows `data` positionally, as in
-#'   every other `ard_*()` producer.
+#'   estimates treatment effects and does not support joint grouping; use
+#'   additional columns as covariates when appropriate. It follows `data`
+#'   positionally, as in every other `ard_*()` producer.
 #' @param response Name of a numeric response column.
 #' @param covariates Optional character vector of numeric, factor, character,
 #'   or logical covariate column names, entered additively.
@@ -220,9 +218,9 @@
 #'   default, as in emmeans) or `"proportional"` (observed level proportions
 #'   in the analysis set).
 #' @param conf.level Confidence level, strictly between 0 and 1.
-#' @returns A canonical ARD data frame with `group_var = by`. With `visit`,
-#'   every row has `strata_var = visit` and `strata_level` the visit level;
-#'   otherwise both are missing. Contexts:
+#' @returns A canonical ARD data frame with `group1 = by` on grouped rows.
+#'   With `visit`, `strata1` names the visit column and `strata1_level`
+#'   identifies the visit; otherwise the stratum columns are omitted. Contexts:
 #'   * `"ancova:descriptive"`: `variable` is the described column,
 #'     `variable_label` its display label; per arm `n`, `mean`, `sd` of the
 #'     non-missing values in the analysis set (`NA` when unavailable).
@@ -230,10 +228,10 @@
 #'     `weights`): per arm `n` (analysis-set observations), `estimate`,
 #'     `std.error`, `conf.low`, `conf.high`, `conf.level`, `parameter`
 #'     (residual df).
-#'   * `"ancova:difference"`: `group_level` `"<arm> vs <reference>"`;
+#'   * `"ancova:difference"`: `group1_level` identifies the comparison arm;
 #'     `estimate`, `std.error`, `conf.low`, `conf.high`, `conf.level`,
 #'     `parameter` (residual df), `statistic` (t), `p.value`.
-#'   * `"ancova:test"`: `group_level` missing; `p.value`, `statistic` (F),
+#'   * `"ancova:test"`: `group1_level` missing; `p.value`, `statistic` (F),
 #'     `parameter_1` (numerator df), `parameter_2` (denominator df) from
 #'     `anova()` of the model without versus with treatment.
 #'
@@ -261,8 +259,6 @@
 #'   missing-data mechanisms beyond complete cases. Rank-deficient fits,
 #'   fewer than two observed arms, non-positive residual degrees of freedom,
 #'   and zero residual variance are errors; errors within a visit name it.
-#'   Arm labels must not contain `" vs "`.
-#'
 #'   Treatment differences do not depend on `weights` in this additive
 #'   model; only LS means do, so the weighting is encoded in their context.
 #'   The `ancova:*` contexts are tinyard-internal result names, not a
@@ -289,7 +285,7 @@
 #' by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
 #'   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
 #' subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
-#'   select = c(strata_level, group_level, stat_value))
+#'   select = c(strata1_level, group1_level, stat_value))
 #'
 #' # Display the established ANCOVA layout.
 #' tbl_ancova(results)
@@ -303,6 +299,12 @@ ard_ancova <- function(data, by, response, covariates = NULL,
   .ard_check_data(data)
   if (missing(by) || is.null(by)) {
     .ard_stop("`by` must name the treatment column; `ard_ancova()` estimates treatment effects.")
+  }
+  if (!is.character(by) || length(by) != 1L || is.na(by) || !nzchar(by)) {
+    .ard_stop(paste(
+      "`by` must name one treatment column; use covariates to adjust for",
+      "additional columns in `ard_ancova()`."
+    ))
   }
   if (missing(response)) {
     .ard_stop("`response` must name a numeric column.")
@@ -403,5 +405,5 @@ ard_ancova <- function(data, by, response, covariates = NULL,
   out <- do.call(rbind, c(rows,
     if (!is.null(visit)) list(.ard_design_strata(visit, visits))))
   rownames(out) <- NULL
-  out
+  .ard_to_wire(out)
 }

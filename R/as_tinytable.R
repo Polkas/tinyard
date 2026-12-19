@@ -160,6 +160,7 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     spans <- lapply(display$spanners, match, table = columns)
     out <- tinytable::group_tt(out, j = spans)
     out <- tinytable::style_tt(out, i = "groupj", bold = TRUE)
+    out <- tinytable::format_tt(out, i = "groupj", linebreak = "\n", output = "html")
   }
   if (length(labels)) {
     out <- tinytable::style_tt(out, i = labels, j = label, bold = TRUE)

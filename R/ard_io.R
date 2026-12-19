@@ -8,12 +8,24 @@
     ), arg)
   }
   if (!is.data.frame(ard)) .ard_stop("%s must be an ARD data frame.", arg)
-  ard <- .ard_restore_types(ard)
-  problem <- .tlg_ard_problem(ard)
+  ard <- .ard_wire_restore(ard)
+  problem <- .ard_wire_problem(ard)
   if (!is.null(problem)) .ard_stop("Invalid %s: %s", arg, problem)
   rownames(ard) <- NULL
   ard
 }
+
+#' Find the maximum number of group and stratum pairs across ARDs.
+#' @noRd
+.ard_wire_depths <- function(ards) {
+  vapply(c("group", "strata"), function(stem) {
+    max(vapply(ards, function(ard) {
+      length(.ard_wire_pairs(names(ard), stem)) %/% 2L
+    }, integer(1)))
+  }, integer(1))
+}
+
+.ard_legacy_selectors <- c("group_var", "group_level", "strata_var", "strata_level")
 
 #' Combine analysis results data from several producers
 #'
@@ -24,19 +36,22 @@
 #' @param ... One or more ARD data frames, as returned by the \code{ard_*}
 #'   producers or \code{\link{read_ard_csv}()}. Pipe the first in, or bind a
 #'   list with \code{do.call(bind_ard, ards)}.
-#' @details Each input is validated against the ARD schema. Rows are stacked
-#'   in input order and exact duplicate rows are dropped, keeping the first.
+#' @details Each input is validated against the ARD schema. Shorter group
+#'   and stratum tuples are padded with missing pairs. Rows are stacked in
+#'   input order and exact duplicate rows are dropped, keeping the first.
 #'   This lets producers that share layout rows combine: two analyses of the
 #'   same population grouped by the same column both store identical group
 #'   design rows (display order and group \code{N}), which appear once in
 #'   the result.
 #'
-#'   A result key (\code{group_var}, \code{group_level}, \code{strata_var},
-#'   \code{strata_level}, \code{variable}, \code{context}, \code{stat_name})
+#'   A result key (all numbered group and stratum name/level pairs,
+#'   \code{variable}, \code{context}, and \code{stat_name})
 #'   that occurs in two inputs with a different \code{stat_value},
 #'   \code{variable_label}, \code{stat_label}, or \code{fmt_fn} is an error
-#'   naming the key, the inputs, and the differing columns. A typical cause
-#'   is two analyses on different populations: their group \code{N} design
+#'   naming the key, the inputs, and the differing columns. Distinct
+#'   joint-group tuples remain distinct even when their display labels
+#'   coincide. A typical cause of a conflict is two analyses on different
+#'   populations: their group \code{N} design
 #'   rows disagree. Keep such analyses as separate ARDs, and record the
 #'   population, filters, and program of each in a manifest kept alongside
 #'   them; the ARD has no column for provenance, so stacking results of
@@ -66,12 +81,15 @@ bind_ard <- function(...) {
   ards <- list(...)
   if (!length(ards)) .ard_stop("`...` must contain one or more ARDs.")
   ards <- Map(.ard_validated, ards, sprintf("ARD %d", seq_along(ards)))
+  depth <- .ard_wire_depths(ards)
+  ards <- lapply(ards, .ard_wire_pad, k = depth[["group"]],
+    m = depth[["strata"]])
   source <- rep(seq_along(ards), vapply(ards, nrow, integer(1)))
-  ard <- do.call(rbind, c(list(.ard_schema()), ards))
+  ard <- do.call(rbind, unname(ards))
   keep <- !duplicated(ard)
   ard <- ard[keep, , drop = FALSE]
   source <- source[keep]
-  keys <- .ard_keys(ard)
+  keys <- .ard_wire_keys(ard)
   dup <- duplicated(keys)
   if (any(dup)) {
     conflicts <- unique(keys[dup])
@@ -80,11 +98,10 @@ bind_ard <- function(...) {
       i <- which(keys == key)
       differ <- c("variable_label", "stat_label", "stat_value", "fmt_fn")
       differ <- differ[vapply(differ, function(col) {
-        x <- ard[[col]][i]
-        length(unique(if (is.numeric(x)) format(x, digits = 17L) else x)) > 1L
+        length(unique(ard[[col]][i])) > 1L
       }, logical(1))]
       sprintf("%s in ARDs %s (differs in %s)",
-        .ard_format_key(ard[i[[1L]], , drop = FALSE]),
+        .ard_wire_format_key(ard[i[[1L]], , drop = FALSE]),
         paste(unique(source[i]), collapse = " and "),
         paste(differ, collapse = ", "))
     }, character(1))
@@ -136,11 +153,11 @@ bind_ard <- function(...) {
 #' @param ard An ARD data frame, as returned by an \code{ard_*} producer or
 #'   \code{\link{bind_ard}()}.
 #' @param file Path of the CSV file.
-#' @details The file is UTF-8 CSV with a header row of the eleven ARD
+#' @details The file is UTF-8 CSV with a header row of the ARD
 #'   columns, in schema order, and \code{"\n"} line endings. Text values are
 #'   always enclosed in double quotes, with embedded quotes doubled; a
 #'   missing text value is an empty, unquoted field. So a missing
-#'   \code{group_level} (\code{,,}) is distinct from an empty string
+#'   \code{group1_level} (\code{,,}) is distinct from an empty string
 #'   (\code{,"",}) and from a treatment group named \code{"NA"}
 #'   (\code{,"NA",}). \code{stat_value} is unquoted and written with the
 #'   fewest of 15, 16, or 17 significant digits (\code{sprintf("\%.17g")})
@@ -153,9 +170,9 @@ bind_ard <- function(...) {
 #'   \code{read_ard_csv()} parses this format without type guessing. It
 #'   also accepts unquoted text written by other tools, where an empty field
 #'   or \code{NA} means missing, and \code{\link[utils]{write.csv}()} output
-#'   of an ARD (whose \code{NA} text becomes missing, so a literal text
-#'   \code{"NA"} cannot be told apart in such files). The result is
-#'   validated as an ARD: columns, types, and unique result keys.
+#'   of an ARD written without row names (which may round numbers). The result is
+#'   validated as an ARD: columns, types, and unique result keys. Files
+#'   using the old scalar group/stratum header must be regenerated.
 #'
 #'   Results are written at full precision, never rounded. The file holds
 #'   aggregate results only, but small counts can still disclose information
@@ -178,7 +195,7 @@ write_ard_csv <- function(ard, file) {
   if (!.tlg_scalar_text(file) || !nzchar(file)) {
     .ard_stop("`file` must be one file path.")
   }
-  schema <- names(.ard_schema())
+  schema <- names(ard)
   columns <- lapply(schema, function(col) {
     x <- ard[[col]]
     if (col == "stat_value") .ard_csv_number(x) else
@@ -229,21 +246,29 @@ read_ard_csv <- function(file) {
   value[!quoted & field %in% c("", "NA")] <- NA_character_
   row <- c(1L, utils::head(cumsum(end), -1L) + 1L)
   width <- tabulate(row)
-  schema <- names(.ard_schema())
   header <- value[row == 1L]
-  if (!identical(header, schema)) {
-    .ard_stop("`file` header is not an ARD: %s",
-      .ard_columns_problem(header, schema))
+  if (any(header %in% .ard_legacy_selectors)) {
+    .ard_stop(paste(
+      "`file` has a legacy ARD header; regenerate the ARD with the current",
+      "producer and write it again with `write_ard_csv()`."
+    ))
   }
-  if (any(width != length(schema))) {
+  # Check an empty, typed header first so a malformed schema cannot be
+  # mistaken for a row width or conversion problem.
+  proto <- as.data.frame(lapply(header, function(col) {
+    if (identical(col, "stat_value")) numeric() else character()
+  }))
+  names(proto) <- header
+  problem <- .ard_wire_problem(proto)
+  if (!is.null(problem)) .ard_stop("`file` header is not an ARD: %s", problem)
+  if (any(width != length(header))) {
     .ard_stop("Row %d of `file` (the header is row 1) has %d fields; expected %d.",
-      which(width != length(schema))[[1L]],
-      width[width != length(schema)][[1L]], length(schema))
+      which(width != length(header))[[1L]],
+      width[width != length(header)][[1L]], length(header))
   }
-  cells <- matrix(value[row > 1L], ncol = length(schema), byrow = TRUE)
+  cells <- matrix(value[row > 1L], ncol = length(header), byrow = TRUE)
   ard <- as.data.frame(cells, stringsAsFactors = FALSE)
-  names(ard) <- schema
-  for (col in schema) ard[[col]] <- as.character(ard[[col]])
+  names(ard) <- header
   number <- ard$stat_value
   ard$stat_value <- suppressWarnings(as.numeric(number))
   bad <- !is.na(number) & is.na(ard$stat_value) & number != "NaN"

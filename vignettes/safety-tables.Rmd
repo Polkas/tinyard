@@ -13,15 +13,18 @@ These examples use the synthetic ADaM datasets shipped with `tinyard`
 frame, and `tbl_ae()` or `tbl_lab_shift()` only displays it. Both ARDs take arms and denominators from the `population`
 argument, here the ADSL safety population, never from ADAE or ADLB: each
 header `N` and percentage denominator counts unique safety subjects in the
-arm, including subjects with no records. A small helper defined below reads
-displayed counts by row so they can be checked against independent base-R
-recounts.
+arm, including subjects with no records. The examples compare numeric ARD
+against independent base-R recounts and also check selected display rows.
 
 ```{r}
 library(tinyard)
 
 saf <- adsl[adsl$SAFFL == "Y", ]
 arm_n <- function(ids) as.vector(table(saf$TRT01A[saf$USUBJID %in% ids]))
+key_part <- function(x) {
+  x <- enc2utf8(as.character(x))
+  ifelse(is.na(x), "-", paste0(nchar(x, "bytes"), ":", x))
+}
 shown_n <- function(tab) {
   body <- tab$table_body
   stats <- body[grep("^stat_", names(body))]
@@ -36,8 +39,8 @@ shown_n <- function(tab) {
 Supply records already restricted to treatment-emergent events
 (`TRTEMFL == "Y"`). A subject counts once per SOC and once per PT within
 that SOC, however many records they have. The first row counts subjects
-with any record. Records with a missing SOC count only toward that row, and
-a missing PT counts only toward its SOC, so resolve coding gaps first.
+with any record. Records with a missing SOC count only toward that row.
+Within a known SOC, a missing PT gets a distinct missing-term row.
 
 ```{r}
 teae <- adae[adae$TRTEMFL == "Y", ]
@@ -49,18 +52,26 @@ ae <- tbl_ae(ae_ard)
 as_tinytable(ae)
 ```
 
-Recount every row from independently deduplicated subjects, and check that
-each `N` is the ADSL safety count, not the number of subjects in ADAE:
+Recount each SOC and SOC/PT path from independently deduplicated subjects.
+Compare numeric results by context, not by the displayed term label: the
+same preferred term can occur under different system organ classes. Check
+that each `N` is the ADSL safety count, not the number of subjects in ADAE.
 
 ```{r}
-n <- shown_n(ae)
-stopifnot(n["Any adverse event", ] == arm_n(teae$USUBJID))
-for (term in unique(c(teae$AEBODSYS, teae$AEDECOD))) {
-  ids <- teae$USUBJID[teae$AEBODSYS == term | teae$AEDECOD == term]
-  stopifnot(n[term, ] == arm_n(ids))
-}
+stopifnot(!anyDuplicated(saf$USUBJID))
+soc <- unique(subset(teae, !is.na(AEBODSYS), c(USUBJID, AEBODSYS)))
+pt <- unique(subset(teae, !is.na(AEBODSYS), c(USUBJID, AEBODSYS, AEDECOD)))
+paths <- c(rep("ae:any", nrow(teae)),
+  paste0("ae:soc:", key_part(soc$AEBODSYS)),
+  paste0("ae:pt:", key_part(pt$AEBODSYS), key_part(pt$AEDECOD)))
+ids <- split(c(teae$USUBJID, soc$USUBJID, pt$USUBJID), paths)
+counts <- vapply(ids, arm_n, numeric(nlevels(saf$TRT01A)))
+rownames(counts) <- levels(saf$TRT01A)
+obs <- subset(ae$ard, stat_name == "n")
+stopifnot(nrow(obs) == length(counts),
+  obs$stat_value == counts[cbind(obs$group1_level, obs$context)])
 N <- subset(ae$ard, stat_name == "N")
-stopifnot(N$stat_value == table(saf$TRT01A)[N$group_level])
+stopifnot(N$stat_value == table(saf$TRT01A)[N$group1_level])
 ```
 
 ### Maximum grade
@@ -109,15 +120,16 @@ ae_diff <- ard_ae(teae,
 as_tinytable(tbl_ae(ae_diff, difference_digits = 2))
 ```
 
-The estimate is the difference of the stored percentages:
+The estimate is the difference of the stored percentages. The key uses
+the comparison arm alone; the reference design row supplies the heading.
 
 ```{r}
 any_p <- subset(ae_diff, context == "ae:any" & stat_name == "p")
-any_p <- setNames(any_p$stat_value, any_p$group_level)
+any_p <- setNames(any_p$stat_value, any_p$group1_level)
 est <- subset(ae_diff, context == "ae:any" & stat_name == "estimate")
 stopifnot(all.equal(
   est$stat_value,
-  unname(any_p[sub(" vs Placebo", "", est$group_level)] - any_p["Placebo"])
+  unname(any_p[est$group1_level] - any_p["Placebo"])
 ))
 ```
 
@@ -142,9 +154,9 @@ shift <- ard_lab_shift(
 as_tinytable(shift)
 ```
 
-Recount each parameter in base R. Each safety subject has exactly one
-transition per parameter; a subject without records for it would count as
-missing to missing.
+Recount each parameter in base R and reconcile the numeric ARD by
+transition key. Each safety subject has exactly one transition per
+parameter; a subject without records for it counts as missing to missing.
 
 ```{r}
 recount <- function(lab, param) {
@@ -157,13 +169,20 @@ recount <- function(lab, param) {
   }
   table(to = miss(to), from = miss(from), arm = saf$TRT01A)
 }
-n <- shown_n(shift)
 for (param in c("ALT", "AST")) {
-  rows <- shift$table_body$variable == param &
-    shift$table_body$row_type == "level"
+  counts <- recount(lb, param)
+  cells <- as.data.frame(counts, responseName = "stat_value", stringsAsFactors = FALSE)
+  category <- function(x) replace(x, x == "(Missing)", NA_character_)
+  expected <- data.frame(
+    group1 = "TRT01A", group1_level = cells$arm, variable = param,
+    context = paste0("shift:", key_part(param),
+      key_part(category(cells$from)), key_part(category(cells$to))),
+    stat_name = "n", stat_value = cells$stat_value
+  )
+  actual <- subset(shift$ard, variable == param & stat_name == "n")
   stopifnot(
-    n[rows, ] == matrix(recount(lb, param), ncol = 3),
-    colSums(n[rows, ]) == table(saf$TRT01A)
+    compare_ard(actual, expected)$ok,
+    apply(counts, 3, sum) == table(saf$TRT01A)
   )
 }
 ```
@@ -180,7 +199,7 @@ res <- ard_lab_shift(
   post_rule = "max"
 )
 subset(res, context == "shift:3:ALT--" & stat_name == "n",
-  select = c(group_level, stat_value)
+  select = c(group1_level, stat_value)
 )
 ```
 
@@ -201,7 +220,7 @@ uln <- ard_lab_shift(
   post_rule = "max"
 ) |> tbl_lab_shift()
 num <- shown_n(uln)
-cat_alt <- n[shift$table_body$variable == "ALT", ]
+cat_alt <- shown_n(shift)[shift$table_body$variable == "ALT", ]
 up <- c("LOW -> HIGH", "NORMAL -> HIGH")
 stopifnot(
   num["<= ULN -> > ULN", ] == colSums(cat_alt[up, ]),
@@ -219,7 +238,7 @@ rebuilds the same table without the input records or population.
 
 ```{r}
 subset(ae_ard, variable == "design",
-  select = c(group_level, stat_name, stat_value)
+  select = c(group1_level, stat_name, stat_value)
 )
 
 path <- tempfile(fileext = ".rds")
@@ -248,11 +267,11 @@ Use the saved numbers directly for QC or plots, never the formatted cells:
 # QC the saved any-event counts against an independent subject recount.
 any_ae <- subset(saved, context == "ae:any" & stat_name == "n")
 expected <- table(saf$TRT01A[saf$USUBJID %in% teae$USUBJID])
-stopifnot(any_ae$stat_value == expected[any_ae$group_level])
+stopifnot(any_ae$stat_value == expected[any_ae$group1_level])
 
 # Plot the same unrounded incidence percentages shown in the table.
 incidence <- subset(saved, context == "ae:any" & stat_name == "p")
-barplot(incidence$stat_value, names.arg = incidence$group_level,
+barplot(incidence$stat_value, names.arg = incidence$group1_level,
   ylim = c(0, 100), ylab = "Subjects with any adverse event (%)"
 )
 ```

@@ -96,8 +96,8 @@
 #'   \code{lm}, and normal Wald for logistic \code{glm}. In particular,
 #'   logistic intervals are not profile-likelihood intervals.
 #'
-#' @returns A flat ARD data frame as in \code{\link{ard_continuous}}. Both
-#'   grouping columns are missing. \code{variable} is the exact coefficient
+#' @returns A flat ARD data frame as in \code{\link{ard_continuous}},
+#'   without group or stratum pairs. \code{variable} is the exact coefficient
 #'   name (including the intercept, if fitted); \code{context} identifies
 #'   scale and interval method as \code{"model:coefficient:response:student-t"}
 #'   or \code{"model:coefficient:log-odds:wald-normal"}. Each term has
@@ -182,6 +182,6 @@ ard_model <- function(model, conf.level = 0.95) {
     as.vector(t(values)),
     rep(ifelse(colnames(values) == "p.value", "pvalue", "decimal"), nrow(values))
   )
-  rbind(rows, .ard_model_gof(model),
-    .ard_design_order(terms, terms, .ard_design_variable_context, labels))
+  .ard_to_wire(rbind(rows, .ard_model_gof(model),
+    .ard_design_order(terms, terms, .ard_design_variable_context, labels)))
 }

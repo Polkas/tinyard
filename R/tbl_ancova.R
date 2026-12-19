@@ -56,6 +56,7 @@
 #' @md
 #' @export
 tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
+  source <- ard
   lsmeans <- paste0("ancova:lsmean:", c("equal", "proportional"))
   ard <- .tbl_engine_ard(ard, "tbl_ancova", "ard_ancova", lsmeans)
   digits <- .tbl_digits(digits, 2)
@@ -145,7 +146,8 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
       "two-sided p-values use Student t with the residual degrees of",
       "freedom, without multiplicity adjustment."), ci)
   )
-  tbl_from_ard(ard, rows, column_labels = labels, cells = cells) |>
+  tbl_from_ard(source, .ard_to_wire(rows), column_labels = labels,
+    cells = .ard_to_wire(cells)) |>
     add_footnote(notes)
 }
 

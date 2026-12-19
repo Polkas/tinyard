@@ -30,7 +30,7 @@ critical <- stats::qt((1 + level) / 2, df)
 value <- function(ard, group, context, stat, variable = "y") {
   keys <- data.frame(group = group, stat = stat)
   i <- match(paste(keys$group, keys$stat, sep = "\r"),
-    paste(ard$group_level, ard$stat_name, sep = "\r")[
+    paste(ard$group1_level, ard$stat_name, sep = "\r")[
       ard$variable == variable & ard$context == context])
   expect_false(anyNA(i))
   ard$stat_value[ard$variable == variable & ard$context == context][i]
@@ -76,12 +76,12 @@ fit_a <- stats::lm(y ~ arm + x + site, data = cc_a)
 coefs <- stats::coef(summary(fit_a))
 ci <- stats::confint(fit_a, level = level)
 expect_identical(
-  unique(equal_res$group_level[equal_res$context == "ancova:difference"]),
-  c("B vs A", "C vs A"))
+  unique(equal_res$group1_level[equal_res$context == "ancova:difference"]),
+  c("B", "C"))
 for (arm in c("B", "C")) {
   term <- paste0("arm", arm)
   expect_equal(
-    value(equal_res, paste(arm, "vs A"), "ancova:difference",
+    value(equal_res, arm, "ancova:difference",
       c("estimate", "std.error", "conf.low", "conf.high", "conf.level",
         "parameter", "statistic", "p.value")),
     unname(c(coefs[term, 1:2], ci[term, ], level, df, coefs[term, 3:4])),
@@ -91,7 +91,7 @@ for (arm in c("B", "C")) {
 # Overall F test against anova(reduced, full).
 aov <- stats::anova(stats::lm(y ~ x + site, data = cc), fit)
 test <- equal_res[equal_res$context == "ancova:test", ]
-expect_true(all(is.na(test$group_level)))
+expect_true(all(test$group1 == "arm" & is.na(test$group1_level)))
 expect_identical(test$stat_name,
   c("p.value", "statistic", "parameter_1", "parameter_2"))
 expect_identical(test$stat_label, c("p-value", "F", "num df", "denom df"))
@@ -115,8 +115,8 @@ expect_identical(value(described, levels(cc$arm), "ancova:lsmean:equal", "n"),
   as.numeric(table(cc$arm)))
 expect_true(sum(value(described, levels(cc$arm), "ancova:descriptive", "n",
   "z")) < nrow(cc))
-expect_true(all(is.na(equal_res$strata_var) & is.na(equal_res$strata_level)))
-expect_identical(anyDuplicated(described[c("group_var", "group_level",
+expect_false(any(grepl("^strata", names(equal_res))))
+expect_identical(anyDuplicated(described[c("group1", "group1_level",
   "variable", "context", "stat_name")]), 0L)
 
 # Visits: one independent fit per level, keyed by strata.
@@ -125,17 +125,17 @@ two <- rbind(transform(dat, visit = "Week 2"),
 two$visit <- factor(two$visit, levels = c("Week 1", "Week 2", "Week 9"))
 by_visit <- ard_ancova(two, "arm", "y", c("x", "site"), visit = "visit",
   describe = c(Z = "z"))
-expect_identical(unique(by_visit$strata_level), c("Week 1", "Week 2"))
-expect_true(all(by_visit$strata_var == "visit"))
+expect_identical(unique(by_visit$strata1_level), c("Week 1", "Week 2"))
+expect_true(all(by_visit$strata1 == "visit"))
 for (v in c("Week 1", "Week 2")) {
   single <- ard_ancova(two[two$visit == v, ], "arm", "y", c("x", "site"),
     describe = c(Z = "z"))
-  part <- by_visit[by_visit$strata_level == v &
+  part <- by_visit[by_visit$strata1_level == v &
     by_visit$context != "design:strata", ]
-  single$strata_var <- "visit"
-  single$strata_level <- v
+  single$strata1 <- "visit"
+  single$strata1_level <- v
   rownames(part) <- NULL
-  expect_identical(part, single)
+  expect_identical(part, single[names(part)])
 }
 two_bad <- two
 two_bad$arm[two_bad$visit == "Week 2"] <- "B"
@@ -153,8 +153,8 @@ expect_error(ard_ancova(two_bad, "arm", "y", visit = "visit"),
 raw_cc <- dat[!is.na(dat$y) & !is.na(dat$arm), ]
 raw <- ard_ancova(dat, "arm", "y")
 expect_identical(
-  unique(raw$group_level[raw$context == "ancova:difference"]),
-  c("A vs B", "C vs B"))
+  unique(raw$group1_level[raw$context == "ancova:difference"]),
+  c("A", "C"))
 expect_equal(value(raw, levels(raw_cc$arm), "ancova:lsmean:equal", "estimate"),
   as.vector(tapply(raw_cc$y, raw_cc$arm, mean)), tolerance = 1e-10)
 
@@ -180,15 +180,17 @@ expect_error(ard_ancova(dat, "arm", "y", describe = c(a = "z", b = "z")),
   "describe")
 bad <- dat
 levels(bad$arm)[1L] <- "B vs A"
-expect_error(ard_ancova(bad, "arm", "y"), "vs")
+literal_arm <- ard_ancova(bad, "arm", "y", reference = "A")
+expect_true("B vs A" %in% subset(literal_arm,
+  context == "ancova:difference")$group1_level)
 expect_error(ard_ancova(dat, "arm", "y", conf.level = 1), "conf.level")
 
 # A scalar non-character reference is matched as text (numeric `by`).
 num <- transform(raw_cc, dose = c(B = 1, A = 2, C = 3)[as.character(arm)])
 num_res <- ard_ancova(num, "dose", "y", reference = 2)
 expect_identical(
-  unique(num_res$group_level[num_res$context == "ancova:difference"]),
-  c("1 vs 2", "3 vs 2"))
+  unique(num_res$group1_level[num_res$context == "ancova:difference"]),
+  c("1", "3"))
 expect_error(ard_ancova(num, "dose", "y", reference = NA), "reference")
 expect_error(ard_ancova(num, "dose", "y", reference = c(1, 2)), "reference")
 
@@ -233,7 +235,9 @@ for (w in c("equal", "proportional")) {
 # per visit stratum, so displays never parse "<arm> vs <reference>" labels.
 design_rows <- function(x, stat) {
   rows <- x[x$context == "design:group" & x$stat_name == stat, ]
-  stats::setNames(rows$stat_value, paste(rows$strata_level, rows$group_level))
+  strata <- if ("strata1_level" %in% names(rows)) rows$strata1_level else
+    rep(NA_character_, nrow(rows))
+  stats::setNames(rows$stat_value, paste(strata, rows$group1_level))
 }
 expect_true(all(num_res$variable[num_res$context == "design:group"] ==
   "design"))
@@ -251,23 +255,24 @@ visit_ref <- ard_ancova(two, "arm", "y", "x", reference = "A",
 expect_identical(design_rows(visit_ref, "reference"),
   c("Week 1 B" = 0, "Week 1 A" = 1, "Week 1 C" = 0,
     "Week 2 B" = 0, "Week 2 A" = 1, "Week 2 C" = 0))
-info <- tinyard:::.ard_design_group_info(visit_ref, "ard_ancova")
-expect_identical(info$group_level[info$reference], c("A", "A"))
-expect_identical(info$strata_level, rep(c("Week 1", "Week 2"), each = 3L))
+info <- subset(visit_ref, context == "design:group" & stat_name == "reference")
+expect_identical(info$group1_level[info$stat_value == 1], c("A", "A"))
+expect_identical(info$strata1_level, rep(c("Week 1", "Week 2"), each = 3L))
 
 # Stratum and describe orders are stored as layout rows.
 ordered <- ard_ancova(two, "arm", "y", "x", visit = "visit",
   describe = c(Z = "z", X = "x"))
 strata_rows <- ordered[ordered$context == "design:strata", ]
-expect_identical(strata_rows$strata_level, c("Week 1", "Week 2"))
+expect_identical(strata_rows$strata1_level, c("Week 1", "Week 2"))
 expect_identical(strata_rows$stat_name, rep("strata_order", 2L))
-expect_true(all(is.na(strata_rows$group_var) & is.na(strata_rows$group_level)))
+expect_true(all(is.na(strata_rows$group1) & is.na(strata_rows$group1_level)))
 var_rows <- ordered[ordered$context == "design:variable", ]
 expect_identical(var_rows$variable, rep(c("z", "x"), 2L))
 expect_identical(var_rows$stat_label, rep(c("Z", "X"), 2L))
 expect_identical(var_rows$stat_value, rep(c(1, 2), 2L))
-info <- tinyard:::.ard_design_group_info(ordered[nrow(ordered):1, ],
-  "ard_ancova")
-expect_identical(unique(info$strata_level), c("Week 1", "Week 2"))
-expect_identical(info$group_level, rep(c("B", "A", "C"), 2L))
+info <- subset(ordered, context == "design:group" & stat_name == "order")
+expect_identical(unique(info$strata1_level), c("Week 1", "Week 2"))
+expect_identical(info$group1_level, rep(c("B", "A", "C"), 2L))
+expect_identical(tbl_ancova(ordered[nrow(ordered):1, ])$table_body,
+  tbl_ancova(ordered)$table_body)
 expect_false(any(ard_ancova(dat, "arm", "y")$context == "design:strata"))

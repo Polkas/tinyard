@@ -4,6 +4,24 @@
   first <- tbls[[1L]]@meta
   ids <- names(first$headers)
   ns <- first$Ns
+  fixed <- list()
+  for (k in seq_along(tbls)) {
+    map <- tbls[[k]]@state[["ard_cells"]]
+    group <- .ard_wire_pairs(names(map), "group")
+    if (!length(group)) next
+    dimensions <- group[!endsWith(group, "_level")]
+    for (id in intersect(map$column, ids)) {
+      tuple <- unique(map[map$column == id, group, drop = FALSE])
+      if (nrow(tuple) != 1L || !stats::complete.cases(tuple["group1"])) next
+      active <- dimensions[!is.na(tuple[dimensions])]
+      key <- .ard_wire_keys(tuple, active)
+      value <- .ard_wire_keys(tuple, paste0(active, "_level"))
+      if (!is.null(fixed[[id]][[key]]) && fixed[[id]][[key]] != value) {
+        .ard_stop("Table %d uses a different group tuple for display column `%s`.", k, id)
+      }
+      fixed[[id]][[key]] <- value
+    }
+  }
   for (k in seq_along(tbls)[-1L]) {
     meta <- tbls[[k]]@meta
     if (!setequal(names(meta$headers), ids)) {
@@ -37,9 +55,11 @@
 #' @noRd
 .tlg_stack_ard <- function(tbls) {
   ards <- lapply(tbls, methods::slot, "ard")
-  ard <- do.call(rbind, ards)
+  depth <- .ard_wire_depths(ards)
+  ard <- do.call(rbind, lapply(ards, .ard_wire_pad,
+    k = depth[["group"]], m = depth[["strata"]]))
   rownames(ard) <- NULL
-  keys <- .ard_keys(ard)
+  keys <- .ard_wire_keys(ard)
   dup <- anyDuplicated(keys)
   if (dup) {
     source <- rep(seq_along(ards), vapply(ards, nrow, integer(1)))
@@ -49,7 +69,7 @@
           "Tables %d and %d both contain the ARD result %s;",
           "stacked tables must summarize distinct results."
         ), source[[match(keys[[dup]], keys)]], source[[dup]],
-        .ard_format_key(ard[dup, , drop = FALSE])
+        .ard_wire_format_key(ard[dup, , drop = FALSE])
       ),
       call. = FALSE
     )
@@ -110,13 +130,15 @@
 #'   \code{do.call(tbl_stack, tables)}.
 #' @details All tables must have the same display column IDs, column \code{Ns},
 #' column headers, and spanning headers; otherwise \code{tbl_stack()} stops
-#' and names the first incompatible table. Display rows and \code{$ard} rows
+#' and names the first incompatible table. Tables cannot assign different
+#' levels of the same grouping columns to a shared
+#' display column when both inputs map it to a single group.
+#' Display rows and \code{$ard} rows
 #' are concatenated in input order. Alignments come from the first table,
 #' with columns in its order. Titles and footnotes are the union of all
 #' tables, in order of first appearance.
 #'
-#' Every ARD result key (\code{group_var}, \code{group_level},
-#' \code{strata_var}, \code{strata_level}, \code{variable}, \code{context},
+#' Every ARD result key (all group and stratum pairs, \code{variable}, \code{context},
 #' \code{stat_name}) must remain unique, so stacking two tables that report
 #' the same result, such as the same variable summarized twice by the same
 #' groups and strata, is an error. Keys are not renamed: they identify the
@@ -153,6 +175,7 @@ tbl_stack <- function(...) {
     !all(vapply(tbls, methods::is, logical(1), "tinyard"))) {
     stop("`...` must be one or more tinyard objects.", call. = FALSE)
   }
+  for (x in tbls) .tlg_assert_current_ard(x)
   ids <- .tlg_stack_columns(tbls)
   columns <- c("variable", "row_type", ids)
   notes <- .tlg_stack_notes(tbls)
@@ -171,15 +194,17 @@ tbl_stack <- function(...) {
   )
   meta$footnotes <- notes$footnotes
   state <- list(kind = "stack")
+  ard <- .tlg_stack_ard(tbls)
   maps <- lapply(tbls, function(x) x@state[["ard_cells"]])
   if (!any(vapply(maps, is.null, logical(1)))) {
+    depth <- .ard_wire_depths(list(ard))
     offsets <- cumsum(c(0L, vapply(tbls, function(x) nrow(x@table_body),
       integer(1))))
     state$ard_cells <- do.call(rbind, Map(function(map, offset) {
       map$row <- map$row + offset
-      map
+      .ard_wire_pad(map, depth[["group"]], depth[["strata"]])
     }, maps, offsets[seq_along(tbls)]))
     rownames(state$ard_cells) <- NULL
   }
-  .new_tinyard(body, .tlg_stack_ard(tbls), meta, state)
+  .new_tinyard(body, ard, meta, state)
 }

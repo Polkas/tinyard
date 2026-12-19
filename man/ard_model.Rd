@@ -18,8 +18,8 @@ estimable coefficient.}
 \item{conf.level}{Confidence level, strictly between 0 and 1.}
 }
 \value{
-A flat ARD data frame as in \code{\link{ard_continuous}}. Both
-  grouping columns are missing. \code{variable} is the exact coefficient
+A flat ARD data frame as in \code{\link{ard_continuous}},
+  without group or stratum pairs. \code{variable} is the exact coefficient
   name (including the intercept, if fitted); \code{context} identifies
   scale and interval method as \code{"model:coefficient:response:student-t"}
   or \code{"model:coefficient:log-odds:wald-normal"}. Each term has

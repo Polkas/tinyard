@@ -45,11 +45,8 @@ check_ard <- function(ard, fit, context, ci, level, n,
   expect_true(all(vapply(ard[setdiff(names(ard), "stat_value")],
     is.character, logical(1)
   )))
-  expect_true(all(is.na(ard$group_var) & is.na(ard$group_level)))
-  key <- c(
-    "group_var", "group_level", "strata_var", "strata_level",
-    "variable", "context", "stat_name"
-  )
+  expect_false(any(grepl("^(group|strata)", names(ard))))
+  key <- c("variable", "context", "stat_name")
   expect_identical(anyDuplicated(ard[key]), 0L)
 
   co <- ard[ard$context == context, ]

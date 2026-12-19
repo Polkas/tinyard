@@ -7,24 +7,32 @@
       "without layout rows) or the full ARD from the producer."
     ), arg)
   }
-  .ard_check_data(data, arg)
-  data <- .ard_restore_types(data)
-  columns <- c(.ard_key_columns, "stat_value")
-  missing <- setdiff(columns, names(data))
+  if (!is.data.frame(data) || anyDuplicated(names(data))) {
+    .ard_stop("`%s` must be a data.frame with unique column names.", arg)
+  }
+  if (any(names(data) %in% .ard_legacy_selectors)) {
+    .ard_stop("`%s` has legacy ARD selectors; regenerate the ARD before comparing.",
+      arg)
+  }
+  data <- .ard_wire_restore(data)
+  required <- c("variable", "context", "stat_name", "stat_value")
+  missing <- setdiff(required, names(data))
   if (length(missing)) {
     .ard_stop("`%s` is missing required columns: %s.",
       arg, paste(missing, collapse = ", ")
     )
   }
-  text <- vapply(data[.ard_key_columns], .tlg_text_vector,
+  key <- .ard_wire_key_columns(data)
+  text <- vapply(data[key], .tlg_text_vector,
     logical(1), allow_na = TRUE
   )
   if (!all(text)) {
     .ard_stop("`%s` key columns must be character vectors; not character: %s.",
-      arg, paste(.ard_key_columns[!text], collapse = ", ")
+      arg, paste(key[!text], collapse = ", ")
     )
   }
-  if (is.logical(data$stat_value) && all(is.na(data$stat_value))) {
+  if (is.logical(data$stat_value) && is.null(dim(data$stat_value)) &&
+    all(is.na(data$stat_value))) {
     data$stat_value <- as.numeric(data$stat_value)
   }
   if (!.tlg_numeric_vector(data$stat_value)) {
@@ -32,9 +40,19 @@
       arg, class(data$stat_value)[[1L]]
     )
   }
-  problem <- .ard_key_problem(data)
+  # Validate the projection as a wire ARD, ignoring supplied display fields.
+  # Keep even malformed indexed columns here so a partial pair cannot
+  # silently compare as if the selector had never been supplied.
+  pairs <- grep("^(group|strata)[0-9]+(_level)?$", names(data), value = TRUE)
+  depth <- .ard_wire_depths(list(data))
+  schema <- names(.ard_wire_schema(depth[["group"]], depth[["strata"]]))
+  display <- setdiff(names(.ard_wire_schema()), required)
+  check <- data[c(pairs, required)]
+  for (col in display) check[[col]] <- rep(NA_character_, nrow(check))
+  check <- check[c(intersect(schema, names(check)), setdiff(names(check), schema))]
+  problem <- .ard_wire_problem(check)
   if (!is.null(problem)) .ard_stop("Invalid `%s`: %s", arg, problem)
-  data[columns]
+  data[c(key, "stat_value")]
 }
 
 #' Compare numeric analysis results by key
@@ -42,13 +60,12 @@
 #' Compare production ARD to independently calculated results, regardless
 #' of row order or display metadata.
 #'
-#' @param actual,expected Data frames containing the seven character key
-#'   columns (\code{group_var}, \code{group_level}, \code{strata_var},
-#'   \code{strata_level}, \code{variable}, \code{context}, and
-#'   \code{stat_name}) and numeric \code{stat_value}. Keys must be unique.
-#'   \code{strata_var} and \code{strata_level} are both missing for
-#'   unstratified results; \code{strata_level} may be missing for an
-#'   observed missing stratum when \code{strata_var} is present.
+#' @param actual,expected Data frames containing the character key columns
+#'   (numbered group and stratum name/level pairs, \code{variable},
+#'   \code{context}, and \code{stat_name}) and numeric \code{stat_value}.
+#'   Keys must be unique. Shorter group and stratum tuples are padded with
+#'   missing pairs. A supplied selector name may have a missing level;
+#'   this is distinct from an absent selector.
 #'   \code{variable}, \code{context}, and \code{stat_name} cannot be missing.
 #'   Key columns that are entirely missing logical vectors, as CSV readers
 #'   return for empty text columns, are treated as missing character keys.
@@ -70,10 +87,13 @@
 #'   Comparing one with the other reports the layout rows as \code{missing}
 #'   or \code{extra}; compare two full ARDs or two \code{$ard} slots, or
 #'   drop the layout rows first: rows with \code{variable} \code{"design"}
-#'   and ungrouped rows (missing \code{group_var} and \code{group_level})
+#'   and ungrouped rows (no populated group pairs)
 #'   with \code{stat_name} \code{"order"} or \code{"continuous"}. A
 #'   base-R reference usually covers only some results, so subset the
 #'   production ARD to those results.
+#'   For contrasts, retain the design rows identifying the reference group
+#'   or verify the reference separately. The result key identifies only the
+#'   comparison group; results-only comparisons cannot verify the reference.
 #'
 #'   Only \code{stat_value} is compared. \code{stat_label} and \code{fmt_fn}
 #'   are display hints: for example \code{fmt_fn = "percent"} means "format
@@ -108,8 +128,12 @@ compare_ard <- function(actual, expected, tolerance = 1e-10,
   .tlg_flag(relative, "relative")
   actual <- .ard_qc_data(actual, "actual")
   expected <- .ard_qc_data(expected, "expected")
-  actual_keys <- .ard_keys(actual)
-  expected_keys <- .ard_keys(expected)
+  depth <- .ard_wire_depths(list(actual, expected))
+  actual <- .ard_wire_pad(actual, depth[["group"]], depth[["strata"]])
+  expected <- .ard_wire_pad(expected, depth[["group"]], depth[["strata"]])
+  columns <- .ard_wire_key_columns(actual)
+  actual_keys <- .ard_wire_keys(actual)
+  expected_keys <- .ard_wire_keys(expected)
   matched <- match(actual_keys, expected_keys)
   present <- which(!is.na(matched))
   a <- as.double(actual$stat_value[present])
@@ -119,7 +143,7 @@ compare_ard <- function(actual, expected, tolerance = 1e-10,
   finite <- is.finite(a) & is.finite(e)
   limit <- if (relative) tolerance * abs(e[finite]) else tolerance
   same[finite] <- abs(a[finite] - e[finite]) <= limit
-  changed <- actual[present[!same], .ard_key_columns, drop = FALSE]
+  changed <- actual[present[!same], columns, drop = FALSE]
   changed$actual <- a[!same]
   changed$expected <- e[!same]
   changed$difference <- a[!same] - e[!same]

@@ -34,6 +34,8 @@
   invisible(ard)
 }
 
+.tlg_stat_id_pattern <- "[A-Za-z_][A-Za-z0-9_.]*"
+
 #' Parse statistic placeholders and literal brace escapes.
 #' @noRd
 .tlg_parse_template <- function(template, arg = "`template`") {
@@ -41,7 +43,7 @@
     !is.null(dim(template)) || is.na(template)) {
     stop(sprintf("%s must be one non-missing string.", arg), call. = FALSE)
   }
-  pattern <- "[{]{2}|[}]{2}|[{][A-Za-z_][A-Za-z0-9_.]*[}]|[{}]"
+  pattern <- paste0("[{]{2}|[}]{2}|[{]", .tlg_stat_id_pattern, "[}]|[{}]")
   matches <- gregexpr(pattern, template)
   tokens <- regmatches(template, matches)[[1L]]
   if (any(tokens %in% c("{", "}"))) {

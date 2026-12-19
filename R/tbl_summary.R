@@ -166,10 +166,10 @@
   continuous <- state$continuous[[variable]]
   label <- state$labels[[variable]]
   ard <- if (continuous) {
-    ard_continuous(data, by, variable,
+    .ard_continuous(data, by, variable,
       conf.level = if (is.null(state$conf.level)) 0.95 else state$conf.level)
   } else {
-    ard_categorical(data, by, variable)
+    .ard_categorical(data, by, variable)
   }
   ard$variable_label <- rep(label, nrow(ard))
 
@@ -409,7 +409,7 @@
 #'   )
 #' bmi$table_body
 #' subset(bmi$ard, stat_name %in% c("n_miss", "p_miss"),
-#'   select = c(group_level, stat_name, stat_value)
+#'   select = c(group1_level, stat_name, stat_value)
 #' )
 #' @seealso \code{\link{ard_summary}}, \code{\link{modify_header}},
 #'   \code{\link{tbl_stack}}
@@ -419,7 +419,7 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
                         overall = NULL, overall_last = FALSE, p = NULL,
                         pvalue_fun = NULL, n = NULL, difference = NULL,
                         difference_digits = NULL) {
-  if (is.data.frame(ard)) ard <- .ard_restore_types(ard)
+  ard <- .ard_for_engine(ard, "ard_summary")
   spec <- .tlg_summary_spec(ard)
   if (is.null(variables)) variables <- spec$variables
   if (!.tlg_text_vector(variables) || !length(variables) ||
@@ -467,7 +467,8 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
   body <- .tlg_summary_render(results, groups, render, categories)
   state$ard_cells <- attr(body, "ard_cells")
   attr(body, "ard_cells") <- NULL
-  out <- .new_tinyard(body, results, .tlg_meta(groups), state)
+  out <- .new_tinyard(body, results,
+    .tlg_by_spanners(.tlg_meta(groups), state$ard_cells, ard), state)
   if (overall) {
     pooled <- .tlg_analysis_rows(ard,
       .tlg_summary_keys(NA_character_, "Overall", state, categories))
@@ -495,12 +496,13 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
     computed$ard <- ard
     out <- .tlg_render_difference(out, computed, difference_digits)
   }
-  .tlg_canonical_ard(out, ard)
+  .tlg_wire_table(.tlg_canonical_ard(out, ard), ard)
 }
 
 #' Resolve eligible records, summary variables, labels, and types.
 #' @noRd
-.tlg_summary_input <- function(data, by, variables, label, type) {
+.tlg_summary_input <- function(data, by, variables, label, type,
+                               exclude = by) {
   if (!is.data.frame(data) || anyDuplicated(names(data))) {
     stop("`data` must be a data.frame with unique column names.",
       call. = FALSE
@@ -510,7 +512,7 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
   if (!length(groups$levels)) {
     stop("`by` has no non-missing treatment groups.", call. = FALSE)
   }
-  columns <- setdiff(names(data), by)
+  columns <- setdiff(names(data), exclude)
   # ADaM datasets carry dates; summarize them only when explicitly included.
   if (is.null(variables)) {
     variables <- columns[!vapply(data[columns], .tlg_is_time, logical(1))]

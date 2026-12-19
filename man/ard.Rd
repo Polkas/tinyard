@@ -12,7 +12,8 @@ ard_continuous(
   by = NULL,
   variables,
   quantile_type = 2,
-  conf.level = 0.95
+  conf.level = 0.95,
+  strata = NULL
 )
 
 ard_categorical(
@@ -57,9 +58,17 @@ ard_lab_shift(
 \item{data}{A data frame of observations, adverse events, or laboratory
 records, depending on the analysis.}
 
-\item{by}{Optional name of the treatment or grouping column.
-\code{NULL} omits treatment grouping; categorical results can still be
-stratified with \code{strata}.}
+\item{by}{Optional character vector naming one or more treatment or
+grouping columns. With multiple columns, each observed combination
+defines one joint group (for example, treatment by sex). Factor and
+logical columns retain their declared levels, including empty joint
+groups; character and numeric columns contribute only observed
+combinations. Missing group values are omitted from descriptive
+summaries; safety-population analyses reject missing assignments.
+\code{NULL} omits grouping.
+Joint groups are distinct from \code{strata}: \code{by} defines groups
+compared with one another, while \code{strata} partitions the
+descriptive analysis into independent subsets.}
 
 \item{variables}{Character vector of column names to summarize.}
 
@@ -71,6 +80,12 @@ stratified with \code{strata}.}
 interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
 \code{ard_ae()} with \code{difference = TRUE}, the level of the
 difference intervals.}
+
+\item{strata}{Optional character vector of distinct stratum columns
+for \code{ard_continuous()} and \code{ard_categorical()}. Each
+observed tuple among eligible records is analyzed separately, including
+tuples with missing stratum values. Unused stratum combinations are
+not generated. A column cannot appear in both \code{by} and \code{strata}.}
 
 \item{denom}{Percentage denominator for each categorical variable:
 \code{"column"} counts eligible responses in the group,
@@ -91,20 +106,10 @@ term rows in \code{ard_ae()}. That category contributes to
 the applicable denominators. Records with missing grouping values
 remain excluded when \code{by} is supplied.}
 
-\item{strata}{Optional name of one categorical stratum column. Only
-observed strata among records eligible for grouping are included (all
-records when \code{by = NULL}); observed missing stratum values form
-their own stratum.
-Factor levels retain their declared order, but unused stratum levels
-are not generated.}
-
 \item{denominators}{Optional data frame of externally supplied categorical
-denominators. It must contain character columns \code{group_var},
-\code{group_level}, \code{strata_var}, \code{strata_level}, and
-\code{variable}, plus numeric whole-number \code{N}. These are the exact
-matching fields in the ARD cell key; \code{NA} is used for
-\code{group_var} when \code{by = NULL} and for both stratum fields when
-\code{strata = NULL}. Supply exactly one row for every variable,
+denominators. Supply the same character group and stratum pairs as
+in the resulting ARD, plus character \code{variable} and numeric
+whole-number \code{N}. Supply exactly one row for every variable,
 treatment-group, and observed-stratum cell, including empty factor
 treatment groups; duplicate, missing, or unmatched keys are errors.
 \code{N} is the number of eligible input records in the denominator
@@ -115,11 +120,11 @@ this denominator only when \code{include_na = TRUE}. Zero is valid and
 produces a missing percentage when the numerator is also zero.}
 
 \item{population}{A safety population data frame containing the subject
-identifier and, when \code{by} is supplied, the grouping column.
+identifier and, when \code{by} is supplied, every grouping column.
 All record subjects must be in \code{population}. Subject IDs and
-population treatment assignments cannot be missing, and each subject
-must have an unambiguous assignment. If the grouping column is also in
-\code{data}, its values must be non-missing and agree with
+population grouping assignments cannot be missing, and each subject
+must have an unambiguous assignment. If grouping columns are also in
+\code{data}, all must be present, non-missing and agree with
 \code{population}.}
 
 \item{subject}{Name of the subject identifier column.}
@@ -138,10 +143,15 @@ Its levels are ordered by factor level order, otherwise ascending
 
 \item{difference}{For \code{ard_ae()}, whether to add treatment
 differences in subject incidence for every row, comparing each group
-with \code{reference}. Requires \code{by} with at least two groups.}
+with \code{reference}. Requires \code{by} with at least two groups.
+With several \code{by} columns, \code{reference} must be supplied as
+one level per \code{by} column, in that order.}
 
 \item{reference}{For \code{ard_ae()} with \code{difference = TRUE}, the
-reference treatment group; defaults to the first group.}
+reference treatment group; defaults to the first group when \code{by}
+has one column. For several \code{by} columns, supply a character
+vector such as \code{c("Placebo", "F")}; if named, names must match
+\code{by} in order.}
 
 \item{method}{For \code{ard_ae()} with \code{difference = TRUE}, the
 interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
@@ -180,8 +190,9 @@ that takes the non-missing values in input order and returns one of those
 values. The default \code{NULL} rejects distinct observed results.}
 }
 \value{
-A data frame with columns \code{group_var}, \code{group_level},
-\code{strata_var}, \code{strata_level}, \code{variable},
+A data frame with zero or more \code{group1}/\code{group1_level},
+\code{group2}/\code{group2_level}, etc. pairs, then zero or more
+\code{strata1}/\code{strata1_level}, etc. pairs, followed by \code{variable},
 \code{variable_label}, \code{context}, \code{stat_name},
 \code{stat_label}, \code{stat_value}, and \code{fmt_fn}.
 \code{stat_value} is numeric; every other column is character.
@@ -279,8 +290,8 @@ records has zero incidence, not a missing percentage.
 
 With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
 \eqn{100(p_1 - p_0)} in percentage points for every row, from the same
-counts and population denominators. Its rows have \code{group_level}
-\code{"<group> vs <reference>"}, \code{context}
+counts and population denominators. The group levels identify the
+comparison group (not the reference). These rows have \code{context}
 \code{"difference:<row context>"}, and \code{stat_name}
 \code{estimate}, \code{conf.low}, \code{conf.high}, and
 \code{conf.level}; the \code{stat_label} of \code{estimate} names the
@@ -292,8 +303,8 @@ table from the ARD alone. Group rows have \code{variable}
 \code{"design"} and \code{context} \code{"design:group"}, with the
 display \code{order}, safety population \code{N} and, with
 differences, a \code{reference} flag for each group. Display-order rows
-have \code{stat_name} \code{"order"}, missing \code{group_var} and
-\code{group_level}, the \code{variable} and \code{context} of each table
+have \code{stat_name} \code{"order"}, missing group selectors, the
+\code{variable} and \code{context} of each table
 row, and the row label in \code{stat_label}. A laboratory shift with no
 parameters keeps one order row for the parameter column with
 \code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
@@ -302,12 +313,11 @@ those with \code{variable} \code{"design"} or \code{stat_name}
 }
 \section{Result key and row order}{
 
-A result is identified by \code{group_var}, \code{group_level},
-\code{strata_var}, \code{strata_level}, \code{variable}, \code{context},
+A result is identified by all group and stratum pairs,
+\code{variable}, \code{context},
 and \code{stat_name}; join on these, never on row positions or labels.
-Unstratified results have missing values in both stratum fields. A
-missing observed stratum has a non-missing \code{strata_var} and a
-missing \code{strata_level}, so it is distinct from an unstratified
+Unstratified results have no stratum selectors. An observed missing
+stratum value retains the stratum name, so it is distinct from an unstratified
 result. \code{context} is the category for
 categorical results and \code{"variable"} for continuous results. Context
 alone is not a key: a category may itself be named \code{"variable"}, and
@@ -315,14 +325,19 @@ its \code{n}, \code{p}, and \code{N} rows remain distinct by
 \code{stat_name} from missing-count rows that \code{\link{tbl_summary}}
 adds for the same variable.
 
-A row with a non-missing \code{group_var} and a missing
-\code{group_level} is an across-group result, such as the test
+When \code{by} names several columns, they define joint groups in the
+supplied order. Each component name and level occupies its own pair
+of columns. Strata use separate pairs: each observed stratum tuple
+is an independent analysis partition, not a comparison group.
+
+A row with group names and all group levels missing can be an
+across-group result, such as the test
 statistic and p-value that \code{\link{ard_summary}(p = TRUE)} stores
 with \code{context} \code{"test"}: it compares all levels of
-\code{group_var} rather than describing one of them. Rows with both
-missing are ungrouped: layout (order) rows, or results of an analysis
-without \code{by}. Treatment comparisons have a \code{group_level} of
-the form \code{"<group> vs <reference>"}.
+the named grouping variables rather than describing one level tuple.
+Rows without group selectors are ungrouped or pooled. In difference
+contexts, levels identify the comparison group; the reference is in
+the group design rows.
 
 Rows are ordered by variable, observed stratum, context in display order,
 group in level order, then statistic. \code{stat_label} and \code{fmt_fn}
@@ -386,7 +401,7 @@ subject population.
 
 \examples{
 saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
-key <- c("group_level", "context", "stat_name", "stat_value")
+key <- c("group1_level", "context", "stat_name", "stat_value")
 
 head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
 head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
@@ -396,7 +411,7 @@ ae <- ard_ae(adae, saf,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD"
 )
-any_ae <- subset(ae, context == "ae:any" & !is.na(group_level))
+any_ae <- subset(ae, context == "ae:any" & !is.na(group1_level))
 any_ae[key]
 # QC: any-event n against independently deduplicated subjects
 ids <- unique(adae$USUBJID)
@@ -438,7 +453,7 @@ cell <- function(denom, include_na = FALSE) {
     by = "arm", variables = "response",
     denom = denom, include_na = include_na
   )
-  subset(res, group_level == "A" & context == "Yes",
+  subset(res, group1_level == "A" & context == "Yes",
     select = c(stat_name, stat_value)
   )
 }

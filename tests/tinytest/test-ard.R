@@ -1,26 +1,26 @@
-key <- c(
-  "group_var", "group_level", "strata_var", "strata_level",
-  "variable", "context", "stat_name"
-)
+key <- c("variable", "context", "stat_name")
 get_value <- function(x, arm, stat, context, variable = unique(x$variable)) {
-  x$stat_value[x$group_level == arm & x$stat_name == stat &
+  level <- if ("group1_level" %in% names(x)) x$group1_level else
+    rep(NA_character_, nrow(x))
+  x$stat_value[level %in% arm & x$stat_name == stat &
     x$context %in% context & x$variable %in% variable]
 }
 expect_schema <- function(x) {
+  selectors <- grep("^(group|strata)[1-9]", names(x), value = TRUE)
   expect_identical(names(x), c(
-    "group_var", "group_level", "strata_var", "strata_level", "variable",
+    selectors, "variable",
     "variable_label", "context", "stat_name",
     "stat_label", "stat_value", "fmt_fn"
   ))
   expect_identical(
     unname(vapply(x, typeof, "")),
-    c(rep("character", 9L), "double", "character")
+    c(rep("character", length(selectors) + 5L), "double", "character")
   )
   expect_identical(
     sort(names(attributes(x))),
     c("class", "names", "row.names")
   )
-  expect_identical(anyDuplicated(x[key]), 0L)
+  expect_identical(anyDuplicated(x[c(selectors, key)]), 0L)
   expect_false(anyNA(x[c("variable", "context", "stat_name")]))
 }
 expect_same_contexts <- function(reference, candidate, identity) {
@@ -67,8 +67,8 @@ demog <- data.frame(
 )
 cont <- ard_continuous(demog, "arm", "age")
 expect_schema(cont)
-expect_true(all(is.na(cont$strata_var) & is.na(cont$strata_level)))
-expect_identical(unique(cont$group_level), levels(demog$arm))
+expect_false(any(grepl("^strata", names(cont))))
+expect_identical(unique(cont$group1_level), levels(demog$arm))
 expect_identical(unique(cont$context), "variable")
 expect_identical(
   unique(cont$fmt_fn[cont$stat_name %in% c("N", "n")]),
@@ -76,7 +76,7 @@ expect_identical(
 )
 obs <- c(1, 2, 8, 10)
 q <- unname(quantile(obs, c(0.25, 0.5, 0.75), type = 2))
-expect_equal(cont$stat_value[cont$group_level == "A"],
+expect_equal(cont$stat_value[cont$group1_level == "A"],
   c(
     5, 4, 1, 20, mean(obs), sd(obs), t.test(obs)$conf.int,
     q[2], q[1], q[3],
@@ -123,14 +123,14 @@ for (type in 1:9) {
       IQR(x, type = type), min(x), max(x),
       100 * sd(x) / mean(x), exp(mean(log(x)))
     )
-    expect_equal(pk_ard$stat_value[pk_ard$group_level == arm], reference,
+    expect_equal(pk_ard$stat_value[pk_ard$group1_level == arm], reference,
       tolerance = 1e-10
     )
     expect_equal(
       ard_continuous(
         pk[60:1, ], "arm", "conc",
         type
-      )$stat_value[pk_ard$group_level == arm],
+      )$stat_value[pk_ard$group1_level == arm],
       reference,
       tolerance = 1e-10
     )
@@ -180,8 +180,8 @@ for (y in list(c(0, 0), c(1, 1), 1e12 + c(0, 2^-10))) {
   flat <- ard_continuous(data.frame(y = y), variables = "y")
   expect_identical(flat$stat_value[flat$stat_name %in% ci], rep(NA_real_, 2))
   if (all(y == 0)) {
-    expect_identical(get_value(flat, "Overall", "mean", "variable"), 0)
-    expect_identical(get_value(flat, "Overall", "sd", "variable"), 0)
+    expect_identical(get_value(flat, NA_character_, "mean", "variable"), 0)
+    expect_identical(get_value(flat, NA_character_, "sd", "variable"), 0)
   }
 }
 centered <- c(-1, 0, 1)
@@ -217,8 +217,8 @@ expect_error(
   "print identically"
 )
 overall <- ard_continuous(demog, variables = "age")
-expect_identical(overall$group_var[[1L]], NA_character_)
-expect_identical(get_value(overall, "Overall", "N", "variable"), 8)
+expect_false(any(grepl("^group", names(overall))))
+expect_identical(get_value(overall, NA_character_, "N", "variable"), 8)
 expect_schema(ard_continuous(demog[FALSE, ], "arm", character()))
 expect_identical(
   nrow(ard_continuous(demog[FALSE, ], "arm", "age")),
@@ -231,7 +231,7 @@ expect_error(ard_continuous(demog, "arm", "nope"), "`variables`")
 # Character groups sort in the C locale, so record order does not matter.
 chr <- data.frame(g = c("b", "a", "B", "a"), x = c(4, 1, 2, 3))
 chr_ard <- ard_continuous(chr, "g", "x")
-expect_identical(unique(chr_ard$group_level), c("B", "a", "b"))
+expect_identical(unique(chr_ard$group1_level), c("B", "a", "b"))
 expect_identical(ard_continuous(chr[4:1, ], "g", "x"), chr_ard)
 
 # Categorical summaries ---------------------------------------------------
@@ -273,7 +273,7 @@ expect_identical(get_value(plain, "A", "N", "x"), 4)
 expect_identical(get_value(plain, "A", "p", "absent"), 0)
 expect_identical(get_value(plain, "Unused", "p", "absent"), NA_real_)
 expect_identical(plain$stat_name[1:3], c("n", "p", "N"))
-expect_identical(plain$group_level[seq(1, 12, by = 3)], levels(demog$arm))
+expect_identical(plain$group1_level[seq(1, 12, by = 3)], levels(demog$arm))
 excluded_missing <- data.frame(
   arm = factor(c("A", NA), levels = c("A", "U")),
   response = c("yes", NA)
@@ -295,7 +295,7 @@ expect_identical(
 )
 lgl <- ard_categorical(typed, variables = "lgl")
 expect_identical(unique(lgl$context), c("FALSE", "TRUE"))
-expect_identical(get_value(lgl, "Overall", "n", "FALSE"), 0)
+expect_identical(get_value(lgl, NA_character_, "n", "FALSE"), 0)
 chr_levels <- ard_categorical(typed[4:1, ], variables = "chr")$context
 expect_identical(
   unique(chr_levels),
@@ -331,16 +331,16 @@ stratified <- ard_categorical(
   include_na = TRUE, strata = "site"
 )
 expect_schema(stratified)
-expect_identical(unique(stratified$strata_var), "site")
-expect_identical(unique(stratified$strata_level), c("North", "South", NA))
-expect_false(any(stratified$strata_level == "Unused", na.rm = TRUE))
+expect_identical(unique(stratified$strata1), "site")
+expect_identical(unique(stratified$strata1_level), c("North", "South", NA))
+expect_false(any(stratified$strata1_level == "Unused", na.rm = TRUE))
 strat_value <- function(x, arm, stratum, stat, context) {
   stratum_match <- if (is.na(stratum)) {
-    is.na(x$strata_level)
+    is.na(x$strata1_level)
   } else {
-    !is.na(x$strata_level) & x$strata_level == stratum
+    !is.na(x$strata1_level) & x$strata1_level == stratum
   }
-  use <- x$group_level == arm & stratum_match &
+  use <- x$group1_level %in% arm & stratum_match &
     x$stat_name == stat & x$context == context
   x$stat_value[use]
 }
@@ -386,7 +386,7 @@ expect_identical(strat_value(all_stratified, "B", "North", "N", "yes"), 3)
 # External denominators are matched exactly on the complete cell key, and
 # represent record counts rather than deduplicated subjects.
 denominator_cells <- unique(stratified[c(
-  "group_var", "group_level", "strata_var", "strata_level", "variable"
+  "group1", "group1_level", "strata1", "strata1_level", "variable"
 )])
 denominator_cells$N <- 10
 supplied <- ard_categorical(
@@ -399,14 +399,14 @@ expect_identical(
   0
 )
 zero_cell <- denominator_cells[which(
-  denominator_cells$group_level == "B" &
-    denominator_cells$strata_level == "South"
+  denominator_cells$group1_level == "B" &
+    denominator_cells$strata1_level == "South"
 ), , drop = FALSE]
 zero_cell$N <- 0
 zero_denoms <- rbind(
   denominator_cells[-which(
-    denominator_cells$group_level == "B" &
-      denominator_cells$strata_level == "South"
+    denominator_cells$group1_level == "B" &
+      denominator_cells$strata1_level == "South"
   ), ],
   zero_cell
 )
@@ -431,7 +431,7 @@ expect_error(
   "one row per matching cell key"
 )
 extra_denominator <- denominator_cells[1L, ]
-extra_denominator$group_level <- "Not observed"
+extra_denominator$group1_level <- "Not observed"
 expect_error(
   ard_categorical(
     stratified_data, "arm", "response", strata = "site",
@@ -463,7 +463,7 @@ logical_strata <- ard_categorical(
   data.frame(site = c(FALSE, FALSE), response = c("yes", "no")),
   variables = "response", strata = "site"
 )
-expect_identical(unique(logical_strata$strata_level), "FALSE")
+expect_identical(unique(logical_strata$strata1_level), "FALSE")
 
 # Adverse events ----------------------------------------------------------
 population <- data.frame(
@@ -483,10 +483,15 @@ events <- data.frame(
 )
 # Results without design rows, and table rows rebuilt from the design rows
 # alone: roles come from the documented context prefixes.
-results <- function(x) tinyard:::.ard_drop_design(x)
+results <- function(x) {
+  out <- subset(x, context != "design:group" & stat_name != "order")
+  rownames(out) <- NULL
+  out
+}
 display_order <- function(x) {
-  o <- x[x$stat_name == "order" & is.na(x$group_var) &
-    is.na(x$group_level) & x$context != "design:group", ]
+  pooled <- if ("group1" %in% names(x)) is.na(x$group1) &
+    is.na(x$group1_level) else rep(TRUE, nrow(x))
+  o <- x[x$stat_name == "order" & pooled & x$context != "design:group", ]
   o[order(o$stat_value), ]
 }
 ae_rows <- function(x) {
@@ -542,7 +547,7 @@ expect_identical(
 )
 expect_identical(unique(ae$stat_label), c("Subjects", "%", "Population N"))
 design <- subset(ae_full, context == "design:group")
-expect_identical(unique(design$group_level), levels(population$arm))
+expect_identical(unique(design$group1_level), levels(population$arm))
 expect_equal(design$stat_value[design$stat_name == "N"], c(3, 3, 0))
 expect_false(any(design$stat_name == "reference"))
 for (i in which(rows$row_type != "any")) {
@@ -710,7 +715,8 @@ expect_identical(
     "(Missing)", "Unused SOC"
   )
 )
-merged <- merge(by_levels$ard, by_frequency$ard, by = key)
+merged <- merge(by_levels$ard, by_frequency$ard,
+  by = c("group1", "group1_level", key))
 expect_identical(nrow(merged), nrow(ae))
 expect_identical(merged$stat_value.x, merged$stat_value.y)
 expect_error(
@@ -742,8 +748,8 @@ pooled <- ard_ae(events_chr,
   subject = "id", soc = "soc", pt = "pt",
   population = population
 )
-expect_identical(unique(results(pooled)$group_level), "Overall")
-expect_identical(get_value(pooled, "Overall", "N", "ae:any"), 6)
+expect_false(any(grepl("^group", names(results(pooled)))))
+expect_identical(get_value(pooled, NA_character_, "N", "ae:any"), 6)
 
 # Laboratory shifts -------------------------------------------------------
 labs <- data.frame(
@@ -915,3 +921,89 @@ expect_false(anyDuplicated(adsl$USUBJID) > 0)
 expect_identical(attr(adsl$AGE, "label"), "Age")
 expect_true(all(adae$USUBJID %in% adsl$USUBJID[adsl$SAFFL == "Y"]))
 expect_true(all(c("PARAMCD", "AVAL", "BNRIND", "ANRIND") %in% names(adlb)))
+
+# Multiple `by` columns define joint groups; `strata` remains an independent
+# analysis key and is never folded into the group.
+joint_data <- data.frame(
+  arm = factor(c("A", "A", "B"), levels = c("A", "B")),
+  sex = factor(c("F", "M", "F"), levels = c("F", "M")),
+  site = c("North", "North", "South"),
+  value = c(1, 3, 5),
+  response = c("yes", "no", "yes")
+)
+joint_cont <- ard_continuous(joint_data, by = c("arm", "sex"),
+  variables = "value")
+expect_identical(unique(joint_cont$group1), "arm")
+expect_identical(unique(joint_cont$group2), "sex")
+tuple_levels <- function(x) {
+  out <- unique(x[c("group1_level", "group2_level")])
+  rownames(out) <- NULL
+  out
+}
+expect_identical(tuple_levels(joint_cont), data.frame(
+  group1_level = c("A", "A", "B", "B"),
+  group2_level = c("F", "M", "F", "M")))
+joint_n <- joint_cont$stat_value[joint_cont$stat_name == "N"]
+expect_identical(joint_n, c(1, 1, 1, 0))
+expect_false(any(joint_cont$context == "design:by"))
+expect_identical(
+  joint_cont$stat_value[joint_cont$group1_level == "A" &
+    joint_cont$group2_level == "F" &
+    joint_cont$stat_name == "mean"],
+  mean(joint_data$value[joint_data$arm == "A" & joint_data$sex == "F"])
+)
+reversed_joint <- ard_continuous(joint_data, by = c("sex", "arm"),
+  variables = "value")
+expect_identical(unique(reversed_joint$group1), "sex")
+expect_identical(unique(reversed_joint$group2), "arm")
+expect_identical(tuple_levels(reversed_joint), data.frame(
+  group1_level = c("F", "F", "M", "M"),
+  group2_level = c("A", "B", "A", "B")))
+joint_char <- ard_continuous(
+  transform(joint_data, arm = as.character(arm), sex = as.character(sex)),
+  by = c("arm", "sex"), variables = "value"
+)
+expect_identical(tuple_levels(joint_char), data.frame(
+  group1_level = c("A", "A", "B"), group2_level = c("F", "M", "F")))
+mixed_joint <- ard_continuous(data.frame(
+  arm = factor(c("A", "B"), levels = c("A", "B")),
+  visit = c("Week 1", "Week 2"), value = 1:2
+), by = c("arm", "visit"), variables = "value")
+expect_identical(tuple_levels(mixed_joint), data.frame(
+  group1_level = c("A", "A", "B", "B"),
+  group2_level = c("Week 1", "Week 2", "Week 1", "Week 2")))
+expect_identical(mixed_joint$stat_value[mixed_joint$stat_name == "N"],
+  c(1, 0, 0, 1))
+joint_stratified <- ard_categorical(joint_data,
+  by = c("arm", "sex"), variables = "response", strata = "site")
+joint_stratified_results <- subset(joint_stratified, variable != "design")
+expect_identical(unique(joint_stratified_results$group1), "arm")
+expect_identical(unique(joint_stratified_results$group2), "sex")
+expect_identical(unique(joint_stratified_results$strata1), "site")
+expect_identical(unique(joint_stratified_results$strata1_level),
+  c("North", "South"))
+expect_identical(
+  tuple_levels(subset(joint_stratified_results, stat_name == "N")),
+  tuple_levels(joint_cont)
+)
+expect_error(ard_continuous(joint_data, by = c("arm", "arm"),
+  variables = "value"), "distinct")
+expect_error(ard_categorical(joint_data, by = c("arm", "sex"),
+  variables = "response", strata = "arm"), "different columns")
+bad_name <- joint_data
+names(bad_name)[names(bad_name) == "arm"] <- "arm / treatment"
+named_joint <- ard_continuous(bad_name, by = c("arm / treatment", "sex"),
+  variables = "value")
+expect_identical(unique(named_joint$group1), "arm / treatment")
+expect_identical(tuple_levels(named_joint), tuple_levels(joint_cont))
+collision <- data.frame(
+  x = factor(c("A / B", "A"), levels = c("A / B", "A")),
+  y = factor(c("C", "B / C"), levels = c("C", "B / C")),
+  value = 1:2
+)
+collision_ard <- ard_continuous(collision, by = c("x", "y"),
+  variables = "value")
+expect_identical(get_value(subset(collision_ard, group2_level == "C"),
+  "A / B", "mean", "variable"), 1)
+expect_identical(get_value(subset(collision_ard, group2_level == "B / C"),
+  "A", "mean", "variable"), 2)

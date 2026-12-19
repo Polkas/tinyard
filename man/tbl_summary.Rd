@@ -150,7 +150,7 @@ bmi <- ard_summary(adsl, by = "TRT01A", variables = "BMIBL") |>
   )
 bmi$table_body
 subset(bmi$ard, stat_name \%in\% c("n_miss", "p_miss"),
-  select = c(group_level, stat_name, stat_value)
+  select = c(group1_level, stat_name, stat_value)
 )
 }
 \seealso{

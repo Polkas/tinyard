@@ -22,7 +22,6 @@ ancova_rows <- data.frame(variable = "CHG",
   template = c("{n}", "{estimate} ({std.error})", "({conf.low}, {conf.high})",
     "{estimate} ({std.error})", "({conf.low}, {conf.high})", "{p.value}"),
   context = rep(c("ancova:lsmean:equal", "ancova:difference"), each = 3L),
-  strata_var = NA_character_, strata_level = NA_character_,
   digits = c(NA, 2, 2, 2, 2, NA), row_type = "level",
   stringsAsFactors = FALSE
 )
@@ -30,9 +29,8 @@ difference <- rep(rep(c(FALSE, TRUE), each = 3L), 3L)
 column <- rep(arms, each = 6L)
 blank <- difference & column == "Placebo"
 ancova_cells <- data.frame(row = rep(1:6, 3L), column = column,
-  group_var = ifelse(blank, NA_character_, "TRT01P"),
-  group_level = ifelse(blank, NA_character_,
-    ifelse(difference, paste(column, "vs Placebo"), column)),
+  group1 = ifelse(blank, NA_character_, "TRT01P"),
+  group1_level = ifelse(blank, NA_character_, column),
   blank = blank, stringsAsFactors = FALSE
 )
 by_hand <- tbl_from_ard(ancova_ard, ancova_rows,
@@ -50,11 +48,10 @@ vignette_cells <- expand.grid(row = 1:6, column = arms,
   stringsAsFactors = FALSE)
 diff_rows <- ancova_rows$context[vignette_cells$row] == "ancova:difference"
 vignette_cells$blank <- diff_rows & vignette_cells$column == "Placebo"
-vignette_cells$group_var <- ifelse(vignette_cells$blank, NA_character_,
+vignette_cells$group1 <- ifelse(vignette_cells$blank, NA_character_,
   "TRT01P")
-vignette_cells$group_level <- ifelse(vignette_cells$blank, NA_character_,
-  ifelse(diff_rows, paste(vignette_cells$column, "vs Placebo"),
-    vignette_cells$column))
+vignette_cells$group1_level <- ifelse(vignette_cells$blank, NA_character_,
+  vignette_cells$column)
 vignette <- tbl_from_ard(ancova_ard, ancova_rows[c("variable", "context",
   "label", "template", "digits")], cells = vignette_cells)
 expect_identical(wrapped$table_body, vignette$table_body)
@@ -68,9 +65,9 @@ expect_identical(unname(relabelled@meta$headers),
 expect_identical(relabelled$table_body$result_1[2L],
   sprintf("%.1f (%.1f)",
     subset(ancova_ard, context == "ancova:lsmean:equal" &
-      group_level == "Placebo" & stat_name == "estimate")$stat_value,
+      group1_level == "Placebo" & stat_name == "estimate")$stat_value,
     subset(ancova_ard, context == "ancova:lsmean:equal" &
-      group_level == "Placebo" & stat_name == "std.error")$stat_value))
+      group1_level == "Placebo" & stat_name == "std.error")$stat_value))
 expect_error(tbl_ancova(ancova_ard, column_labels = c(Active = "A")),
   "column_labels")
 expect_error(tbl_ancova(ancova_ard, digits = 1.5), "digits")
@@ -96,7 +93,7 @@ observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
   reference = "Placebo", visit = "AVISIT", describe = c(Baseline = "BASE"),
   weights = "proportional")
-visits <- unique(by_visit$strata_level)
+visits <- unique(by_visit$strata1_level)
 visit_rows <- do.call(rbind, lapply(visits, function(v) {
   data.frame(
     variable = c("CHG", "BASE", "BASE", rep("CHG", 6L)),
@@ -107,7 +104,7 @@ visit_rows <- do.call(rbind, lapply(visits, function(v) {
       "{estimate} ({std.error})", "({conf.low}, {conf.high})", "{p.value}"),
     context = c("ancova:lsmean:proportional", rep("ancova:descriptive", 2L),
       rep("ancova:lsmean:proportional", 3L), rep("ancova:difference", 3L)),
-    strata_var = "AVISIT", strata_level = v,
+    strata1 = "AVISIT", strata1_level = v,
     digits = c(NA, NA, 2, NA, 2, 2, 2, 2, NA),
     row_type = c("label", rep("level", 8L)), stringsAsFactors = FALSE)
 }))
@@ -118,10 +115,8 @@ visit_column <- rep(arms, each = k)
 visit_blank <- rep(kind == "none", 3L) |
   (rep(kind == "comparison", 3L) & visit_column == "Placebo")
 visit_cells <- data.frame(row = rep(seq_len(k), 3L), column = visit_column,
-  group_var = ifelse(visit_blank, NA_character_, "TRT01P"),
-  group_level = ifelse(visit_blank, NA_character_,
-    ifelse(rep(kind == "comparison", 3L), paste(visit_column, "vs Placebo"),
-      visit_column)),
+  group1 = ifelse(visit_blank, NA_character_, "TRT01P"),
+  group1_level = ifelse(visit_blank, NA_character_, visit_column),
   blank = visit_blank, stringsAsFactors = FALSE)
 visit_hand <- tbl_from_ard(by_visit, visit_rows,
   column_labels = stats::setNames(arms, arms), cells = visit_cells) |>
@@ -148,7 +143,7 @@ term_labels <- c("(Intercept)", "TRT01P: Xanomeline Low Dose",
 n <- length(terms)
 model_cells <- data.frame(row = rep(seq_len(n), 3L),
   column = rep(c("estimate", "ci", "p.value"), each = n),
-  group_var = NA_character_, group_level = NA_character_, blank = FALSE,
+  blank = FALSE,
   template = rep(c("{estimate}", "({conf.low}, {conf.high})", "{p.value}"),
     each = n),
   digits = rep(c(2, 2, NA), each = n), stringsAsFactors = FALSE)
@@ -200,7 +195,7 @@ ev <- data.frame(id = c("a", "a", "c"))
 pt_ard <- ard_person_time(ev, pop, by = "arm", subject = "id",
   follow_up = "time", follow_up_unit = "years")
 pt_cells <- data.frame(row = rep(1:6, 2L), column = rep(c("B", "A"),
-  each = 6L), group_var = "arm", group_level = rep(c("B", "A"), each = 6L),
+  each = 6L), group1 = "arm", group1_level = rep(c("B", "A"), each = 6L),
   blank = FALSE, stringsAsFactors = FALSE)
 pt_hand <- tbl_from_ard(pt_ard,
   data.frame(variable = "event",
@@ -270,7 +265,7 @@ shuffled <- two_described[sample(nrow(two_described)), ]
 expect_identical(tbl_ancova(shuffled)$table_body,
   tbl_ancova(two_described)$table_body)
 strata_rows <- subset(two_described, context == "design:strata")
-expect_identical(strata_rows$strata_level, c("Week 4", "Week 8"))
+expect_identical(strata_rows$strata1_level, c("Week 4", "Week 8"))
 expect_identical(strata_rows$stat_value, c(1, 2))
 expect_identical(subset(single, context == "design:variable")$variable,
   c("AVAL", "BASE"))

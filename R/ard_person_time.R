@@ -9,15 +9,15 @@
 #'
 #' @param data Data frame of events with one row per event record and a
 #'   subject identifier. Event subjects must belong to \code{population}. If
-#'   \code{by} is supplied and also appears in \code{data}, its values must
-#'   agree with the population assignment.
+#'   \code{by} is supplied, \code{data} may contain none or all of the
+#'   grouping columns. If present, they must agree with the population.
 #' @param population Subject-level analysis population with exactly one row
 #'   per subject, the subject identifier, follow-up time, and (when
-#'   \code{by} is supplied) treatment/grouping column. This population, not
+#'   \code{by} is supplied) the grouping columns. This population, not
 #'   the event records, determines arm sizes and person-time.
-#' @param by Optional name of a treatment or grouping column in
-#'   \code{population} and, optionally, \code{data}. Missing group values
-#'   are not allowed.
+#' @param by Optional character vector of grouping column names in
+#'   \code{population}. Multiple columns define joint groups. Missing group
+#'   values are not allowed.
 #' @param subject Name of the subject identifier column in both data frames.
 #' @param follow_up Name of the numeric follow-up time column in
 #'   \code{population}. Every value must be positive and finite: missing,
@@ -94,6 +94,11 @@ ard_person_time <- function(data, population, by = NULL, subject,
                             conf.level = 0.95) {
   .ard_check_data(data)
   .ard_check_data(population, "population")
+  by_components <- by
+  joint <- .ard_joint_by(list(population = population, data = data), by)
+  population <- joint$frames$population
+  data <- joint$frames$data
+  by <- joint$by
   ids <- .ard_column(population, subject, "subject")
   event_ids <- .ard_column(data, subject, "subject")
   exposure <- .ard_column(population, follow_up, "follow_up")
@@ -156,17 +161,21 @@ ard_person_time <- function(data, population, by = NULL, subject,
   if (anyNA(id_index)) {
     .ard_stop("Every event subject must be present in `population`.")
   }
-  if (!is.null(by) && by %in% names(data)) {
-    event_group <- .ard_column(data, by, "by")
-    if (is.factor(event_group)) event_group <- as.character(event_group)
-    expected <- as.character(groups$group_level[groups$index[id_index]])
-    if (anyNA(event_group) || any(as.character(event_group) != expected)) {
-      .ard_stop("Event treatment/grouping values must agree with `population`.")
+  check_by <- if (length(by_components) > 1L) by_components else by
+  for (component in check_by) {
+    if (!component %in% names(data)) next
+    event_group <- .ard_column(data, component, "by")
+    expected <- as.character(population[[component]][id_index])
+    if (anyNA(event_group) ||
+      any(as.character(event_group) != expected)) {
+      .ard_stop(
+        "Event treatment/grouping values must agree with `population`."
+      )
     }
   }
 
   n_groups <- length(groups$group_level)
-  if (!n_groups) return(.ard_schema())
+  if (!n_groups) return(.ard_to_wire(.ard_schema(), joint))
   population_group <- groups$index
   event_group <- population_group[id_index]
   event_count <- tabulate(event_group, n_groups)
@@ -237,7 +246,7 @@ ard_person_time <- function(data, population, by = NULL, subject,
       "decimal", "decimal", "decimal"), times = n_groups)
   )
   group_var <- groups$group_var
-  rbind(results, .ard_design_groups(
+  .ard_to_wire(rbind(results, .ard_design_groups(
     if (is.na(group_var)) NULL else group_var, groups$group_level, groups$n
-  ))
+  )), joint)
 }

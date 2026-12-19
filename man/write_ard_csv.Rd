@@ -25,11 +25,11 @@ missing values, and numbers, so the reloaded ARD is
 \code{\link{identical}} to the original and rebuilds the same tables.
 }
 \details{
-The file is UTF-8 CSV with a header row of the eleven ARD
+The file is UTF-8 CSV with a header row of the ARD
   columns, in schema order, and \code{"\n"} line endings. Text values are
   always enclosed in double quotes, with embedded quotes doubled; a
   missing text value is an empty, unquoted field. So a missing
-  \code{group_level} (\code{,,}) is distinct from an empty string
+  \code{group1_level} (\code{,,}) is distinct from an empty string
   (\code{,"",}) and from a treatment group named \code{"NA"}
   (\code{,"NA",}). \code{stat_value} is unquoted and written with the
   fewest of 15, 16, or 17 significant digits (\code{sprintf("\%.17g")})
@@ -42,9 +42,9 @@ The file is UTF-8 CSV with a header row of the eleven ARD
   \code{read_ard_csv()} parses this format without type guessing. It
   also accepts unquoted text written by other tools, where an empty field
   or \code{NA} means missing, and \code{\link[utils]{write.csv}()} output
-  of an ARD (whose \code{NA} text becomes missing, so a literal text
-  \code{"NA"} cannot be told apart in such files). The result is
-  validated as an ARD: columns, types, and unique result keys.
+  of an ARD written without row names (which may round numbers). The result is
+  validated as an ARD: columns, types, and unique result keys. Files
+  using the old scalar group/stratum header must be regenerated.
 
   Results are written at full precision, never rounded. The file holds
   aggregate results only, but small counts can still disclose information

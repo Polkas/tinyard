@@ -19,16 +19,26 @@ expect_identical(
     population = pop)
 )
 
-# " vs " in an arm label is rejected only when comparisons are emitted.
+# " vs " can be part of an arm key; display labels still name the reference.
 expect_silent(ard_ae(ae, pop, "arm", "id", "soc", "pt"))
-expect_error(ard_ae(ae, pop, "arm", "id", "soc", "pt", difference = TRUE),
-  "must not contain \" vs \".*B vs C")
+ae_diff <- ard_ae(ae, pop, "arm", "id", "soc", "pt", difference = TRUE)
+expect_identical(unique(subset(ae_diff,
+  startsWith(context, "difference:"))$group1_level), "B vs C")
+expect_identical(tbl_ae(ae_diff)$meta$headers[["diff_2"]],
+  "Difference (95% CI)\nB vs C vs A")
 dat <- data.frame(arm = pop$arm, x = c(1, 2, 3, 2, 3, 4),
   y = c("a", "b", "a", "b", "b", "a"))
 expect_silent(ard_summary(dat, by = "arm", variables = c("x", "y")))
-expect_error(ard_summary(dat, by = "arm", variables = c("x", "y"),
-  difference = TRUE), "must not contain \" vs \"")
-expect_error(ard_ancova(dat, "arm", "x"), "vs")
+summary_diff <- ard_summary(dat, by = "arm", variables = c("x", "y"),
+  difference = TRUE)
+expect_identical(unique(subset(summary_diff, context == "difference" |
+  startsWith(context, "difference:"))$group1_level), "B vs C")
+expect_identical(tbl_summary(summary_diff)$meta$headers[["diff_2"]],
+  "Difference (95% CI)\nB vs C vs A")
+anc_diff <- ard_ancova(dat, "arm", "x")
+expect_identical(unique(subset(anc_diff,
+  context == "ancova:difference")$group1_level), "B vs C")
+expect_true("Difference vs A (SE)" %in% tbl_ancova(anc_diff)$table_body$label)
 
 # ard_ancova(): `by` is required and comes before `response`.
 anc <- data.frame(arm = rep(c("A", "B"), each = 4L),

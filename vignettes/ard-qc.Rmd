@@ -47,8 +47,9 @@ as ordinary numeric rows with the same key:
   within a variable; `stat_label` holds the display label.
 - `context = "design:variable"`, `stat_name = "continuous"`: 1 for a
   continuous summary, 0 for a categorical one.
-- `variable = "design"`, `context = "design:strata"`: ANCOVA visit order
-  (`stat_name = "strata_order"`).
+- `variable = "design"`, `context = "design:strata"`: one row per observed
+  stratum tuple with `stat_name = "strata_order"` (display order of the
+  stratum blocks) and all group fields missing.
 
 The matching `tbl_*()` function reads these rows, so the ARD alone rebuilds
 the table. `ard_continuous()` and `ard_categorical()` are building blocks
@@ -252,7 +253,8 @@ recover this provenance.
 strata <- c("SEX", "AGEGR1")
 strat <- ard_categorical(saf, by = "TRT01A", variables = "RACE",
   strata = strata)
-cells <- unique(strat[c(
+# Design rows are layout metadata, not analysis cells.
+cells <- unique(strat[strat$variable != "design", c(
   "group1", "group1_level", "strata1", "strata1_level",
   "strata2", "strata2_level", "variable"
 )])

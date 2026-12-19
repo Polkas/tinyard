@@ -169,7 +169,7 @@ build it with `tbl_from_ard()` as described in the
 [custom analyses vignette](custom-analyses.html).
 
 ```{r}
-ancova_ard <- ard_ancova(wk8, "TRT01P", "CHG",
+ancova_ard <- ard_ancova(wk8, by = "TRT01P", response = "CHG",
   covariates = "BASE", reference = "Placebo"
 )
 ancova <- tbl_ancova(ancova_ard) |>
@@ -199,7 +199,7 @@ stopifnot(
 ```
 
 As an observed-case sensitivity analysis, use the `ANL01FL` records at each
-post-baseline visit. With `visit = "AVISIT"`, `ard_ancova()` fits one
+post-baseline visit. With `strata = "AVISIT"`, `ard_ancova()` fits one
 independent model per visit and keys the results by `strata1` and
 `strata1_level`; this is
 not a mixed model for repeated measures (MMRM). `tbl_ancova()` shows one
@@ -208,8 +208,8 @@ block of rows per visit.
 ```{r}
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "TRT01P", "CHG",
-  covariates = "BASE", reference = "Placebo", visit = "AVISIT"
+by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
+  covariates = "BASE", reference = "Placebo", strata = "AVISIT"
 )
 tbl_ancova(by_visit)
 ```

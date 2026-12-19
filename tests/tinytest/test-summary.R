@@ -349,7 +349,7 @@ pop <- data.frame(
   )
 )
 events <- data.frame(id = c(1L, 1L), soc = "Skin", pt = "Rash")
-ae <- tbl_ae(ard_ae(events, pop, "arm", "id", "soc", "pt"))
+ae <- tbl_ae(ard_ae(events, pop, by = "arm", subject = "id", soc = "soc", pt = "pt"))
 expect_identical(ae$table_body$row_type, c("label", "label", "level"))
 expect_identical(ae$table_body$label, c("Any adverse event", "Skin", "Rash"))
 expect_identical(ae$table_body$stat_1, rep("1 (50.0%)", 3L))
@@ -373,10 +373,10 @@ expect_identical(
   c("", "0", "NE (NE)")
 )
 expect_identical(unname(ae$meta$Ns), c(2L, 2L, 0L))
-expect_identical(ae$ard, subset(ard_ae(events, pop, "arm", "id", "soc", "pt"),
+expect_identical(ae$ard, subset(ard_ae(events, pop, by = "arm", subject = "id", soc = "soc", pt = "pt"),
   stat_name %in% c("n", "p", "N") & !is.na(group1_level) &
   startsWith(context, "ae:")))
-no_events <- tbl_ae(ard_ae(events[FALSE, ], pop, "arm", "id", "soc", "pt"))
+no_events <- tbl_ae(ard_ae(events[FALSE, ], pop, by = "arm", subject = "id", soc = "soc", pt = "pt"))
 expect_identical(no_events$table_body$label, "Any adverse event")
 expect_identical(no_events$table_body$stat_1, "0 (0.0%)")
 
@@ -386,8 +386,9 @@ labs <- data.frame(
 )
 labs$test <- factor(labs$test, levels = c("AST", "ALT"))
 shift_ard <- ard_lab_shift(
-  labs, pop, "arm", "id", "test", "base", "post",
-  c(-Inf, 10, Inf), c("Normal", "High")
+  labs, pop, by = "arm", subject = "id", parameter = "test",
+  baseline = "base", post_baseline = "post",
+  breaks = c(-Inf, 10, Inf), categories = c("Normal", "High")
 )
 shift <- tbl_lab_shift(shift_ard)
 normal_high <- shift$table_body$label == "Normal -> High"

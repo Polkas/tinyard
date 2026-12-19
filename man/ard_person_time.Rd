@@ -8,6 +8,7 @@ ard_person_time(
   data,
   population,
   by = NULL,
+  strata = NULL,
   subject,
   follow_up,
   follow_up_unit,
@@ -30,6 +31,11 @@ the event records, determines arm sizes and person-time.}
 \item{by}{Optional character vector of grouping column names in
 \code{population}. Multiple columns define joint groups. Missing group
 values are not allowed.}
+
+\item{strata}{Optional character vector of subject-level columns in
+\code{population}. The rate is calculated separately for each observed
+stratum tuple. Event records inherit their subject's stratum; matching
+columns in \code{data} are checked when present.}
 
 \item{subject}{Name of the subject identifier column in both data frames.}
 

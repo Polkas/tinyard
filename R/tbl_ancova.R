@@ -15,10 +15,9 @@
 #'   treatment arm level (for example `c(Placebo = "PBO")`) or by display
 #'   column ID (`"result_1"`, `"result_2"`, ... in arm order, the IDs used
 #'   by [modify_header()]); arms not named keep their level as header.
-#' @details Rows, per visit stratum when `ard_ancova(visit = )` was used
-#'   (each stratum starts with a visit heading):
-#'   * for each `describe` column, `n` and `Mean (SD)` (a heading with the
-#'     column label, or a label prefix within a visit);
+#' @details Rows within each stratum:
+#'   * for each `describe` column, `n` and `Mean (SD)` under a heading with
+#'     the column label;
 #'   * `n` (analysis-set observations), `LS mean (SE)` and its CI;
 #'   * `Difference vs <reference> (SE)`, its CI, and the two-sided p-value,
 #'     blank in the reference column.
@@ -33,29 +32,40 @@
 #'   verbs, for another layout.
 #'
 #'   Headers do not include `"(N = x)"` by design: the analysis-set `n` can
-#'   differ by visit and is shown in the `n` rows instead. To add a count,
+#'   differ by stratum and is shown in the `n` rows instead. To add a count,
 #'   use [modify_header()] with the display column IDs, for example
 #'   `modify_header(result_1 = "Placebo\n(N = 79)")`.
+#'
+#'   A stratified ARD (`ard_ancova(strata = )`) is shown as one block per
+#'   stratum, in stored order, each under a `column: level` heading, as in
+#'   [tbl_summary()]; a footnote states that each stratum has its own model.
 #' @returns A `tinyard` table whose `ard` holds the displayed results at
 #'   full precision.
 #' @examples
 #' wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
-#' ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+#' ard_ancova(wk8, by = "TRT01P", response = "CHG", covariates = "BASE",
 #'   reference = "Placebo") |>
 #'   tbl_ancova()
 #'
-#' # Descriptive rows, and one fit per visit.
+#' # Descriptive rows, and one fit per visit stratum.
 #' observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-#' by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
-#'   reference = "Placebo", visit = "AVISIT",
+#' by_visit <- ard_ancova(observed, by = "TRT01P", strata = "AVISIT",
+#'   response = "CHG", covariates = "BASE", reference = "Placebo",
 #'   describe = c(Baseline = "BASE"))
 #' tbl_ancova(by_visit, digits = 1)$table_body
 #' @seealso [ard_ancova()] to compute the results; [tbl_from_ard()]
 #' @md
 #' @export
 tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
+  if (.ard_has_strata(ard)) {
+    out <- .tlg_by_strata(ard, function(part) {
+      tbl_ancova(part, digits = digits, column_labels = column_labels)
+    }, "ard_ancova")
+    return(add_footnote(out,
+      "A separate ANCOVA model is fitted within each stratum."))
+  }
   source <- ard
   lsmeans <- paste0("ancova:lsmean:", c("equal", "proportional"))
   ard <- .tbl_engine_ard(ard, "tbl_ancova", "ard_ancova", lsmeans)
@@ -71,61 +81,43 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
   if (length(context) != 1L || length(response) != 1L || length(level) != 1L) {
     .ard_stop("`ard` must hold the results of one `ard_ancova()` call.")
   }
-  # Stored orders, not ARD row order, fix the visit and describe sequence.
+  # Stored order rows, not ARD row order, fix the describe sequence.
   described_all <- .ard_design_order_info(ard, variables = TRUE)
   if (any(ard$context == "ancova:descriptive") && !nrow(described_all)) {
     .ard_stop("`ard` has no describe order rows; recreate it with `ard_ancova()`.")
   }
   ci <- sprintf("%s%% CI", format(100 * level))
-  strata <- unique(groups[c("strata_var", "strata_level")])
-  visit <- !is.na(strata$strata_var[[1L]])
-
-  block <- function(s) {
-    stratum <- strata[s, , drop = FALSE]
-    reference <- groups$group_level[groups$reference &
-      groups$strata_var %in% stratum$strata_var &
-      groups$strata_level %in% stratum$strata_level]
-    described <- described_all[
-      described_all$strata_var %in% stratum$strata_var &
-        described_all$strata_level %in% stratum$strata_level, , drop = FALSE]
-    described <- data.frame(variable = described$variable,
-      variable_label = described$label, stringsAsFactors = FALSE)
-    out <- list()
-    add <- function(variable, context, label, template, digits, kind,
-                    row_type = "level") {
-      out[[length(out) + 1L]] <<- data.frame(variable = variable,
-        label = label, template = template, context = context,
-        strata_var = stratum$strata_var, strata_level = stratum$strata_level,
-        digits = digits, row_type = row_type, kind = kind,
-        stringsAsFactors = FALSE)
-    }
-    if (visit) {
-      add(response, context, stratum$strata_level, "", NA, "none", "label")
-    }
-    for (j in seq_len(nrow(described))) {
-      prefix <- if (visit) paste0(described$variable_label[[j]], " ") else ""
-      if (!visit) {
-        add(described$variable[[j]], "ancova:descriptive",
-          described$variable_label[[j]], "", NA, "none", "label")
-      }
-      add(described$variable[[j]], "ancova:descriptive",
-        paste0(prefix, c("n", if (visit) "mean (SD)" else "Mean (SD)")),
-        c("{n}", "{mean} ({sd})"), c(NA, digits), "arm")
-    }
-    if (nrow(described) && !visit) {
-      add(response, context, "Analysis of covariance", "", NA, "none",
-        "label")
-    }
-    add(response, context, c("n", "LS mean (SE)", ci),
-      c("{n}", "{estimate} ({std.error})", "({conf.low}, {conf.high})"),
-      c(NA, digits, digits), "arm")
-    add(response, "ancova:difference",
-      c(sprintf("Difference vs %s (SE)", reference), ci, "p-value"),
-      c("{estimate} ({std.error})", "({conf.low}, {conf.high})",
-        "{p.value}"), c(digits, digits, NA), "comparison")
-    do.call(rbind, out)
+  reference <- groups$group_level[groups$reference]
+  described <- data.frame(variable = described_all$variable,
+    variable_label = described_all$label, stringsAsFactors = FALSE)
+  rows <- list()
+  add <- function(variable, context, label, template, digits, kind,
+                  row_type = "level") {
+    rows[[length(rows) + 1L]] <<- data.frame(variable = variable,
+      label = label, template = template, context = context,
+      strata_var = NA_character_, strata_level = NA_character_,
+      digits = digits, row_type = row_type, kind = kind,
+      stringsAsFactors = FALSE)
   }
-  rows <- do.call(rbind, lapply(seq_len(nrow(strata)), block))
+  for (j in seq_len(nrow(described))) {
+    add(described$variable[[j]], "ancova:descriptive",
+      described$variable_label[[j]], "", NA, "none", "label")
+    add(described$variable[[j]], "ancova:descriptive",
+      c("n", "Mean (SD)"), c("{n}", "{mean} ({sd})"),
+      c(NA, digits), "arm")
+  }
+  if (nrow(described)) {
+    add(response, context, "Analysis of covariance", "", NA, "none",
+      "label")
+  }
+  add(response, context, c("n", "LS mean (SE)", ci),
+    c("{n}", "{estimate} ({std.error})", "({conf.low}, {conf.high})"),
+    c(NA, digits, digits), "arm")
+  add(response, "ancova:difference",
+    c(sprintf("Difference vs %s (SE)", reference), ci, "p-value"),
+    c("{estimate} ({std.error})", "({conf.low}, {conf.high})",
+      "{p.value}"), c(digits, digits, NA), "comparison")
+  rows <- do.call(rbind, rows)
   rownames(rows) <- NULL
   cells <- .tbl_arm_cells(rows, rows$kind, groups)
   rows$kind <- NULL
@@ -140,8 +132,7 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
   }
   notes <- c(
     sprintf(paste("LS mean: least-squares mean from an analysis of",
-      "covariance%s; categorical covariate levels are weighted %s."),
-      if (visit) " fitted separately at each visit" else "", weights),
+      "covariance; categorical covariate levels are weighted %s."), weights),
     sprintf(paste("Differences are versus the reference arm; %s and",
       "two-sided p-values use Student t with the residual degrees of",
       "freedom, without multiplicity adjustment."), ci)

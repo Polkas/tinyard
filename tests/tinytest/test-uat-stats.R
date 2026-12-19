@@ -53,7 +53,7 @@ near(vapply(diff_stats, function(s) value_of(cd, "B", "difference", s),
 # AE differences default to Newcombe on subject incidence vs population N.
 pop <- data.frame(id = 1:59, arm = rep(c("A", "B"), c(30L, 29L)))
 ae <- data.frame(id = c(1, 2, 31), soc = c("S", "S", "S"), pt = c("a", "b", "a"))
-ae_ard <- ard_ae(ae, pop, "arm", "id", "soc", "pt", difference = TRUE)
+ae_ard <- ard_ae(ae, pop, by = "arm", subject = "id", soc = "soc", pt = "pt", difference = TRUE)
 pt_b <- "ae:pt:1:S1:b"
 near(vapply(diff_stats, function(s) {
   value_of(ae_ard, "B", paste0("difference:", pt_b), s)
@@ -63,11 +63,11 @@ near(vapply(diff_stats, function(s) {
 }, numeric(1)), newcombe_ref(1, 29, 2, 30))
 expect_true(any(grepl("Newcombe", tbl_ae(ae_ard)$meta$footnotes,
   fixed = TRUE)))
-ae_wald <- ard_ae(ae, pop, "arm", "id", "soc", "pt", difference = TRUE,
+ae_wald <- ard_ae(ae, pop, by = "arm", subject = "id", soc = "soc", pt = "pt", difference = TRUE,
   method = "wald")
 expect_true(any(grepl("Wald", tbl_ae(ae_wald)$meta$footnotes, fixed = TRUE)))
 # 0/29 vs 0/30 is still estimable with positive width.
-none <- ard_ae(ae[ae$pt == "b", ], pop, "arm", "id", "soc", "pt",
+none <- ard_ae(ae[ae$pt == "b", ], pop, by = "arm", subject = "id", soc = "soc", pt = "pt",
   difference = TRUE)
 lim <- vapply(c("conf.low", "conf.high"), function(s) {
   value_of(none, "B", paste0("difference:", pt_b), s)
@@ -121,7 +121,7 @@ mp <- data.frame(
   soc = c("S", "S", "S", "S", "T", NA, "T"),
   pt = c("x", NA, NA, "x", NA, NA, "y")
 )
-mp_ard <- ard_ae(mp, mp_pop, "arm", "id", "soc", "pt", sort = "frequency")
+mp_ard <- ard_ae(mp, mp_pop, by = "arm", subject = "id", soc = "soc", pt = "pt", sort = "frequency")
 mp_tab <- tbl_ae(mp_ard)
 expect_identical(mp_tab$table_body$label,
   c("Any adverse event", "S", "x", "(Missing)", "T", "y", "(Missing)"))
@@ -141,13 +141,13 @@ expect_identical(value_of(mp_ard, "B", "ae:soc:1:T", "n"), 2)
 expect_false(any(grepl("^ae:pt:-", mp_ard$context)))
 # A literal "(Missing)" term is never merged with missing terms.
 clash <- transform(mp, pt = ifelse(id == 6, "(Missing)", pt))
-clash_tab <- tbl_ae(ard_ae(clash, mp_pop, "arm", "id", "soc", "pt"))
+clash_tab <- tbl_ae(ard_ae(clash, mp_pop, by = "arm", subject = "id", soc = "soc", pt = "pt"))
 expect_identical(clash_tab$table_body$label,
   c("Any adverse event", "S", "x", "(Missing) [NA]", "T", "(Missing)",
     "(Missing) [NA]"))
 # No missing terms: no extra rows.
-expect_identical(tbl_ae(ard_ae(mp[!is.na(mp$pt), ], mp_pop, "arm", "id",
-  "soc", "pt"))$table_body$label,
+expect_identical(tbl_ae(ard_ae(mp[!is.na(mp$pt), ], mp_pop, by = "arm", subject = "id",
+  soc = "soc", pt = "pt"))$table_body$label,
   c("Any adverse event", "S", "x", "T", "y"))
 
 # N4b. conf.level sets the mean t interval and its stored label.

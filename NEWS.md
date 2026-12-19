@@ -12,10 +12,21 @@
   multiple `strata` columns. `ard_summary()` computes tests and differences
   within each stratum, and `tbl_summary()` shows a stratified ARD as blocks
   under nested headings, with header `N` only when it is equal across
-  strata. Other analyses gain no new strata options.
-* Breaking: in `ard_summary()`, `ard_continuous()`, and `ard_categorical()`,
-  `strata` now follows `by`, so `variables` is the fourth argument. Name
-  `variables` in positional calls.
+  strata.
+* `ard_ae()`, `ard_lab_shift()`, and `ard_person_time()` accept `strata`:
+  each subject's stratum comes from `population`, and each stratum is
+  analysed as its own population. `tbl_ae()`, `tbl_lab_shift()`,
+  `tbl_person_time()`, and `tbl_ancova()` show stratified ARDs as one block
+  per stratum under `column: level` headings, like `tbl_summary()`.
+  Stratified ARDs store one `design:strata` row per stratum tuple to fix
+  the display order. `ard_model()` takes a fitted model and has no strata.
+* `strata` follows `by` in every producer that has it. In
+  `ard_summary()`, `ard_continuous()`, and `ard_categorical()`, `variables`
+  is now the fourth argument; in `ard_ae()`, `ard_lab_shift()`, and
+  `ard_person_time()`, `subject` is now the fifth. Name arguments after
+  `by` in positional calls.
+* `ard_ancova(visit = )` is replaced by `strata`, which accepts
+  several columns and treats missing values as their own stratum.
 * A table's `meta$Ns` may be empty when its columns have no single
   population count.
 * Add `ard_custom()` for precomputed results. In `tbl_from_ard()`, `by`

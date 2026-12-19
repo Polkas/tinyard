@@ -30,6 +30,7 @@ ard_ae(
   data,
   population,
   by = NULL,
+  strata = NULL,
   subject,
   soc,
   pt,
@@ -45,6 +46,7 @@ ard_lab_shift(
   data,
   population,
   by = NULL,
+  strata = NULL,
   subject,
   parameter,
   baseline,
@@ -70,11 +72,14 @@ Joint groups are distinct from \code{strata}: \code{by} defines groups
 compared with one another, while \code{strata} partitions the
 descriptive analysis into independent subsets.}
 
-\item{strata}{Optional character vector of distinct stratum columns
-for \code{ard_continuous()} and \code{ard_categorical()}. Each
-observed tuple among eligible records is analyzed separately, including
-tuples with missing stratum values. Unused stratum combinations are
-not generated. A column cannot appear in both \code{by} and \code{strata}.}
+\item{strata}{Optional character vector of distinct stratum columns.
+Each observed tuple among eligible records is analyzed separately,
+including tuples with missing values; unused combinations are not
+generated. For paired safety analyses, strata are subject-level columns
+in \code{population}; event records inherit the population assignment
+and any matching columns in \code{data} are checked. ANCOVA fits one
+model per observed tuple. A column cannot appear in both \code{by} and
+\code{strata}.}
 
 \item{variables}{Character vector of column names to summarize.}
 

@@ -31,11 +31,10 @@ statistic is calculated and the reference arm is read from the ARD
 design rows, never inferred from comparison labels.
 }
 \details{
-Rows, per visit stratum when \code{ard_ancova(visit = )} was used
-(each stratum starts with a visit heading):
+Rows within each stratum:
 \itemize{
-\item for each \code{describe} column, \code{n} and \code{Mean (SD)} (a heading with the
-column label, or a label prefix within a visit);
+\item for each \code{describe} column, \code{n} and \code{Mean (SD)} under a heading with
+the column label;
 \item \code{n} (analysis-set observations), \verb{LS mean (SE)} and its CI;
 \item \verb{Difference vs <reference> (SE)}, its CI, and the two-sided p-value,
 blank in the reference column.
@@ -51,22 +50,26 @@ The result equals the corresponding \code{\link[=tbl_from_ard]{tbl_from_ard()}} 
 verbs, for another layout.
 
 Headers do not include \code{"(N = x)"} by design: the analysis-set \code{n} can
-differ by visit and is shown in the \code{n} rows instead. To add a count,
+differ by stratum and is shown in the \code{n} rows instead. To add a count,
 use \code{\link[=modify_header]{modify_header()}} with the display column IDs, for example
 \code{modify_header(result_1 = "Placebo\\n(N = 79)")}.
+
+A stratified ARD (\code{ard_ancova(strata = )}) is shown as one block per
+stratum, in stored order, each under a \code{column: level} heading, as in
+\code{\link[=tbl_summary]{tbl_summary()}}; a footnote states that each stratum has its own model.
 }
 \examples{
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
-ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+ard_ancova(wk8, by = "TRT01P", response = "CHG", covariates = "BASE",
   reference = "Placebo") |>
   tbl_ancova()
 
-# Descriptive rows, and one fit per visit.
+# Descriptive rows, and one fit per visit stratum.
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
-  reference = "Placebo", visit = "AVISIT",
+by_visit <- ard_ancova(observed, by = "TRT01P", strata = "AVISIT",
+  response = "CHG", covariates = "BASE", reference = "Placebo",
   describe = c(Baseline = "BASE"))
 tbl_ancova(by_visit, digits = 1)$table_body
 }

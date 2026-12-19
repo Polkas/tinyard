@@ -19,7 +19,7 @@ cont <- ard_continuous(dat, by, variables = "x", quantile_type = 7, strata = str
 tuples <- unique(cont[c("strata1_level", "strata2_level")])
 expect_identical(tuples$strata1_level, c("S / T", "S", "NA", NA))
 expect_identical(tuples$strata2_level, c("U", "T / U", "U", "U"))
-expect_equal(nrow(unique(cont[selectors])), 24L)
+expect_equal(nrow(unique(cont[cont$variable != "design", selectors])), 24L)
 expect_identical(anyDuplicated(cont[c(selectors, "variable", "context",
   "stat_name")]), 0L)
 expect_identical(cont, ard_continuous(dat[9:1, ], by, variables = "x",
@@ -42,7 +42,7 @@ expect_equal(subset(cont, group3_level == "T" & strata1_level == "NA" &
   stat_name == "mean" & group1_level == "A / B")$stat_value, 0)
 
 cat_ard <- ard_categorical(dat, by, variables = "y", include_na = TRUE, strata = strata)
-expect_equal(nrow(unique(cat_ard[selectors])), 24L)
+expect_equal(nrow(unique(cat_ard[cat_ard$variable != "design", selectors])), 24L)
 expect_identical(anyDuplicated(cat_ard[c(selectors, "variable", "context",
   "stat_name")]), 0L)
 cell <- function(x, level = "Yes") {
@@ -60,7 +60,7 @@ expect_equal(subset(cat_ard, group3_level == "T" & is.na(strata1_level) &
 expect_true(all(is.na(subset(cat_ard, group3_level == "empty" &
   stat_name == "p")$stat_value)))
 
-keys <- unique(cat_ard[c(selectors, "variable")])
+keys <- unique(cat_ard[cat_ard$variable != "design", c(selectors, "variable")])
 keys$N <- seq_len(nrow(keys)) + 10
 den <- keys[rev(seq_len(nrow(keys))), ]
 supplied <- ard_categorical(dat, by, variables = "y", include_na = TRUE,

@@ -187,12 +187,12 @@
 #'
 #' Fits a fixed-effects analysis of covariance with base R
 #' `stats::lm(response ~ treatment + covariates)`, optionally separately for
-#' each visit, and returns least-squares (LS) means, treatment differences
+#' each observed stratum tuple, and returns least-squares (LS) means, treatment differences
 #' versus a reference arm, an overall treatment F test, and optional
 #' descriptive summaries as flat numeric ARD rows.
 #'
-#' @param data A data frame with one row per subject (per visit when `visit`
-#'   is supplied). Select the population and parameter before calling.
+#' @param data A data frame with one row per subject per analysis record.
+#'   Select the population and parameter before calling.
 #' @param by Name of one factor, character, logical, or numeric treatment
 #'   column. Unlike the descriptive producers, `by` is required: the model
 #'   estimates treatment effects and does not support joint grouping; use
@@ -204,11 +204,11 @@
 #' @param reference Optional label of the reference arm; a length-1 non-missing
 #'   numeric or logical value is converted with `as.character()` (e.g. `2`
 #'   for a numeric `by`). Defaults to the first
-#'   observed arm (factor level order, otherwise sorted order) of the first
-#'   visit. It must be observed in every visit's analysis set.
-#' @param visit Optional name of a visit column. One independent model is
-#'   fitted per observed visit level (factor level order, otherwise sorted
-#'   order). Missing visit values are errors.
+#'   observed arm (factor level order, otherwise sorted order) in the first
+#'   stratum. It must be observed in every stratum's analysis set.
+#' @param strata Optional character vector of stratum columns. One independent
+#'   model is fitted per observed tuple (factor level order, otherwise sorted
+#'   order); missing values form a stratum.
 #' @param describe Optional character vector of numeric column names to
 #'   summarise (n, mean, SD) per arm over each analysis set. Names, when
 #'   supplied, are display labels; otherwise the column's `"label"`
@@ -219,8 +219,8 @@
 #'   in the analysis set).
 #' @param conf.level Confidence level, strictly between 0 and 1.
 #' @returns A canonical ARD data frame with `group1 = by` on grouped rows.
-#'   With `visit`, `strata1` names the visit column and `strata1_level`
-#'   identifies the visit; otherwise the stratum columns are omitted. Contexts:
+#'   With `strata`, numbered `strata` selectors identify the analysis tuple.
+#'   Contexts:
 #'   * `"ancova:descriptive"`: `variable` is the described column,
 #'     `variable_label` its display label; per arm `n`, `mean`, `sd` of the
 #'     non-missing values in the analysis set (`NA` when unavailable).
@@ -235,17 +235,17 @@
 #'     `parameter_1` (numerator df), `parameter_2` (denominator df) from
 #'     `anova()` of the model without versus with treatment.
 #'
-#'   * `"design:group"`: `variable` `"design"`; per arm (and visit) the
+#'   * `"design:group"`: `variable` `"design"`; per arm (and stratum) the
 #'     display `order`, the analysis-set `N`, and `reference` (1 for the
 #'     reference arm, otherwise 0), so [tbl_ancova()] never infers the
 #'     reference from comparison labels.
 #'   * `"design:variable"`: one `order` row per `describe` column (per
-#'     visit), giving its display order and label.
-#'   * `"design:strata"`: with `visit`, one `strata_order` row per visit
-#'     (`variable` `"design"`, group missing) giving the visit display order.
+#'   stratum), giving its display order and label.
+#'   * `"design:strata"`: one `strata_order` row per observed tuple, giving
+#'   its display order.
 #'
 #'   All values are unrounded.
-#' @details The analysis set (per visit) is the complete cases across
+#' @details The analysis set (per stratum) is the complete cases across
 #'   `response`, `by`, and `covariates`; missing values in `describe` columns
 #'   do not remove observations. Non-finite analysis-set values are errors.
 #'   Constant covariates contribute no model term. Numeric covariates are
@@ -254,11 +254,11 @@
 #'   multiplicity adjustment is applied.
 #'
 #'   The model assumes homoscedastic normal errors and no
-#'   treatment-by-covariate interaction. Separate fits per visit are not a
+#'   treatment-by-covariate interaction. Separate fits per stratum are not a
 #'   mixed model for repeated measures (MMRM) and make no allowance for
 #'   missing-data mechanisms beyond complete cases. Rank-deficient fits,
 #'   fewer than two observed arms, non-positive residual degrees of freedom,
-#'   and zero residual variance are errors; errors within a visit name it.
+#'   and zero residual variance are errors; errors within a stratum name it.
 #'   Treatment differences do not depend on `weights` in this additive
 #'   model; only LS means do, so the weighting is encoded in their context.
 #'   The `ancova:*` contexts are tinyard-internal result names, not a
@@ -283,7 +283,7 @@
 #' observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
 #'   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
 #' by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
-#'   covariates = "BASE", reference = "Placebo", visit = "AVISIT")
+#'   covariates = "BASE", reference = "Placebo", strata = "AVISIT")
 #' subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
 #'   select = c(strata1_level, group1_level, stat_value))
 #'
@@ -292,8 +292,8 @@
 #' @seealso [tbl_ancova()] to display the results; [ard_model()]
 #' @md
 #' @export
-ard_ancova <- function(data, by, response, covariates = NULL,
-                       reference = NULL, visit = NULL, describe = NULL,
+ard_ancova <- function(data, by, strata = NULL, response, covariates = NULL,
+                       reference = NULL, describe = NULL,
                        weights = c("equal", "proportional"),
                        conf.level = 0.95) {
   .ard_check_data(data)
@@ -327,18 +327,17 @@ ard_ancova <- function(data, by, response, covariates = NULL,
   if (!all(vapply(x, .ard_ancova_supported, logical(1)))) {
     .ard_stop("Covariates must be numeric, factor, character, or logical.")
   }
-  if (!is.null(visit)) {
-    v <- .ard_column(data, visit, "visit")
-    if (!nzchar(visit) || visit %in% c(response, by, covariates)) {
-      .ard_stop("`visit` must name a column other than `response`, `by`, and `covariates`.")
-    }
-    if (anyNA(v)) .ard_stop("`visit` values cannot be missing.")
+  if (!is.null(strata) && (!.tlg_text_vector(strata) ||
+    !length(strata) || any(!nzchar(strata)) || anyDuplicated(strata) ||
+    !all(strata %in% names(data)) ||
+    any(strata %in% c(response, by, covariates)))) {
+    .ard_stop("`strata` must name distinct columns other than `response`, `by`, and `covariates`.")
   }
   if (is.null(describe)) describe <- character()
   if (!.tlg_text_vector(describe) || any(!nzchar(describe)) ||
     anyDuplicated(describe) || !all(describe %in% names(data)) ||
-    any(describe %in% c(by, visit))) {
-    .ard_stop("`describe` must contain distinct column names (each column at most once) other than `by` and `visit`.")
+    any(describe %in% c(by, strata))) {
+    .ard_stop("`describe` must contain distinct column names other than `by` and `strata`.")
   }
   described <- lapply(describe, function(v) .ard_column(data, v, "describe"))
   if (!all(vapply(described, .tlg_numeric_vector, logical(1)))) {
@@ -359,23 +358,22 @@ ard_ancova <- function(data, by, response, covariates = NULL,
 
   inputs <- c(stats::setNames(list(y, treatment), c(response, by)),
     stats::setNames(x, covariates))
-  if (is.null(visit)) {
-    sets <- list(rep(TRUE, nrow(data)))
-    visits <- NA_character_
+  strata_info <- .ard_strata_tuples(data, strata, by,
+    list(index = rep.int(1L, nrow(data))))
+  sets <- if (is.null(strata)) {
+    list(rep(TRUE, nrow(data)))
   } else {
-    visits <- .ard_levels(v)
-    visits <- visits[visits %in% as.character(v)]
-    if (!length(visits)) .ard_stop("`visit` has no observed values.")
-    sets <- lapply(visits, function(level) {
-      !is.na(v) & as.character(v) == level
+    lapply(seq_along(strata_info$levels), function(i) {
+      strata_info$index == i
     })
   }
+  if (!length(sets)) .ard_stop("`strata` has no observed tuples.")
   if (is.null(reference)) {
     complete <- do.call(stats::complete.cases, unname(lapply(inputs,
       function(z) if (is.factor(z)) as.character(z) else z)))
     arms <- .ard_levels(treatment)
     first <- complete & sets[[1L]]
-    # An empty first visit fails later with an error naming that visit.
+    # An empty first stratum fails later with an error naming that stratum.
     if (!any(first)) first <- complete
     reference <- arms[arms %in% as.character(treatment[first])][1L]
   }
@@ -388,22 +386,34 @@ ard_ancova <- function(data, by, response, covariates = NULL,
     .ard_stop("`reference` must match one observed treatment arm.")
   }
 
-  rows <- lapply(seq_along(visits), function(i) {
+  rows <- lapply(seq_along(sets), function(i) {
     fit <- function() {
       .ard_ancova_fit(lapply(inputs, function(z) z[sets[[i]]]),
         lapply(described, function(z) z[sets[[i]]]), labels, response, by,
         reference, weights, conf.level,
-        if (is.null(visit)) NA_character_ else visit, visits[[i]])
+        if (is.null(strata)) NA_character_ else strata[[1L]],
+        if (is.null(strata)) NA_character_ else as.character(i))
     }
-    if (is.null(visit)) {
+    if (is.null(strata)) {
       return(fit())
     }
     tryCatch(fit(), error = function(e) {
-      .ard_stop("Visit \"%s\": %s", visits[[i]], conditionMessage(e))
+      selector <- unlist(strata_info$pairs[i, , drop = FALSE],
+        use.names = FALSE)
+      where <- paste0(selector[seq(1L, length(selector), 2L)], " = ",
+        ifelse(is.na(selector[seq(2L, length(selector), 2L)]), "NA",
+          encodeString(selector[seq(2L, length(selector), 2L)], quote = '"')),
+        collapse = ", ")
+      .ard_stop("In stratum %s: %s", where, conditionMessage(e))
     })
   })
-  out <- do.call(rbind, c(rows,
-    if (!is.null(visit)) list(.ard_design_strata(visit, visits))))
+  out <- do.call(rbind, rows)
   rownames(out) <- NULL
-  .ard_to_wire(out)
+  if (!is.null(strata)) {
+    out <- .ard_strata_to_wire(out, joint = NULL, k = 1L, strata_info)
+    out <- .ard_wire_strata_order(out)
+  } else {
+    out <- .ard_to_wire(out)
+  }
+  out
 }

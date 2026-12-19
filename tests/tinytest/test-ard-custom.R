@@ -36,6 +36,12 @@ expect_identical(design$stat_name, rep("order", 4L))
 expect_identical(design$stat_value, as.double(1:4))
 expect_identical(design$fmt_fn, rep("integer", 4L))
 out <- out[-(1:4), ]
+strata_order <- out[out$context == "design:strata", ]
+expect_identical(strata_order$strata1_level,
+  c("Week 2", "Week 6", "Week 2", "Week 6"))
+expect_identical(strata_order$strata2_level, c("US", "US", "EU", "EU"))
+expect_identical(strata_order$stat_value, as.double(1:4))
+out <- out[out$context != "design:strata", ]
 expect_identical(out$group1, rep("arm", 12L))
 expect_identical(out$group2, rep("sex", 12L))
 expect_identical(out$strata1, rep("visit", 12L))
@@ -61,6 +67,9 @@ extra$arm <- as.character(extra$arm)
 extra$visit[3L] <- "Week 12"
 global <- ard_custom(extra, by = c("arm", "sex"), strata = "visit",
   variable = "x", stats = "n")
+expect_identical(global$strata1_level[global$context == "design:strata"],
+  c("Week 6", "Week 12"))
+global <- global[global$context != "design:strata", ]
 expect_identical(global$context, c(rep("design:group", 2L), rep("custom", 3L)))
 expect_identical(global$group1_level, c("A", "B", "A", "B", "B"))
 expect_identical(global$strata1_level,

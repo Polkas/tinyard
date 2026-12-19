@@ -251,7 +251,7 @@ ae <- data.frame(
   id = c(1, 2, 2, 4, 6), soc = c("S1", "S1", "S2", "S1", "S2"),
   pt = c("a", "a", "b", "c", "b")
 )
-a <- tbl_ae(ard_ae(ae, pop, "arm", "id", "soc", "pt",
+a <- tbl_ae(ard_ae(ae, pop, by = "arm", subject = "id", soc = "soc", pt = "pt",
   difference = TRUE, reference = "Pbo", method = "wald"
 ))
 expect_identical(names(a$meta$headers), c(
@@ -289,6 +289,6 @@ diff_ard <- ard_summary(dat, by = "arm", difference = TRUE)
 expect_error(tbl_summary(diff_ard, difference_digits = c(p = 1)), "unknown")
 expect_error(tbl_summary(diff_ard, difference_digits = -1), "nonnegative")
 expect_error(
-  ard_ae(ae, pop, NULL, "id", "soc", "pt", difference = TRUE),
+  ard_ae(ae, pop, by = NULL, subject = "id", soc = "soc", pt = "pt", difference = TRUE),
   "two treatment groups"
 )

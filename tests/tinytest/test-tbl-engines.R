@@ -5,7 +5,8 @@ library(tinyard)
 wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
 arms <- levels(wk8$TRT01P)
-ancova_ard <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+ancova_ard <- ard_ancova(wk8, by = "TRT01P", response = "CHG",
+  covariates = "BASE",
   reference = "Placebo")
 ancova_notes <- c(
   paste("LS mean: least-squares mean from an analysis of covariance;",
@@ -74,7 +75,8 @@ expect_error(tbl_ancova(ancova_ard, digits = 1.5), "digits")
 
 # The reference comes from the stored design rows, not from labels: a
 # different reference arm moves the blank column.
-high_ref <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+high_ref <- ard_ancova(wk8, by = "TRT01P", response = "CHG",
+  covariates = "BASE",
   reference = "Xanomeline High Dose")
 high_tab <- tbl_ancova(high_ref)
 expect_identical(high_tab$table_body$label[4L],
@@ -90,46 +92,38 @@ expect_error(tbl_ancova(high_ref[high_ref$context != "design:group", ]),
 # Visit strata with descriptive rows; proportional weights in the footnote.
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
-by_visit <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
-  reference = "Placebo", visit = "AVISIT", describe = c(Baseline = "BASE"),
+by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
+  strata = "AVISIT", covariates = "BASE",
+  reference = "Placebo", describe = c(Baseline = "BASE"),
   weights = "proportional")
-visits <- unique(by_visit$strata1_level)
-visit_rows <- do.call(rbind, lapply(visits, function(v) {
-  data.frame(
-    variable = c("CHG", "BASE", "BASE", rep("CHG", 6L)),
-    label = c(v, "Baseline n", "Baseline mean (SD)", "n", "LS mean (SE)",
-      "95% CI", "Difference vs Placebo (SE)", "95% CI", "p-value"),
-    template = c("", "{n}", "{mean} ({sd})", "{n}",
-      "{estimate} ({std.error})", "({conf.low}, {conf.high})",
-      "{estimate} ({std.error})", "({conf.low}, {conf.high})", "{p.value}"),
-    context = c("ancova:lsmean:proportional", rep("ancova:descriptive", 2L),
-      rep("ancova:lsmean:proportional", 3L), rep("ancova:difference", 3L)),
-    strata1 = "AVISIT", strata1_level = v,
-    digits = c(NA, NA, 2, NA, 2, 2, 2, 2, NA),
-    row_type = c("label", rep("level", 8L)), stringsAsFactors = FALSE)
-}))
-k <- nrow(visit_rows)
-kind <- rep(c("none", rep("arm", 5L), rep("comparison", 3L)),
-  length(visits))
-visit_column <- rep(arms, each = k)
-visit_blank <- rep(kind == "none", 3L) |
-  (rep(kind == "comparison", 3L) & visit_column == "Placebo")
-visit_cells <- data.frame(row = rep(seq_len(k), 3L), column = visit_column,
-  group1 = ifelse(visit_blank, NA_character_, "TRT01P"),
-  group1_level = ifelse(visit_blank, NA_character_, visit_column),
-  blank = visit_blank, stringsAsFactors = FALSE)
-visit_hand <- tbl_from_ard(by_visit, visit_rows,
-  column_labels = stats::setNames(arms, arms), cells = visit_cells) |>
-  add_footnote(c(
-    paste("LS mean: least-squares mean from an analysis of covariance",
-      "fitted separately at each visit; categorical covariate levels are",
-      "weighted by their observed proportions."),
-    ancova_notes[[2L]]
-  ))
-expect_identical(tbl_ancova(by_visit), visit_hand)
+# Each stratum block is the table of that stratum fitted alone, under a
+# "column: level" heading, with one extra footnote for the separate fits.
+visit_tab <- tbl_ancova(by_visit)
+visits <- subset(by_visit, context == "design:strata")$strata1_level
+body <- visit_tab$table_body
+heads <- which(body$variable == "AVISIT")
+expect_identical(body$label[heads], paste("AVISIT:", visits))
+visit_cells <- trace_ard(visit_tab)
+for (i in seq_along(visits)) {
+  alone <- tbl_ancova(ard_ancova(observed[observed$AVISIT == visits[[i]], ],
+    by = "TRT01P", response = "CHG", covariates = "BASE",
+    reference = "Placebo", describe = c(Baseline = "BASE"),
+    weights = "proportional"))
+  end <- if (i < length(heads)) heads[[i + 1L]] - 1L else nrow(body)
+  block <- body[(heads[[i]] + 1L):end, ]
+  rownames(block) <- NULL
+  expected <- alone$table_body
+  expected$label <- paste0(strrep("\u00a0", 4L), expected$label)
+  expect_identical(block, expected)
+  shown <- visit_cells$row > heads[[i]] & visit_cells$row <= end
+  expect_true(all(visit_cells$strata1_level[shown] == visits[[i]]))
+}
+expect_identical(visit_tab@meta$footnotes, c(alone@meta$footnotes,
+  "A separate ANCOVA model is fitted within each stratum."))
 
 # Descriptive rows without visits use variable headings.
-described <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+described <- ard_ancova(wk8, by = "TRT01P", response = "CHG",
+  covariates = "BASE",
   reference = "Placebo", describe = c(Baseline = "BASE"))
 expect_identical(tbl_ancova(described)$table_body$label[1:4],
   c("Baseline", "n", "Mean (SD)", "Analysis of covariance"))
@@ -246,15 +240,16 @@ expect_identical(names(formals(tbl_person_time)), c("ard", "digits",
   "column_labels"))
 
 # Stored visit and describe orders, not ARD row order, fix the layout.
-two_described <- ard_ancova(observed, "TRT01P", "CHG", covariates = "BASE",
-  reference = "Placebo", visit = "AVISIT",
+two_described <- ard_ancova(observed, by = "TRT01P", response = "CHG",
+  strata = "AVISIT", covariates = "BASE", reference = "Placebo",
   describe = c(Baseline = "BASE", Value = "AVAL"))
 reversed <- two_described[rev(seq_len(nrow(two_described))), ]
 expect_identical(tbl_ancova(reversed)$table_body,
   tbl_ancova(two_described)$table_body)
-expect_identical(tbl_ancova(reversed)$table_body$label[c(1:3, 5L)],
-  c("Week 4", "Baseline n", "Baseline mean (SD)", "Value mean (SD)"))
-single <- ard_ancova(wk8, "TRT01P", "CHG", covariates = "BASE",
+expect_identical(tbl_ancova(reversed)$table_body$label[c(1:2, 5L)],
+  c("AVISIT: Week 4", paste0(strrep("\u00a0", 4L), c("Baseline", "Value"))))
+single <- ard_ancova(wk8, by = "TRT01P", response = "CHG",
+  covariates = "BASE",
   reference = "Placebo", describe = c(Value = "AVAL", Baseline = "BASE"))
 expect_identical(tbl_ancova(single[rev(seq_len(nrow(single))), ])$table_body,
   tbl_ancova(single)$table_body)

@@ -382,8 +382,12 @@
 #' @noRd
 .ard_design_strata_rank <- function(ard, strata) {
   rows <- ard[ard$context %in% .ard_design_strata_context &
-    ard$variable %in% "design", , drop = FALSE]
-  if (!nrow(rows)) return(match(strata, unique(strata)))
+    ard$variable %in% "design" & ard$stat_name %in% "strata_order",
+    , drop = FALSE]
+  if (!nrow(rows) || all(is.na(rows$strata_var) &
+    is.na(rows$strata_level))) {
+    return(match(strata, unique(strata)))
+  }
   keys <- paste(.ard_key_part(rows$strata_var),
     .ard_key_part(rows$strata_level))
   rank <- rows$stat_value[match(strata, keys)]

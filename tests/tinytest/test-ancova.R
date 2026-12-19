@@ -44,7 +44,8 @@ site_w <- list(
 )
 lsmeans <- list()
 for (w in names(site_w)) {
-  res <- ard_ancova(dat, "arm", "y", c("x", "site"), reference = "A",
+  res <- ard_ancova(dat, by = "arm", response = "y",
+    covariates = c("x", "site"), reference = "A",
     weights = w, conf.level = level)
   context <- paste0("ancova:lsmean:", w)
   lsmeans[[w]] <- value(res, levels(cc$arm), context, "estimate")
@@ -101,7 +102,8 @@ expect_equal(test$stat_value,
 
 # Describe: per-arm n/mean/sd over the analysis set, ignoring NA in the
 # described column without shrinking the analysis set.
-described <- ard_ancova(dat, "arm", "y", c("x", "site"),
+described <- ard_ancova(dat, by = "arm", response = "y",
+  covariates = c("x", "site"),
   describe = c("z", Outcome = "y"))
 desc <- described[described$context == "ancova:descriptive", ]
 expect_identical(unique(desc$variable_label), c("Z score", "Outcome"))
@@ -123,12 +125,14 @@ expect_identical(anyDuplicated(described[c("group1", "group1_level",
 two <- rbind(transform(dat, visit = "Week 2"),
   transform(dat, visit = "Week 1", y = y + dat$x^2 / 10))
 two$visit <- factor(two$visit, levels = c("Week 1", "Week 2", "Week 9"))
-by_visit <- ard_ancova(two, "arm", "y", c("x", "site"), visit = "visit",
+by_visit <- ard_ancova(two, by = "arm", response = "y", strata = "visit",
+  covariates = c("x", "site"),
   describe = c(Z = "z"))
 expect_identical(unique(by_visit$strata1_level), c("Week 1", "Week 2"))
 expect_true(all(by_visit$strata1 == "visit"))
 for (v in c("Week 1", "Week 2")) {
-  single <- ard_ancova(two[two$visit == v, ], "arm", "y", c("x", "site"),
+  single <- ard_ancova(two[two$visit == v, ], by = "arm", response = "y",
+    covariates = c("x", "site"),
     describe = c(Z = "z"))
   part <- by_visit[by_visit$strata1_level == v &
     by_visit$context != "design:strata", ]
@@ -139,19 +143,23 @@ for (v in c("Week 1", "Week 2")) {
 }
 two_bad <- two
 two_bad$arm[two_bad$visit == "Week 2"] <- "B"
-expect_error(ard_ancova(two_bad, "arm", "y", "x", visit = "visit"),
-  "Visit \"Week 2\": .*two observed treatment arms")
+expect_error(ard_ancova(two_bad, by = "arm", response = "y",
+  covariates = "x", strata = "visit"),
+  "In stratum visit = \"Week 2\": .*two observed treatment arms")
 two_bad <- two
 two_bad$arm[two_bad$visit == "Week 2" & two_bad$arm %in% "A"] <- "B"
-expect_error(ard_ancova(two_bad, "arm", "y", "x", reference = "A",
-  visit = "visit"), "Visit \"Week 2\": `reference` arm \"A\"")
-two_bad$visit[1L] <- NA
-expect_error(ard_ancova(two_bad, "arm", "y", visit = "visit"),
-  "`visit` values cannot be missing")
+expect_error(ard_ancova(two_bad, by = "arm", response = "y",
+  covariates = "x", reference = "A", strata = "visit"),
+  "In stratum visit = \"Week 2\": `reference` arm \"A\"")
+two_missing <- rbind(transform(two, visit = as.character(visit)),
+  transform(dat, visit = NA_character_))
+missing_stratum <- ard_ancova(two_missing, by = "arm", response = "y",
+  covariates = "x", strata = "visit")
+expect_true(anyNA(missing_stratum$strata1_level))
 
 # Default reference is the first observed arm; unadjusted LS means are raw means.
 raw_cc <- dat[!is.na(dat$y) & !is.na(dat$arm), ]
-raw <- ard_ancova(dat, "arm", "y")
+raw <- ard_ancova(dat, by = "arm", response = "y")
 expect_identical(
   unique(raw$group1_level[raw$context == "ancova:difference"]),
   c("A", "C"))
@@ -161,38 +169,48 @@ expect_equal(value(raw, levels(raw_cc$arm), "ancova:lsmean:equal", "estimate"),
 # Errors.
 bad <- dat
 bad$alias <- as.character(bad$arm)
-expect_error(ard_ancova(bad, "arm", "y", "alias"), "full-rank")
-expect_error(ard_ancova(dat[dat$arm %in% "A", ], "arm", "y"),
+expect_error(ard_ancova(bad, by = "arm", response = "y",
+  covariates = "alias"), "full-rank")
+expect_error(ard_ancova(dat[dat$arm %in% "A", ], by = "arm", response = "y"),
   "two observed treatment arms")
-expect_error(ard_ancova(dat, "arm", "y", reference = "missing"), "reference")
-expect_error(ard_ancova(dat[4:6, ], "arm", "y"),
+expect_error(ard_ancova(dat, by = "arm", response = "y",
+  reference = "missing"), "reference")
+expect_error(ard_ancova(dat[4:6, ], by = "arm", response = "y"),
   "positive residual degrees of freedom")
 bad <- dat
 bad$x[1L] <- Inf
-expect_error(ard_ancova(bad, "arm", "y", "x"), "`x` must be finite")
+expect_error(ard_ancova(bad, by = "arm", response = "y", covariates = "x"),
+  "`x` must be finite")
 bad <- dat
 bad$y <- 2 * bad$x
-expect_error(ard_ancova(bad, "arm", "y", "x"), "residual variance")
-expect_error(ard_ancova(dat, "arm", "y", weights = "observed"), "weights")
-expect_error(ard_ancova(dat, "arm", "y", weights = c("equal", "equal")),
+expect_error(ard_ancova(bad, by = "arm", response = "y", covariates = "x"),
+  "residual variance")
+expect_error(ard_ancova(dat, by = "arm", response = "y",
+  weights = "observed"), "weights")
+expect_error(ard_ancova(dat, by = "arm", response = "y",
+  weights = c("equal", "equal")),
   "weights")
-expect_error(ard_ancova(dat, "arm", "y", describe = c(a = "z", b = "z")),
+expect_error(ard_ancova(dat, by = "arm", response = "y",
+  describe = c(a = "z", b = "z")),
   "describe")
 bad <- dat
 levels(bad$arm)[1L] <- "B vs A"
-literal_arm <- ard_ancova(bad, "arm", "y", reference = "A")
+literal_arm <- ard_ancova(bad, by = "arm", response = "y", reference = "A")
 expect_true("B vs A" %in% subset(literal_arm,
   context == "ancova:difference")$group1_level)
-expect_error(ard_ancova(dat, "arm", "y", conf.level = 1), "conf.level")
+expect_error(ard_ancova(dat, by = "arm", response = "y", conf.level = 1),
+  "conf.level")
 
 # A scalar non-character reference is matched as text (numeric `by`).
 num <- transform(raw_cc, dose = c(B = 1, A = 2, C = 3)[as.character(arm)])
-num_res <- ard_ancova(num, "dose", "y", reference = 2)
+num_res <- ard_ancova(num, by = "dose", response = "y", reference = 2)
 expect_identical(
   unique(num_res$group1_level[num_res$context == "ancova:difference"]),
   c("1", "3"))
-expect_error(ard_ancova(num, "dose", "y", reference = NA), "reference")
-expect_error(ard_ancova(num, "dose", "y", reference = c(1, 2)), "reference")
+expect_error(ard_ancova(num, by = "dose", response = "y", reference = NA),
+  "reference")
+expect_error(ard_ancova(num, by = "dose", response = "y",
+  reference = c(1, 2)), "reference")
 
 # Two unbalanced categorical covariates (character, logical), a numeric
 # covariate, and unbalanced arms.
@@ -213,7 +231,8 @@ mrow <- function(newdata) {
     contrasts.arg = mfit$contrasts))
 }
 for (w in c("equal", "proportional")) {
-  res <- ard_ancova(mix, "trt", "y", c("f", "g", "w"), weights = w)
+  res <- ard_ancova(mix, by = "trt", response = "y",
+    covariates = c("f", "g", "w"), weights = w)
   for (arm in levels(mix$trt)) {
     newdata <- if (w == "equal") {
       expand.grid(trt = factor(arm, levels(mix$trt)), f = c("a", "b", "c"),
@@ -250,8 +269,8 @@ expect_identical(unname(design_rows(num_res, "N")),
     num_res$stat_name == "n"])
 expect_identical(design_rows(raw, "reference"),
   c("NA B" = 1, "NA A" = 0, "NA C" = 0))
-visit_ref <- ard_ancova(two, "arm", "y", "x", reference = "A",
-  visit = "visit")
+visit_ref <- ard_ancova(two, by = "arm", response = "y", covariates = "x",
+  reference = "A", strata = "visit")
 expect_identical(design_rows(visit_ref, "reference"),
   c("Week 1 B" = 0, "Week 1 A" = 1, "Week 1 C" = 0,
     "Week 2 B" = 0, "Week 2 A" = 1, "Week 2 C" = 0))
@@ -260,7 +279,8 @@ expect_identical(info$group1_level[info$stat_value == 1], c("A", "A"))
 expect_identical(info$strata1_level, rep(c("Week 1", "Week 2"), each = 3L))
 
 # Stratum and describe orders are stored as layout rows.
-ordered <- ard_ancova(two, "arm", "y", "x", visit = "visit",
+ordered <- ard_ancova(two, by = "arm", response = "y", covariates = "x",
+  strata = "visit",
   describe = c(Z = "z", X = "x"))
 strata_rows <- ordered[ordered$context == "design:strata", ]
 expect_identical(strata_rows$strata1_level, c("Week 1", "Week 2"))
@@ -275,4 +295,5 @@ expect_identical(unique(info$strata1_level), c("Week 1", "Week 2"))
 expect_identical(info$group1_level, rep(c("B", "A", "C"), 2L))
 expect_identical(tbl_ancova(ordered[nrow(ordered):1, ])$table_body,
   tbl_ancova(ordered)$table_body)
-expect_false(any(ard_ancova(dat, "arm", "y")$context == "design:strata"))
+expect_false(any(ard_ancova(dat, by = "arm", response = "y")$context ==
+  "design:strata"))

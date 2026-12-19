@@ -121,12 +121,13 @@ The ARD is a plain data frame, not a `cards` or `cardx` object.
 Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
 defines joint treatment-by-sex groups. For a joint-group contrast, give
 one reference level per `by` column in the same order, for example
-`reference = c("Placebo", "F")`. `ard_summary()`, `ard_continuous()`, and
-`ard_categorical()` also accept one or more `strata` columns and summarize
-each observed stratum tuple separately; tests and differences are computed
-within each stratum. Strata do not define comparison groups. ANCOVA still
-supports visit strata through `visit`, and the stratum in a
-`mantelhaen.test` specification configures that test only.
+`reference = c("Placebo", "F")`. Every producer except `ard_model()` also
+accepts one or more `strata` columns, right after `by`, and analyses each
+observed stratum tuple separately; tests, differences, and ANCOVA models
+are computed within each stratum. Strata do not define comparison groups.
+The matching `tbl_*()` shows each stratum as a block under a
+`column: level` heading. The stratum in a `mantelhaen.test` specification
+configures that test only.
 
 For example, blood pressure by treatment-by-sex groups, with parameter and
 visit strata, takes one `ard_summary()` call. `tbl_summary()` shows each

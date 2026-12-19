@@ -41,6 +41,11 @@
 #' @md
 #' @export
 tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
+  if (.ard_has_strata(ard)) {
+    return(.tlg_by_strata(ard, function(part) {
+      tbl_person_time(part, digits = digits, column_labels = column_labels)
+    }, "ard_person_time"))
+  }
   source <- ard
   ard <- .tbl_engine_ard(ard, "tbl_person_time", "ard_person_time",
     "person_time")

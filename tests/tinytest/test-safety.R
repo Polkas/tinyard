@@ -124,8 +124,8 @@ events <- data.frame(
 )
 ae_ard <- ard_ae(events, by = "arm", subject = "id", soc = "soc", pt = "pt",
   population = safety_pop, sort = "frequency", grade = "grade")
-expect_identical(ae_ard, ard_ae(events, safety_pop, "arm", "id", "soc",
-  "pt", "frequency", "grade"))
+expect_identical(ae_ard, ard_ae(events, safety_pop, by = "arm", subject = "id", soc = "soc",
+  pt = "pt", sort = "frequency", grade = "grade"))
 path <- tempfile(fileext = ".rds")
 saveRDS(ae_ard, path)
 ae_view <- tbl_ae(readRDS(path))
@@ -398,3 +398,53 @@ expect_error(ard_lab_shift(bad_joint_lab, joint_pop,
   by = c("arm", "region"), subject = "id", parameter = "param",
   baseline = "base", post_baseline = "post",
   categories = c("Normal", "High")), "agree with `population`")
+
+# Strata: population assigns each subject one stratum; every stratum equals
+# the unstratified analysis of its subjects, shown as one block per stratum.
+st_pop <- data.frame(id = paste0("s", 1:8),
+  arm = factor(rep(c("A", "B"), 4L), levels = c("A", "B")),
+  sex = factor(rep(c("M", "F"), each = 4L), levels = c("M", "F")))
+st_ev <- data.frame(id = c("s1", "s1", "s2", "s5", "s8"),
+  soc = c("Skin", "Skin", "Gut", "Gut", "Skin"),
+  pt = c("Rash", "Itch", "Pain", "Pain", "Rash"))
+st_lb <- data.frame(id = st_pop$id, param = "ALT",
+  base = rep(c("N", "H"), 4L), post = rep(c("H", "N", "N", "N"), 2L))
+drop_strata <- function(x) {
+  x <- x[x$context != "design:strata",
+    setdiff(names(x), c("strata1", "strata1_level"))]
+  rownames(x) <- NULL
+  x
+}
+st_ae <- ard_ae(st_ev, st_pop, by = "arm", strata = "sex", subject = "id",
+  soc = "soc", pt = "pt")
+st_shift <- ard_lab_shift(st_lb, st_pop, by = "arm", strata = "sex",
+  subject = "id", parameter = "param", baseline = "base",
+  post_baseline = "post")
+st_ae_tab <- tbl_ae(st_ae)
+st_shift_tab <- tbl_lab_shift(st_shift)
+for (s in levels(st_pop$sex)) {
+  p <- st_pop[st_pop$sex == s, ]
+  one_ae <- ard_ae(st_ev[st_ev$id %in% p$id, ], p, by = "arm",
+    subject = "id", soc = "soc", pt = "pt")
+  one_shift <- ard_lab_shift(st_lb[st_lb$id %in% p$id, ], p, by = "arm",
+    subject = "id", parameter = "param", baseline = "base",
+    post_baseline = "post")
+  expect_equal(drop_strata(st_ae[st_ae$strata1_level %in% s, ]), one_ae)
+  expect_equal(drop_strata(st_shift[st_shift$strata1_level %in% s, ]),
+    one_shift)
+  for (tab in list(list(st_ae_tab, tbl_ae(one_ae)),
+    list(st_shift_tab, tbl_lab_shift(one_shift)))) {
+    body <- tab[[1L]]$table_body
+    head <- which(body$label == paste("sex:", s))
+    block <- body$label[head + seq_len(nrow(tab[[2L]]$table_body))]
+    expect_identical(block,
+      paste0(strrep("\u00a0", 4L), tab[[2L]]$table_body$label))
+  }
+}
+cells <- trace_ard(st_ae_tab)
+f_rows <- cells$row > which(st_ae_tab$table_body$label == "sex: F")
+expect_true(all(cells$strata1_level[f_rows] == "F"))
+expect_true(all(cells$strata1_level[!f_rows] == "M"))
+expect_error(ard_ae(transform(st_ev, sex = "F"), st_pop, by = "arm",
+  strata = "sex", subject = "id", soc = "soc", pt = "pt"),
+  "must agree with `population`")

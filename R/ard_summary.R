@@ -405,7 +405,8 @@ ard_summary <- function(data, by = NULL, strata = NULL, variables = NULL,
   })
   out <- do.call(rbind, parts)
   rownames(out) <- NULL
-  .ard_strata_to_wire(out, joint, length(by_columns), info)
+  out <- .ard_strata_to_wire(out, joint, length(by_columns), info)
+  .ard_wire_strata_order(out)
 }
 
 #' Compute the design and result rows of one (unstratified) summary.
@@ -640,12 +641,14 @@ ard_summary <- function(data, by = NULL, strata = NULL, variables = NULL,
     x$continuous, x$categories)
   joint <- ard$variable %in% "design" &
     ard$context %in% .ard_design_by_context
+  strata_design <- ard$variable %in% "design" &
+    ard$context %in% .ard_design_strata_context
   parts <- .ard_design_by_info(ard)
   if (nrow(parts) && (!all(parts$group_var %in% by) ||
     !setequal(parts$group_level, x$groups$levels))) {
     .ard_stop("`ard` joint group design rows must describe the summary groups.")
   }
-  is_design <- is_design & !joint
+  is_design <- is_design & !joint & !strata_design
   if (sum(is_design) != nrow(design) ||
     !setequal(.ard_keys(ard[is_design, , drop = FALSE]), .ard_keys(design))) {
     .ard_stop("`ard` contains design rows that do not describe an `ard_summary()` result.")

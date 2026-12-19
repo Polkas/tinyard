@@ -144,6 +144,7 @@ ard_custom <- function(data, by = NULL, strata = NULL, variable,
       ard <- rbind(.ard_custom_group_order(ard, length(groups), length(strata)), ard)
     }
   }
+  ard <- .ard_wire_strata_order(ard)
   problem <- .ard_wire_problem(ard)
   if (!is.null(problem)) .ard_stop("%s", problem)
   ard

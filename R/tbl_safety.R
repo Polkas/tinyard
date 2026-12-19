@@ -147,6 +147,12 @@
 #' @md
 #' @export
 tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
+  if (.ard_has_strata(ard)) {
+    return(.tlg_by_strata(ard, function(part) {
+      tbl_ae(part, difference = difference,
+        difference_digits = difference_digits)
+    }, "ard_ae"))
+  }
   ard <- .ard_for_engine(ard, "ard_ae")
   design <- .tlg_safety_design(ard, "ard_ae", "tbl_ae")
   rows <- design$rows
@@ -167,6 +173,9 @@ tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
 #' @rdname tbl_safety
 #' @export
 tbl_lab_shift <- function(ard) {
+  if (.ard_has_strata(ard)) {
+    return(.tlg_by_strata(ard, tbl_lab_shift, "ard_lab_shift"))
+  }
   ard <- .ard_for_engine(ard, "ard_lab_shift")
   design <- .tlg_safety_design(ard, "ard_lab_shift", "tbl_lab_shift")
   rows <- design$rows

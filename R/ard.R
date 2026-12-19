@@ -663,11 +663,14 @@
 #'   Joint groups are distinct from \code{strata}: \code{by} defines groups
 #'   compared with one another, while \code{strata} partitions the
 #'   descriptive analysis into independent subsets.
-#' @param strata Optional character vector of distinct stratum columns
-#'   for \code{ard_continuous()} and \code{ard_categorical()}. Each
-#'   observed tuple among eligible records is analyzed separately, including
-#'   tuples with missing stratum values. Unused stratum combinations are
-#'   not generated. A column cannot appear in both \code{by} and \code{strata}.
+#' @param strata Optional character vector of distinct stratum columns.
+#'   Each observed tuple among eligible records is analyzed separately,
+#'   including tuples with missing values; unused combinations are not
+#'   generated. For paired safety analyses, strata are subject-level columns
+#'   in \code{population}; event records inherit the population assignment
+#'   and any matching columns in \code{data} are checked. ANCOVA fits one
+#'   model per observed tuple. A column cannot appear in both \code{by} and
+#'   \code{strata}.
 #' @param variables Character vector of column names to summarize.
 #' @param quantile_type Quantile algorithm, an integer from 1 to 9, passed to
 #'   \code{\link[stats]{quantile}}.
@@ -1034,7 +1037,7 @@ ard_continuous <- function(data, by = NULL, strata = NULL, variables,
     joint = joint, groups = groups, strata_info = strata_info)
   out <- .ard_strata_to_wire(out, joint, length(by), strata_info)
   if (!nrow(out)) return(.ard_wire_schema(length(by), length(strata)))
-  out
+  .ard_wire_strata_order(out)
 }
 
 .ard_continuous <- function(data, by = NULL, variables, quantile_type = 2,
@@ -1110,7 +1113,7 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
     supplied_N = supplied_N)
   out <- .ard_strata_to_wire(out, joint, length(by), strata_info)
   if (!nrow(out)) return(.ard_wire_schema(length(by), length(strata)))
-  out
+  .ard_wire_strata_order(out)
 }
 
 .ard_categorical <- function(data, by = NULL, variables,
@@ -1475,7 +1478,8 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
 
 #' @rdname ard
 #' @export
-ard_ae <- function(data, population, by = NULL, subject, soc, pt,
+ard_ae <- function(data, population, by = NULL, strata = NULL,
+                   subject, soc, pt,
                    sort = c("levels", "frequency"), grade = NULL,
                    difference = FALSE, reference = NULL, conf.level = 0.95,
                    method = c("newcombe", "wald")) {
@@ -1491,6 +1495,22 @@ ard_ae <- function(data, population, by = NULL, subject, soc, pt,
   method <- match.arg(method)
   if (difference && length(by) > 1L && is.null(reference)) {
     .ard_stop("With several `by` columns, `difference = TRUE` needs an explicit `reference` vector in `by` order.")
+  }
+  if (!is.null(strata)) {
+    .ard_check_data(data)
+    .ard_check_data(population, "population")
+    return(.ard_safety_stratified(
+      data, population, by, by, strata, subject, "ard_ae",
+      function(d, p) {
+        args <- list(data = d, population = p, by = by, subject = subject,
+          soc = soc, pt = pt, sort = sort, grade = grade)
+        if (difference) {
+          args <- c(args, list(difference = TRUE, reference = reference,
+            conf.level = conf.level, method = method))
+        }
+        do.call(ard_ae, args)
+      }
+    ))
   }
   joint <- .ard_joint_by(list(population = population, data = data), by)
   if (difference) reference <- .ard_joint_reference(reference, joint)
@@ -1721,11 +1741,23 @@ ard_ae <- function(data, population, by = NULL, subject, soc, pt,
 
 #' @rdname ard
 #' @export
-ard_lab_shift <- function(data, population, by = NULL, subject, parameter,
+ard_lab_shift <- function(data, population, by = NULL, strata = NULL,
+                          subject, parameter,
                           baseline, post_baseline, breaks = NULL,
                           categories = NULL, post_rule = NULL) {
   if (is.null(categories) && is.null(breaks)) {
     categories <- .ard_lab_categories(data, baseline, post_baseline)
+  }
+  if (!is.null(strata)) {
+    .ard_check_data(data)
+    .ard_check_data(population, "population")
+    return(.ard_safety_stratified(
+      data, population, by, by, strata, subject, "ard_lab_shift",
+      function(d, p) ard_lab_shift(d, p, by = by, subject = subject,
+        parameter = parameter, baseline = baseline,
+        post_baseline = post_baseline, breaks = breaks,
+        categories = categories, post_rule = post_rule)
+    ))
   }
   joint <- .ard_joint_by(list(population = population, data = data), by)
   population <- joint$frames$population

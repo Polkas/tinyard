@@ -7,24 +7,28 @@
 ard_ancova(
   data,
   by,
+  strata = NULL,
   response,
   covariates = NULL,
   reference = NULL,
-  visit = NULL,
   describe = NULL,
   weights = c("equal", "proportional"),
   conf.level = 0.95
 )
 }
 \arguments{
-\item{data}{A data frame with one row per subject (per visit when \code{visit}
-is supplied). Select the population and parameter before calling.}
+\item{data}{A data frame with one row per subject per analysis record.
+Select the population and parameter before calling.}
 
 \item{by}{Name of one factor, character, logical, or numeric treatment
 column. Unlike the descriptive producers, \code{by} is required: the model
 estimates treatment effects and does not support joint grouping; use
 additional columns as covariates when appropriate. It follows \code{data}
 positionally, as in every other \verb{ard_*()} producer.}
+
+\item{strata}{Optional character vector of stratum columns. One independent
+model is fitted per observed tuple (factor level order, otherwise sorted
+order); missing values form a stratum.}
 
 \item{response}{Name of a numeric response column.}
 
@@ -34,12 +38,8 @@ or logical covariate column names, entered additively.}
 \item{reference}{Optional label of the reference arm; a length-1 non-missing
 numeric or logical value is converted with \code{as.character()} (e.g. \code{2}
 for a numeric \code{by}). Defaults to the first
-observed arm (factor level order, otherwise sorted order) of the first
-visit. It must be observed in every visit's analysis set.}
-
-\item{visit}{Optional name of a visit column. One independent model is
-fitted per observed visit level (factor level order, otherwise sorted
-order). Missing visit values are errors.}
+observed arm (factor level order, otherwise sorted order) in the first
+stratum. It must be observed in every stratum's analysis set.}
 
 \item{describe}{Optional character vector of numeric column names to
 summarise (n, mean, SD) per arm over each analysis set. Names, when
@@ -55,8 +55,8 @@ in the analysis set).}
 }
 \value{
 A canonical ARD data frame with \code{group1 = by} on grouped rows.
-With \code{visit}, \code{strata1} names the visit column and \code{strata1_level}
-identifies the visit; otherwise the stratum columns are omitted. Contexts:
+With \code{strata}, numbered \code{strata} selectors identify the analysis tuple.
+Contexts:
 \itemize{
 \item \code{"ancova:descriptive"}: \code{variable} is the described column,
 \code{variable_label} its display label; per arm \code{n}, \code{mean}, \code{sd} of the
@@ -71,14 +71,14 @@ non-missing values in the analysis set (\code{NA} when unavailable).
 \item \code{"ancova:test"}: \code{group1_level} missing; \code{p.value}, \code{statistic} (F),
 \code{parameter_1} (numerator df), \code{parameter_2} (denominator df) from
 \code{anova()} of the model without versus with treatment.
-\item \code{"design:group"}: \code{variable} \code{"design"}; per arm (and visit) the
+\item \code{"design:group"}: \code{variable} \code{"design"}; per arm (and stratum) the
 display \code{order}, the analysis-set \code{N}, and \code{reference} (1 for the
 reference arm, otherwise 0), so \code{\link[=tbl_ancova]{tbl_ancova()}} never infers the
 reference from comparison labels.
 \item \code{"design:variable"}: one \code{order} row per \code{describe} column (per
-visit), giving its display order and label.
-\item \code{"design:strata"}: with \code{visit}, one \code{strata_order} row per visit
-(\code{variable} \code{"design"}, group missing) giving the visit display order.
+stratum), giving its display order and label.
+\item \code{"design:strata"}: one \code{strata_order} row per observed tuple, giving
+its display order.
 }
 
 All values are unrounded.
@@ -86,12 +86,12 @@ All values are unrounded.
 \description{
 Fits a fixed-effects analysis of covariance with base R
 \code{stats::lm(response ~ treatment + covariates)}, optionally separately for
-each visit, and returns least-squares (LS) means, treatment differences
+each observed stratum tuple, and returns least-squares (LS) means, treatment differences
 versus a reference arm, an overall treatment F test, and optional
 descriptive summaries as flat numeric ARD rows.
 }
 \details{
-The analysis set (per visit) is the complete cases across
+The analysis set (per stratum) is the complete cases across
 \code{response}, \code{by}, and \code{covariates}; missing values in \code{describe} columns
 do not remove observations. Non-finite analysis-set values are errors.
 Constant covariates contribute no model term. Numeric covariates are
@@ -100,11 +100,11 @@ Student t with the residual degrees of freedom and \code{stats::vcov()}; no
 multiplicity adjustment is applied.
 
 The model assumes homoscedastic normal errors and no
-treatment-by-covariate interaction. Separate fits per visit are not a
+treatment-by-covariate interaction. Separate fits per stratum are not a
 mixed model for repeated measures (MMRM) and make no allowance for
 missing-data mechanisms beyond complete cases. Rank-deficient fits,
 fewer than two observed arms, non-positive residual degrees of freedom,
-and zero residual variance are errors; errors within a visit name it.
+and zero residual variance are errors; errors within a stratum name it.
 Treatment differences do not depend on \code{weights} in this additive
 model; only LS means do, so the weighting is encoded in their context.
 The \verb{ancova:*} contexts are tinyard-internal result names, not a
@@ -130,7 +130,7 @@ stopifnot(isTRUE(all.equal(est, unname(stats::coef(fit)[2:3]))))
 observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
   adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
 by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
-  covariates = "BASE", reference = "Placebo", visit = "AVISIT")
+  covariates = "BASE", reference = "Placebo", strata = "AVISIT")
 subset(by_visit, context == "ancova:difference" & stat_name == "estimate",
   select = c(strata1_level, group1_level, stat_value))
 

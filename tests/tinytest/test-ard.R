@@ -385,7 +385,7 @@ expect_identical(strat_value(all_stratified, "B", "North", "N", "yes"), 3)
 
 # External denominators are matched exactly on the complete cell key, and
 # represent record counts rather than deduplicated subjects.
-denominator_cells <- unique(stratified[c(
+denominator_cells <- unique(stratified[stratified$variable != "design", c(
   "group1", "group1_level", "strata1", "strata1_level", "variable"
 )])
 denominator_cells$N <- 10
@@ -525,7 +525,7 @@ ae_rows <- function(x) {
   }
   out
 }
-ae_full <- ard_ae(events, population, "arm", "id", "soc", "pt")
+ae_full <- ard_ae(events, population, by = "arm", subject = "id", soc = "soc", pt = "pt")
 ae <- results(ae_full)
 expect_schema(ae_full)
 expect_schema(ae)
@@ -585,14 +585,14 @@ events_chr <- transform(events, soc = as.character(soc), pt = as.character(pt))
 identity <- c("variable", "row_type", "soc", "pt")
 for (i in list(rev(seq_len(nrow(events_chr))), c(3L, 5L, 7L), integer())) {
   rekeyed <- ard_ae(
-    events_chr[i, ], population[nrow(population):1L, ], "arm", "id", "soc",
-    "pt", "levels"
+    events_chr[i, ], population[nrow(population):1L, ], by = "arm", subject = "id", soc = "soc",
+    pt = "pt", sort = "levels"
   )
   expect_schema(rekeyed)
   expect_same_contexts(rows, ae_rows(rekeyed), identity)
   expect_identical(rekeyed, ard_ae(
-    events_chr[rev(i), ], population, "arm",
-    "id", "soc", "pt"
+    events_chr[rev(i), ], population, by = "arm",
+    subject = "id", soc = "soc", pt = "pt"
   ))
 }
 # Maximum grade: each subject counts once per term, under its highest grade;
@@ -602,8 +602,8 @@ events_g <- transform(events, grade = factor(
   levels = c("1", "2", "3", "4")
 ))
 graded_full <- ard_ae(
-  events_g, population, "arm", "id", "soc", "pt", "levels",
-  "grade"
+  events_g, population, by = "arm", subject = "id", soc = "soc", pt = "pt", sort = "levels",
+  grade = "grade"
 )
 graded <- list(ard = results(graded_full), rows = ae_rows(graded_full))
 expect_schema(graded_full)
@@ -670,10 +670,10 @@ ungraded <- graded$ard[graded$ard$variable != "grade", ]
 row.names(ungraded) <- NULL
 expect_identical(ungraded, ae)
 expect_identical(ard_ae(
-  events_g[9:1, ], population, "arm", "id", "soc",
-  "pt", "levels", "grade"
+  events_g[9:1, ], population, by = "arm", subject = "id", soc = "soc",
+  pt = "pt", sort = "levels", grade = "grade"
 ), graded_full)
-expect_identical(ard_ae(events_g, population, "arm", "id", "soc", "pt",
+expect_identical(ard_ae(events_g, population, by = "arm", subject = "id", soc = "soc", pt = "pt",
   grade = "grade"
 ), graded_full)
 # Numeric grades sort ascending; no missing grade means no missing row.
@@ -682,23 +682,23 @@ numeric_g <- ard_ae(
     10, 9, 1, 2, 1, 2, 1, 1,
     1
   )),
-  population, "arm", "id", "soc", "pt", "levels", "grade"
+  population, by = "arm", subject = "id", soc = "soc", pt = "pt", sort = "levels", grade = "grade"
 )
 expect_identical(unique(na.omit(ae_rows(numeric_g)$grade)), c(
   "1", "2", "9",
   "10"
 ))
 expect_identical(get_value(numeric_g, "A", "n", "ae:any:grade:2:10"), 1)
-expect_error(ard_ae(events_g, population, "arm", "id", "soc", "pt",
+expect_error(ard_ae(events_g, population, by = "arm", subject = "id", soc = "soc", pt = "pt",
   grade = "nope"
 ), "`grade`")
 # Frequency order: descending total subjects, ties in level order.
 reversed <- transform(events, soc = factor(soc, rev(levels(soc))))
-by_levels_full <- ard_ae(reversed, population, "arm", "id", "soc", "pt",
-  "levels")
+by_levels_full <- ard_ae(reversed, population, by = "arm", subject = "id", soc = "soc", pt = "pt",
+  sort = "levels")
 by_frequency_full <- ard_ae(
-  reversed, population, "arm", "id", "soc", "pt",
-  "frequency"
+  reversed, population, by = "arm", subject = "id", soc = "soc", pt = "pt",
+  sort = "frequency"
 )
 by_levels <- list(ard = results(by_levels_full),
   rows = ae_rows(by_levels_full))
@@ -720,10 +720,10 @@ merged <- merge(by_levels$ard, by_frequency$ard,
 expect_identical(nrow(merged), nrow(ae))
 expect_identical(merged$stat_value.x, merged$stat_value.y)
 expect_error(
-  ard_ae(events, population, "arm", "id", "soc", "pt", "size"),
+  ard_ae(events, population, by = "arm", subject = "id", soc = "soc", pt = "pt", sort = "size"),
   "should be one of"
 )
-no_events <- ard_ae(events[FALSE, ], population, "arm", "id", "soc", "pt")
+no_events <- ard_ae(events[FALSE, ], population, by = "arm", subject = "id", soc = "soc", pt = "pt")
 expect_identical(
   unique(no_events$context[no_events$stat_name == "n"]),
   c("ae:any", sprintf(
@@ -733,15 +733,15 @@ expect_identical(
 )
 expect_identical(get_value(no_events, "A", "p", "ae:any"), 0)
 events$arm <- "B"
-expect_error(ard_ae(events, population, "arm", "id", "soc", "pt"), "agree")
+expect_error(ard_ae(events, population, by = "arm", subject = "id", soc = "soc", pt = "pt"), "agree")
 conflicting <- rbind(population, data.frame(id = "a1", arm = "B"))
 expect_error(
-  ard_ae(events, conflicting, "arm", "id", "soc", "pt"),
+  ard_ae(events, conflicting, by = "arm", subject = "id", soc = "soc", pt = "pt"),
   "unambiguous"
 )
 events$id[1L] <- "unassigned"
 expect_error(
-  ard_ae(events, population, "arm", "id", "soc", "pt"),
+  ard_ae(events, population, by = "arm", subject = "id", soc = "soc", pt = "pt"),
   "present in `population`"
 )
 pooled <- ard_ae(events_chr,
@@ -764,8 +764,9 @@ categories <- c("Low", "(Missing)", "High")
 shift <- function(data = labs, post_rule = NULL, pop = population,
                   breaks = c(-1, 0, 1, 2), labels = categories) {
   full <- ard_lab_shift(
-    data, pop, "arm", "id", "lab", "base", "post", breaks, labels,
-    post_rule
+    data, pop, by = "arm", subject = "id", parameter = "lab",
+    baseline = "base", post_baseline = "post", breaks = breaks,
+    categories = labels, post_rule = post_rule
   )
   o <- display_order(full)
   rows <- if (all(startsWith(o$context, "shift:"))) {
@@ -795,9 +796,9 @@ lab_ard <- lab$ard
 lab_rows <- lab$rows
 expect_schema(lab_ard)
 expect_identical(lab$full, ard_lab_shift(
-  labs, population, "arm", "id", "lab",
-  "base", "post", c(-1, 0, 1, 2),
-  categories, "max"
+  labs, population, by = "arm", subject = "id", parameter = "lab",
+  baseline = "base", post_baseline = "post", breaks = c(-1, 0, 1, 2),
+  categories = categories, post_rule = "max"
 ))
 expect_identical(unique(lab_rows$variable), levels(labs$lab))
 expect_identical(unique(lab_ard$context), lab_rows$context)

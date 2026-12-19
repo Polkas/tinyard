@@ -234,3 +234,26 @@ expect_error(ard_person_time(data.frame(id = 1L, arm = "B"), joint_pop,
 expect_error(ard_person_time(joint_events, joint_pop,
   by = c("arm", "arm"), subject = "id", follow_up = "time",
   follow_up_unit = "days"), "distinct columns")
+
+# Strata: each stratum equals the analysis of its own subjects.
+st_pop <- data.frame(id = 1:6, arm = rep(c("A", "B"), 3L),
+  site = factor(c("N", "N", "N", "S", "S", "S"), levels = c("S", "N")),
+  time = c(1, 2, 3, 4, 5, 6))
+st_ev <- data.frame(id = c(1L, 1L, 4L, 6L))
+st_pt <- ard_person_time(st_ev, st_pop, by = "arm", strata = "site",
+  subject = "id", follow_up = "time", follow_up_unit = "years")
+expect_identical(subset(st_pt, context == "design:strata")$strata1_level,
+  c("S", "N"))
+for (s in levels(st_pop$site)) {
+  p <- st_pop[st_pop$site == s, ]
+  one <- ard_person_time(st_ev[st_ev$id %in% p$id, , drop = FALSE], p,
+    by = "arm", subject = "id", follow_up = "time",
+    follow_up_unit = "years")
+  got <- st_pt[st_pt$strata1_level %in% s & st_pt$context != "design:strata",
+    setdiff(names(st_pt), c("strata1", "strata1_level"))]
+  rownames(got) <- NULL
+  expect_equal(got, one)
+}
+st_tab <- tbl_person_time(st_pt)
+expect_identical(st_tab$table_body$label[st_tab$table_body$row_type ==
+  "label"], c("site: S", "site: N"))

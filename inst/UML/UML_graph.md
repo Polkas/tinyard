@@ -57,11 +57,11 @@ flowchart LR
 | Compute | Display | Display column IDs |
 |---|---|---|
 | `ard_summary(data, by, strata, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
-| `ard_ae(data, population, by, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
-| `ard_lab_shift(data, population, by, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
-| `ard_ancova(data, by, response, covariates, reference, visit, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
+| `ard_ae(data, population, by, strata, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
+| `ard_lab_shift(data, population, by, strata, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
+| `ard_ancova(data, by, strata, response, covariates, reference, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
 | `ard_model(model, conf.level)` | `tbl_model(ard, digits, column_labels)` | `result_j` |
-| `ard_person_time(data, population, by, subject, follow_up, follow_up_unit, rate_multiplier, rate_unit, conf.level)` | `tbl_person_time(ard, digits, column_labels)` | `result_j` |
+| `ard_person_time(data, population, by, strata, subject, follow_up, follow_up_unit, rate_multiplier, rate_unit, conf.level)` | `tbl_person_time(ard, digits, column_labels)` | `result_j` |
 | `ard_continuous()`, `ard_categorical()`, `ard_custom()`, or any valid ARD | `tbl_from_ard(ard, rows, by, column_labels, stub_label, cells)` | `result_j` |
 
 Data producers share one argument order: `data`, then `population` when a
@@ -104,7 +104,7 @@ classDiagram
         +group: variable design, context design:group
         +group stat_name: order | N | reference
         +order: stat_name order, all group fields missing
-        +visit order: context design:strata, stat_name strata_order
+        +strata order: context design:strata, stat_name strata_order
         +variables: context design:variable
         +type: stat_name continuous, 1 or 0
     }
@@ -191,8 +191,9 @@ reference level per `by` column, in `by` order.
 
 `strata` has a different role: `ard_continuous()` and `ard_categorical()`
 compute separately within each observed stratum tuple. The numbered
-stratum pairs are never folded into the joint group key. ANCOVA still
-fits separate models by `visit`; the `strata` option of `mantelhaen.test`
+stratum pairs are never folded into the joint group key. Safety,
+person-time, and ANCOVA producers analyse each stratum separately too; the
+`strata` option of `mantelhaen.test`
 is a test-specific setting, not a request for separate ARD strata.
 In `tbl_from_ard()`, row and cell selectors use the public pairs; custom
 headers for joint groups are unnamed and positional.

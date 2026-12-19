@@ -330,7 +330,7 @@ v2 <- ard_summary(st_data[st_data$visit %in% "V2", ],
   by = "arm", variables = c("score", "grp"),
   p = TRUE, difference = TRUE, reference = "A"
 )
-got <- st[st$strata1_level %in% "V2", setdiff(names(st), c(
+got <- st[st$strata1_level %in% "V2" & st$context != "design:strata", setdiff(names(st), c(
   "strata1", "strata1_level"
 ))]
 rownames(got) <- NULL
@@ -365,11 +365,11 @@ uneven_tab <- tbl_summary(ard_summary(st_data[-1L, ],
 ))
 body <- st_tab$table_body
 heads <- body$label[body$variable == "visit"]
-expect_identical(heads, c("V1", "V2", "Missing"))
+expect_identical(heads, c("visit: V1", "visit: V2", "visit: Missing"))
 expect_identical(length(uneven_tab$meta$Ns), 0L)
 expect_false(any(grepl("N =", unlist(uneven_tab$meta$headers))))
 cells <- trace_ard(st_tab)
-row_v2 <- which(body$label == "V2") + 1L
+row_v2 <- which(body$label == "visit: V2") + 1L
 expect_identical(unique(cells$strata1_level[cells$row == row_v2]), "V2")
 
 even <- st_data[!is.na(st_data$visit), ]

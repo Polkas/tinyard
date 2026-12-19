@@ -9,7 +9,7 @@ expect_true(all(c(
 expect_identical(
   names(formals(ard_lab_shift)),
   c(
-    "data", "population", "by", "subject", "parameter",
+    "data", "population", "by", "strata", "subject", "parameter",
     "baseline", "post_baseline", "breaks", "categories",
     "post_rule"
   )
@@ -17,7 +17,8 @@ expect_identical(
 expect_identical(
   names(formals(ard_ae)),
   c(
-    "data", "population", "by", "subject", "soc", "pt", "sort", "grade",
+    "data", "population", "by", "strata", "subject", "soc", "pt", "sort",
+    "grade",
     "difference", "reference", "conf.level", "method"
   )
 )
@@ -51,10 +52,11 @@ expect_identical(
 )
 
 # Producers share one argument order: data, population (when needed), by,
-# and for descriptive producers, strata before variables.
-expect_identical(names(formals(ard_person_time))[1:3],
-  c("data", "population", "by"))
-expect_identical(names(formals(ard_ancova))[1:3], c("data", "by", "response"))
+# then strata.
+expect_identical(names(formals(ard_person_time))[1:4],
+  c("data", "population", "by", "strata"))
+expect_identical(names(formals(ard_ancova))[1:4],
+  c("data", "by", "strata", "response"))
 for (f in list(ard_summary, ard_continuous, ard_categorical)) {
   expect_identical(names(formals(f))[1:4],
     c("data", "by", "strata", "variables"))

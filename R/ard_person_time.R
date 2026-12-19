@@ -18,6 +18,10 @@
 #' @param by Optional character vector of grouping column names in
 #'   \code{population}. Multiple columns define joint groups. Missing group
 #'   values are not allowed.
+#' @param strata Optional character vector of subject-level columns in
+#'   \code{population}. The rate is calculated separately for each observed
+#'   stratum tuple. Event records inherit their subject's stratum; matching
+#'   columns in \code{data} are checked when present.
 #' @param subject Name of the subject identifier column in both data frames.
 #' @param follow_up Name of the numeric follow-up time column in
 #'   \code{population}. Every value must be positive and finite: missing,
@@ -88,12 +92,21 @@
 #'   follow_up = "YEARS", follow_up_unit = "years") |>
 #'   tbl_person_time()
 #' @export
-ard_person_time <- function(data, population, by = NULL, subject,
+ard_person_time <- function(data, population, by = NULL, strata = NULL, subject,
                             follow_up, follow_up_unit,
                             rate_multiplier = NULL, rate_unit = NULL,
                             conf.level = 0.95) {
   .ard_check_data(data)
   .ard_check_data(population, "population")
+  if (!is.null(strata)) {
+    return(.ard_safety_stratified(
+      data, population, by, by, strata, subject, "ard_person_time",
+      function(d, p) ard_person_time(d, p, by = by, subject = subject,
+        follow_up = follow_up, follow_up_unit = follow_up_unit,
+        rate_multiplier = rate_multiplier, rate_unit = rate_unit,
+        conf.level = conf.level)
+    ))
+  }
   by_components <- by
   joint <- .ard_joint_by(list(population = population, data = data), by)
   population <- joint$frames$population

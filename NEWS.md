@@ -1,5 +1,9 @@
 # tinyard 0.5.1.9000
 
+* Add `ard_disposition()` and `tbl_disposition()` for subject status,
+  population flags and reasons, with explicit denominators and missing values.
+* Correct factor and logical main-effect labels in logistic model tables
+  when the fitted model retains the information needed to identify them.
 * Update the documentation, including a README workflow diagram, a clinical
   table gallery, and guidance for displaying custom results.
 

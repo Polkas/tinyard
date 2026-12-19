@@ -37,6 +37,10 @@ A flat ARD data frame as in \code{\link{ard_continuous}},
   \code{"variable: level"}, for example \code{"TRT01P: Xanomeline Low
   Dose"} for the coefficient \code{"TRT01PXanomeline Low Dose"}; other
   terms are labelled by their coefficient name.
+  For logistic models, readable labels require named base-R treatment
+  contrasts and a saved model matrix or model frame. Raw names are
+  retained when the model uses a custom named contrast function and no
+  model matrix was saved.
   The result key is local to this one fit; it does not identify fits
   across calls.
 }

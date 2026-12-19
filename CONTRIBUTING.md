@@ -53,17 +53,26 @@ argument of `ard_summary()` and add a base-R parity test to `tests/tinytest/test
    from `R/design.R`: `.ard_design_groups()` for group order, `N`, and an
    optional reference, and `.ard_design_order()` for the display order and
    labels of rows (or of variables). The ARD alone must rebuild the table.
+   For joint groups and strata, see `ard_summary()` and the helpers
+   `.ard_joint_by()`, `.ard_strata_tuples()`, `.ard_strata_to_wire()`,
+   and `.ard_wire_strata_order()`; preserve empty factor-defined groups
+   and record any pooled results with missing group selectors.
 2. Write `tbl_<x>(ard, ...)` in `R/tbl_<x>.R` on top of `tbl_from_ard()`.
    Use the `R/design.R` helpers: `.tbl_engine_ard()` to reject raw data and
    other analyses' ARDs, `.ard_design_group_info()` and
    `.ard_design_order_info()` to read the layout rows, `.tbl_arm_cells()`
    for arm and versus-reference cells, `.tbl_digits()` and
    `.tbl_column_labels()` for display options. Never compute statistics or
-   read input records here.
+   read input records here. Use `.tlg_by_strata()` for stratum blocks and
+   explicit cell maps for pooled columns; see `tbl_disposition()`.
 3. Add tests in `tests/tinytest/`: `tbl_<x>(ard)` is identical to the
    equivalent hand-written `tbl_from_ard()` call; raw data, a wrong ARD, and
    invalid options error clearly; unrounded results match base R `stats`
    (tolerance `1e-10`); a saved and reloaded ARD rebuilds the same table.
+   Cover missing values, zero denominators, joint groups, strata, and pooled
+   results when the analysis supports them. Run a focused file with
+   `Rscript -e 'pkgload::load_all(); tinytest::run_test_file("tests/tinytest/test-<x>.R")'`
+   when `pkgload` is installed.
 4. Export both with roxygen2, link them with `@seealso`, and regenerate
    `man/` and `NAMESPACE`.
 5. Add a `NEWS.md` bullet, mention the pair in the README table and the
@@ -95,6 +104,7 @@ Use these topic slugs when adding or updating vignettes:
 | Slug | Scope |
 | --- | --- |
 | `clinical-tables` | Quick start |
+| `table-gallery` | Worked table examples |
 | `object-model` | Composed parts, immutable verbs, and renderer adapters |
 | `custom-analyses` | Custom layouts with `tbl_from_ard()` |
 | `ard-qc` | Analysis Results Data (ARD) and quality control |

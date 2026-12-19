@@ -162,7 +162,7 @@ logit_cells <- model_cells[model_cells$row <= m, ]
 logit_cells$digits <- rep(c(3, 3, NA), each = m)
 rownames(logit_cells) <- NULL
 logit_hand <- tbl_from_ard(logit_ard,
-  data.frame(variable = logit_terms, label = logit_terms,
+  data.frame(variable = logit_terms, label = c("(Intercept)", "SEX: M", "BMIBL"),
     template = "{estimate}",
     context = "model:coefficient:log-odds:wald-normal", digits = NA_real_,
     row_type = "term"),

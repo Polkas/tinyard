@@ -110,7 +110,8 @@ wald95 <- function(fit) {
   stats::coef(fit) + sqrt(diag(stats::vcov(fit))) %o% stats::qnorm(c(0.025, 0.975))
 }
 check_ard(ard_model(logistic), logistic,
-  "model:coefficient:log-odds:wald-normal", wald95(logistic), 0.95, n = 49
+  "model:coefficient:log-odds:wald-normal", wald95(logistic), 0.95, n = 49,
+  labels = c("(Intercept)", "model", "arm: B", "copy")
 )
 
 # A logical response defined inline keeps the fit's own finite statistics.
@@ -120,8 +121,59 @@ inline <- stats::glm(I(AGE > 75) ~ TRT01A + SEX,
 )
 check_ard(ard_model(inline), inline,
   "model:coefficient:log-odds:wald-normal", wald95(inline), 0.95,
-  n = as.double(nrow(itt))
+  n = as.double(nrow(itt)),
+  labels = c("(Intercept)", "TRT01A: Xanomeline Low Dose",
+    "TRT01A: Xanomeline High Dose", "SEX: M")
 )
+expect_identical(tbl_model(ard_model(inline))$table_body$label,
+  c("(Intercept)", "TRT01A: Xanomeline Low Dose",
+    "TRT01A: Xanomeline High Dose", "SEX: M"))
+
+# A saved model matrix is sufficient even when the model frame was omitted.
+with_matrix <- stats::glm(event ~ arm * model, family = stats::binomial(),
+  data = d, model = FALSE, x = TRUE)
+matrix_labels <- unique(subset(ard_model(with_matrix),
+  context == "model:coefficient:log-odds:wald-normal",
+  select = c("variable", "variable_label")))
+expect_identical(matrix_labels$variable_label,
+  c("(Intercept)", "arm: B", "model", "armB:model"))
+
+# Logical predictors and factor models without an intercept have level labels.
+logical_data <- transform(d, flag = block %% 2L == 0L)
+logical_fit <- stats::glm(event ~ flag, family = stats::binomial(),
+  data = logical_data)
+expect_identical(unique(subset(ard_model(logical_fit),
+  variable == "flagTRUE" & context == "model:coefficient:log-odds:wald-normal"
+)$variable_label), "flag: TRUE")
+no_intercept <- stats::glm(event ~ 0 + arm, family = stats::binomial(),
+  data = d)
+expect_identical(unique(subset(ard_model(no_intercept),
+  context == "model:coefficient:log-odds:wald-normal")$variable_label),
+  c("arm: A", "arm: B"))
+
+# Do not depend on original data when neither a frame nor matrix was saved.
+without_data <- local({
+  input <- d
+  stats::glm(event ~ arm, family = stats::binomial(),
+    data = input, model = FALSE, x = FALSE)
+})
+expect_identical(unique(subset(ard_model(without_data),
+  variable == "armB")$variable_label), "armB")
+
+# A sum-contrast coefficient is not a treatment-level indicator, even when
+# its suffix happens to be the name of a level.
+sum_data <- transform(d, group = factor(arm, levels = c("A", "B"),
+  labels = c("1", "2")))
+sum_fit <- stats::glm(event ~ group, data = sum_data,
+  family = stats::binomial(), contrasts = list(group = "contr.sum"))
+expect_identical(unique(subset(ard_model(sum_fit),
+  variable == "group1")$variable_label), "group1")
+
+# A transformed term remains named as a coefficient, not as a main effect.
+transformed <- stats::glm(event ~ factor(arm), data = d,
+  family = stats::binomial())
+expect_identical(unique(subset(ard_model(transformed),
+  variable == "factor(arm)B")$variable_label), "factor(arm)B")
 
 # Distinct design columns can have the same raw coefficient name. Fail
 # rather than guess which column a result belongs to.

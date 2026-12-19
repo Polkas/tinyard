@@ -35,6 +35,22 @@
 .ard_model_labels <- function(model, terms) {
   labels <- terms
   assign <- model$assign
+  glm <- identical(class(model), c("glm", "lm"))
+  if (glm && is.null(assign)) {
+    design <- model[["x"]]
+    standard_contrasts <- c("contr.treatment", "contr.SAS", "contr.sum",
+      "contr.helmert", "contr.poly")
+    can_rebuild <- all(vapply(model$contrasts, function(x) {
+      is.matrix(x) || (is.character(x) && length(x) == 1L &&
+        !is.na(x) && x %in% standard_contrasts)
+    }, logical(1)))
+    if (is.null(design) && !is.null(model[["model"]]) && can_rebuild) {
+      design <- stats::model.matrix(model)
+    }
+    if (identical(colnames(design), names(stats::coef(model)))) {
+      assign <- attr(design, "assign")
+    }
+  }
   term_labels <- attr(stats::terms(model), "term.labels")
   classes <- attr(stats::terms(model), "dataClasses")
   levels <- model$xlevels
@@ -45,6 +61,10 @@
   for (i in seq_along(terms)) {
     variable <- source[[i]]
     if (is.na(variable) || !nzchar(variable)) next
+    contrast <- model$contrasts[[variable]]
+    if (glm && (!identical(make.names(variable), variable) ||
+      (!identical(contrast, "contr.treatment") &&
+        !identical(contrast, "contr.SAS")))) next
     choices <- levels[[variable]]
     if (identical(unname(classes[variable]), "logical")) {
       choices <- c("FALSE", "TRUE")
@@ -115,6 +135,10 @@
 #'   \code{"variable: level"}, for example \code{"TRT01P: Xanomeline Low
 #'   Dose"} for the coefficient \code{"TRT01PXanomeline Low Dose"}; other
 #'   terms are labelled by their coefficient name.
+#'   For logistic models, readable labels require named base-R treatment
+#'   contrasts and a saved model matrix or model frame. Raw names are
+#'   retained when the model uses a custom named contrast function and no
+#'   model matrix was saved.
 #'   The result key is local to this one fit; it does not identify fits
 #'   across calls.
 #' @examples

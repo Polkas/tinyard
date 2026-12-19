@@ -16,6 +16,7 @@ flowchart LR
     precomputed[("Precomputed statistics")]
     subgraph compute["Compute: ard_*() returns an ARD data.frame"]
         ard_summary["ard_summary()"]
+        ard_disposition["ard_disposition()"]
         ard_ae["ard_ae()"]
         ard_lab_shift["ard_lab_shift()"]
         ard_ancova["ard_ancova()"]
@@ -26,6 +27,7 @@ flowchart LR
     end
     subgraph display["Display: tbl_*(ard) returns a tinyard"]
         tbl_summary["tbl_summary()"]
+        tbl_disposition["tbl_disposition()"]
         tbl_ae["tbl_ae()"]
         tbl_lab_shift["tbl_lab_shift()"]
         tbl_ancova["tbl_ancova()"]
@@ -39,6 +41,7 @@ flowchart LR
         as_flextable["flextable::as_flextable()"]
     end
     data --> ard_summary --> tbl_summary
+    data --> ard_disposition --> tbl_disposition
     data --> ard_ae --> tbl_ae
     data --> ard_lab_shift --> tbl_lab_shift
     data --> ard_ancova --> tbl_ancova
@@ -47,6 +50,7 @@ flowchart LR
     data --> blocks --> tbl_from_ard
     precomputed --> ard_custom --> tbl_from_ard
     tbl_ancova -.->|built on| tbl_from_ard
+    tbl_disposition -.->|built on| tbl_from_ard
     tbl_model -.->|built on| tbl_from_ard
     tbl_person_time -.->|built on| tbl_from_ard
     display --> verbs["modify_header(), modify_spanning_header(), add_title(), add_footnote(), tbl_stack()"]
@@ -57,6 +61,7 @@ flowchart LR
 | Compute | Display | Display column IDs |
 |---|---|---|
 | `ard_summary(data, by, strata, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
+| `ard_disposition(data, by, strata, subject, status, reason, reason_for, flags, overall)` | `tbl_disposition(ard, digits, column_labels)` | `result_j` |
 | `ard_ae(data, population, by, strata, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
 | `ard_lab_shift(data, population, by, strata, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
 | `ard_ancova(data, by, strata, response, covariates, reference, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
@@ -74,7 +79,7 @@ by `modify_header()`.
 
 A `tbl_*()` function accepts only an ARD from its own `ard_*()` function;
 raw data or another analysis's ARD is an error naming the right producer.
-`tbl_ancova()`, `tbl_model()`, and `tbl_person_time()` are fixed layouts
+`tbl_disposition()`, `tbl_ancova()`, `tbl_model()`, and `tbl_person_time()` are fixed layouts
 built on `tbl_from_ard()` with generated `rows` and `cells`.
 
 ## Classes and components

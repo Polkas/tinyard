@@ -117,6 +117,7 @@ The ARD is a plain data frame, not a `cards` or `cardx` object.
 | Compute | Display | Results |
 |---|---|---|
 | `ard_summary()` | `tbl_summary()` | Descriptive statistics, tests, non-missing counts, treatment differences |
+| `ard_disposition()` | `tbl_disposition()` | Subject disposition, population flags and discontinuation reasons |
 | `ard_ae()` | `tbl_ae()` | Adverse-event incidence by SOC and PT, optional maximum grade and risk differences |
 | `ard_lab_shift()` | `tbl_lab_shift()` | Baseline to post-baseline laboratory category shifts |
 | `ard_ancova()` | `tbl_ancova()` | ANCOVA LS means and differences versus a reference arm |

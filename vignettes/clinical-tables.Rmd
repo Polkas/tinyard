@@ -36,6 +36,30 @@ and explicitly selects the ITT population. You can set
 display labels with `label`; otherwise the builder uses each variable's
 `label` attribute when present.
 
+## Subject disposition
+
+Select the population and the status and reason columns explicitly. Here,
+`EOSSTT` and `DCSREAS` describe **study** disposition, not treatment
+discontinuation. Status and flag percentages use all selected subjects;
+reason percentages use subjects with the specified status, including those
+with missing reasons. Keep the full ARD to inspect the denominator `N` for
+each row.
+
+```{r}
+randomized <- adsl[adsl$RANDFL == "Y", ]
+disposition <- ard_disposition(randomized,
+  by = "TRT01P", subject = "USUBJID", status = "EOSSTT",
+  reason = "DCSREAS", reason_for = "DISCONTINUED",
+  flags = c("Safety population" = "SAFFL"), overall = TRUE
+)
+tbl_disposition(disposition) |>
+  add_title("Study disposition")
+```
+
+Missing statuses and flags are shown, not silently counted as "No"; missing
+reasons are shown only for the selected status. Choose population and
+denominator rules according to the analysis plan.
+
 Where an analysis accepts multiple grouping columns, use
 `by = c("TRT01A", "SEX")` for joint treatment-by-sex groups (one group per
 combination). When computing differences from a joint group, give its

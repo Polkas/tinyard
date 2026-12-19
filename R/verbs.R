@@ -86,9 +86,10 @@
   if (!.tlg_text_vector(text) || !length(text) || !all(nzchar(text))) {
     stop("`text` must be one or more non-empty strings.", call. = FALSE)
   }
-  reserved <- grepl(.tlg_note_pattern, text, useBytes = TRUE)
+  lines <- unlist(strsplit(text, "\r\n?|\n", useBytes = TRUE))
+  reserved <- grepl(.tlg_note_pattern, lines, useBytes = TRUE)
   if (key == "footnotes" && any(reserved)) {
-    stop("Footnotes starting with \"[k] \" are reserved for p-value ",
+    stop("Footnote lines starting with \"[k] \" are reserved for p-value ",
       "test markers; reword the footnote.",
       call. = FALSE
     )
@@ -248,8 +249,9 @@
 #'   example \code{Treatment = c("stat_1", "stat_2")}; a label set to
 #'   \code{NULL} removes that spanner. Spanners must not overlap.
 #' @param text A character vector of non-empty footnote or title lines,
-#'   appended in order. Footnotes starting with \code{"[k] "} are reserved
-#'   for p-value test markers.
+#'   appended in order. Footnote lines, including lines after an
+#'   embedded line break, starting with \code{"[k] "} are reserved for
+#'   p-value test markers.
 #' @details The verbs work on any \code{tinyard} object and leave their
 #'   input unchanged.
 #' @returns An updated \code{\linkS4class{tinyard}} object.

@@ -1,7 +1,7 @@
 Package: tinyard
 Type: Package
 Title: Clinical Trial Tables with Auditable Analysis Results
-Version: 0.4.1.9000
+Version: 0.5.1
 Authors@R: c(
     person("Maciej", "Nasinski",
         email = "nasinski.maciej@gmail.com", role = c("aut", "cre"),
@@ -16,7 +16,7 @@ Description: Builds clinical trial summary tables from data organized to the
     treatment differences as flat numeric Analysis Results Data (ARD) for
     independent quality control before formatting display rows. Tables are
     built on and render through 'tinytable' <doi:10.32614/CRAN.package.tinytable>
-    to 'HTML', 'LaTeX', 'Typst', and 'Word', or export directly to Rich Text
+    to HTML, LaTeX, 'Typst', and 'Microsoft Word', or export directly to Rich Text
     Format (RTF) with repeating headers, page titles, and footnotes.
 License: GPL-3
 URL: https://polkas.github.io/tinyard/, https://github.com/Polkas/tinyard
@@ -27,7 +27,7 @@ Depends: R (>= 4.1.0)
 Imports:
     methods,
     stats,
-    tinytable (>= 0.19.0),
+    tinytable (>= 0.20.0),
     utils
 Suggests:
     data.table (>= 1.15.2),

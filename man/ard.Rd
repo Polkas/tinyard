@@ -73,7 +73,7 @@ compared with one another, while \code{strata} partitions the
 descriptive analysis into independent subsets.}
 
 \item{strata}{Optional character vector of distinct stratum columns.
-Each observed tuple among eligible records is analyzed separately,
+Each observed tuple among eligible records is analysed separately,
 including tuples with missing values; unused combinations are not
 generated. For paired safety analyses, strata are subject-level columns
 in \code{population}; event records inherit the population assignment
@@ -383,9 +383,11 @@ and a missing category is distinct from any literal label.
 
 \section{Scope and interoperability}{
 
-\pkg{tinyard} implements a focused set of clinical summaries with one
-optional treatment grouping column and, for categorical summaries, one
-optional stratum. Its ARD is a plain data frame with fixed column
+\pkg{tinyard} implements a focused set of clinical summaries. Every
+producer except \code{ard_model()} accepts one or more optional grouping
+columns in \code{by} and one or more optional stratification columns in
+\code{strata}; \code{ard_model()} summarises a fitted model and takes
+neither. Its ARD is a plain data frame with fixed column
 types and numeric \code{stat_value}, without list columns or attributes.
 It is an internal schema: it is neither a \pkg{cards} object nor a CDISC
 Analysis Results Standard dataset, and it claims no conformance to any
@@ -393,7 +395,7 @@ version of either. Mapping to a submission model requires a separately
 specified and validated transformation; claim conformance only against
 an identified standard version through a validated mapping.
 
-For comparison, \pkg{cards} supports multiple grouping and stratification
+For comparison, \pkg{cards} also supports multiple grouping and stratification
 columns, custom summary functions, and external denominators for its
 general tabulation. Its \code{ard_tabulate()} stores \code{p} as a
 proportion (0 to 1); \pkg{tinyard} stores a percentage (0 to 100).

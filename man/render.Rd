@@ -65,8 +65,10 @@ Rich Text Format, or, when \pkg{flextable} is installed, convert it to a
 \details{
 \code{as_tinytable()} maps the display to public \pkg{tinytable} styles:
 headers and spanning headers are bold, label rows are bold, and level and
-missing rows are indented. Columns use the table's alignments. Titles become
-the caption, and footnotes become table notes. The numeric results and
+missing rows are indented. Leading spaces in labels, such as stratum blocks,
+become indent levels, one below the nearest shallower row. Columns use the
+table's alignments. Titles become the caption, and each footnote line
+becomes a table note. The numeric results and
 display rows are not modified. Use \code{\link[tinytable]{save_tt}} to export
 to other supported formats.
 
@@ -77,13 +79,11 @@ when \code{escape = TRUE}, backslash-escapes Markdown syntax. It does not
 carry column alignment.
 
 To write a Word document, pass a \code{.docx} file path to
-\code{\link[tinytable]{save_tt}}. With \pkg{tinytable} 0.20.0 or later, the
-editable table preserves merged headers, bold, indentation, and alignment.
-Markdown syntax is literal by default in native Word tables.
-Standalone export uses a system \code{zip} command or the optional
-\pkg{zip} package, not Pandoc. In 0.19.0, DOCX is converted from Markdown
-using the optional \pkg{pandoc} package and a Pandoc executable; it keeps
-merged headers but inherits the Markdown layout and loses spanner bold.
+\code{\link[tinytable]{save_tt}}. DOCX export creates an editable native
+Word table and preserves merged headers, bold, indentation, and alignment.
+Markdown syntax is literal by default in native Word tables. Standalone
+export uses a system \code{zip} command or the optional \pkg{zip} package,
+not Pandoc.
 
 \code{as_flextable()} is a method for
 \code{\link[flextable]{as_flextable}}, available once \pkg{flextable} is

@@ -226,9 +226,16 @@ literal <- data.frame(
   category = c("variable", "variable", NA_character_),
   empty = rep(NA_character_, 3L)
 )
-literal_view <- tbl_summary(ard_summary(literal, by = "arm", overall = TRUE),
-  missing = "always")
-expect_identical(literal_view$table_body$stat_0, c("", "2 (100.0%)", "1", "", "3"))
+literal_ard <- ard_summary(literal, by = "arm", overall = TRUE)
+literal_n <- subset(as.data.frame(literal_ard),
+  variable == "category" & stat_name == "n")
+expect_identical(literal_n$stat_value[is.na(literal_n$group1)], 2)
+expect_identical(
+  literal_n$stat_value[literal_n$group1_level %in% "Overall"], 1)
+# The display refuses two columns headed "Overall"; dropping the pooled
+# column keeps the literal treatment column.
+expect_error(tbl_summary(literal_ard), "duplicate the pooled column header")
+literal_view <- tbl_summary(literal_ard, overall = FALSE, missing = "always")
 expect_identical(literal_view$table_body$stat_2, c("", "1 (100.0%)", "0", "", "1"))
 
 # Zero source records can still produce keyed ARD for declared groups.

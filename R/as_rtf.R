@@ -107,6 +107,17 @@
   paste(c(row, cells, text, "\\row"), collapse = "\n")
 }
 
+# Indent depth of each row: leading spaces or no-break spaces in the label,
+# plus one level for nested rows.
+#' Row indent depths for keep-with-next chaining.
+#' @noRd
+.rtf_depth <- function(label, nested) {
+  if (is.null(label)) return(4L * nested)
+  label <- as.character(label)
+  label[is.na(label)] <- ""
+  nchar(label) - nchar(sub("^[ \u00a0]+", "", label)) + 4L * nested
+}
+
 # The label column gets its share of the longest text (label, header line,
 # or other cell), bounded to 25% to 40% of the width; the other columns
 # share the rest equally.
@@ -325,12 +336,15 @@ as_rtf <- function(x, file = NULL,
     header = TRUE, keep_next = TRUE
   )
   is_label <- columns == "label"
-  # Chain each variable's label to its level and missing rows, and the
-  # last block to footnotes after the table, but never one block to the
-  # next.
+  # Chain each variable's label to its level and missing rows, any heading
+  # to a more indented next row (system organ class to preferred term, a
+  # term to its grade rows, a stratum heading to its block), and the last
+  # block to footnotes after the table, but never one block to the next.
   variable <- x@table_body$variable
   same_variable <- if (length(variable)) variable[-1L] == variable[-n]
-  keep_next <- c(nested[-1L] & same_variable, in_table)
+  depth <- .rtf_depth(body$label, nested)
+  deeper <- depth[-1L] > depth[-n]
+  keep_next <- c((nested[-1L] & same_variable) | deeper, in_table)
   tabs <- if (decimal) .rtf_decimal_tabs(body, columns, ends, font_size)
   rows <- vapply(seq_len(n), function(i) {
     .rtf_row(lapply(body, `[[`, i), ends, align, font,

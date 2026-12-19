@@ -1,3 +1,13 @@
+#' Describe spanning headers for an error message.
+#' @noRd
+.tlg_stack_spanners <- function(spanners) {
+  if (!length(spanners)) return("(none)")
+  paste(sprintf(
+    "%s over %s", encodeString(names(spanners), quote = "\""),
+    vapply(spanners, paste, "", collapse = ", ")
+  ), collapse = "; ")
+}
+
 #' Check compatible column IDs, headers, and group sizes.
 #' @noRd
 .tlg_stack_columns <- function(tbls) {
@@ -40,12 +50,25 @@
         "stacked tables must share their populations."
       ), k), call. = FALSE)
     }
-    if (!identical(meta$headers[ids], first$headers) ||
-      !identical(meta$spanners, first$spanners)) {
+    if (!identical(meta$headers[ids], first$headers)) {
+      diff <- ids[meta$headers[ids] != first$headers[ids]]
       stop(sprintf(paste(
-        "Table %d has column headers or spanning headers that differ from",
-        "table 1; stacked tables must share their column headers."
-      ), k), call. = FALSE)
+        "Table %d has column headers that differ from table 1: %s.",
+        "Stacked tables must share their column headers; align them with",
+        "modify_header()."
+      ), k, paste(sprintf(
+        "`%s` is %s in table %d but %s in table 1", diff,
+        encodeString(meta$headers[diff], quote = "\""), k,
+        encodeString(first$headers[diff], quote = "\"")
+      ), collapse = "; ")), call. = FALSE)
+    }
+    if (!identical(meta$spanners, first$spanners)) {
+      stop(sprintf(paste(
+        "Table %d has spanning headers %s, but table 1 has %s.",
+        "Stacked tables must share their spanning headers; align them with",
+        "modify_spanning_header()."
+      ), k, .tlg_stack_spanners(meta$spanners),
+      .tlg_stack_spanners(first$spanners)), call. = FALSE)
     }
   }
   ids

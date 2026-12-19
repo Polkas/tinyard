@@ -329,7 +329,8 @@
 #'   test column, the pooled non-missing count column, and the treatment
 #'   difference columns. When \code{NULL}, a column is shown if its results
 #'   are in the ARD; requesting a column whose results were not computed is
-#'   an error.
+#'   an error. Showing the pooled column is an error when a \code{by} level
+#'   is literally \code{"Overall"}, because the two headers would coincide.
 #' @param overall_last Place the overall column after the group columns
 #'   instead of before them. Requires showing the overall column.
 #' @param pvalue_fun Optional function to format p-values for display. It
@@ -491,6 +492,12 @@ tbl_summary <- function(ard, variables = NULL, label = NULL, statistic = NULL,
   attr(body, "ard_cells") <- NULL
   out <- .new_tinyard(body, results,
     .tlg_by_spanners(.tlg_meta(groups), state$ard_cells, ard), state)
+  if (overall && "Overall" %in% groups$levels) {
+    .ard_stop(paste0(
+      "`by` level \"Overall\" would duplicate the pooled column header; ",
+      "rename that level or use `overall = FALSE`."
+    ))
+  }
   if (overall) {
     pooled <- .tlg_analysis_rows(ard,
       .tlg_summary_keys(NA_character_, "Overall", state, categories))

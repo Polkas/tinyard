@@ -82,12 +82,15 @@ expect_error(
 
 # A real arm can be called Overall, and response labels are not reserved.
 # Pooled results omit both selectors; tests name the factor but not a level.
-grouped <- tbl_summary(ard_summary(data.frame(
+# The display rejects a second column headed "Overall", so omit the pooled one.
+grouped_ard <- ard_summary(data.frame(
   ARM = rep(c("Overall", "B"), each = 4L),
   RESPONSE = c("", "variable", "test", NA, "", "variable", "test", "test")
-), by = "ARM", overall = TRUE, n = TRUE, p = TRUE))
+), by = "ARM", overall = TRUE, n = TRUE, p = TRUE)
+expect_error(tbl_summary(grouped_ard), "duplicate the pooled column header")
+grouped <- tbl_summary(grouped_ard, overall = FALSE)
 expect_true(methods::validObject(grouped))
-g <- grouped$ard
+g <- as.data.frame(grouped_ard)
 expect_true(any(is.na(g$group1) & is.na(g$group1_level) & g$stat_name == "n"))
 expect_true(any(g$group1 %in% "ARM" & g$group1_level %in% "Overall"))
 expect_true(any(g$group1 %in% "ARM" & is.na(g$group1_level) &

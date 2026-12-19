@@ -27,10 +27,13 @@ plain <- tinytable::tt(data.frame(
 display <- as_tinytable(tab, caption = "Trial")
 expect_true(methods::is(display, "tinytable"))
 expect_equal(ncol(display), ncol(plain))
-bound <- tinytable::rbind2(display, plain, use_names = FALSE, headers = FALSE)
-expect_true(methods::is(bound, "tinytable"))
-expect_equal(nrow(bound), length(rows) + nrow(plain))
-expect_true(grepl("Active vs Placebo", render(bound, "html"), fixed = TRUE))
+# tinytable::rbind2() needs data.table, which tinyard only suggests.
+if (requireNamespace("data.table", quietly = TRUE)) {
+  bound <- tinytable::rbind2(display, plain, use_names = FALSE, headers = FALSE)
+  expect_true(methods::is(bound, "tinytable"))
+  expect_equal(nrow(bound), length(rows) + nrow(plain))
+  expect_true(grepl("Active vs Placebo", render(bound, "html"), fixed = TRUE))
+}
 
 spanned <- tbl_summary(ard_summary(data.frame(
   arm = "Trial\nArm", site = c("A", "B"), age = c(42, 43)

@@ -66,7 +66,7 @@ adds non-missing counts, and `difference = TRUE` adds contrasts against
 `reference` with `conf.level` confidence intervals. `tbl_summary()` then
 only formats what is stored.
 
-The ARD data frame is the artifact to save. It holds aggregate results, not
+The ARD data frame is the artefact to save. It holds aggregate results, not
 input records, but small counts can still disclose sensitive information,
 so review it before sharing. Keep a separate manifest with the source data
 snapshot, population and record filters, analysis options, and the script

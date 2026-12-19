@@ -55,7 +55,8 @@ for every variable (\code{"always"}), or never (\code{"no"}).}
 test column, the pooled non-missing count column, and the treatment
 difference columns. When \code{NULL}, a column is shown if its results
 are in the ARD; requesting a column whose results were not computed is
-an error.}
+an error. Showing the pooled column is an error when a \code{by} level
+is literally \code{"Overall"}, because the two headers would coincide.}
 
 \item{overall_last}{Place the overall column after the group columns
 instead of before them. Requires showing the overall column.}

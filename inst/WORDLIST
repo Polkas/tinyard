@@ -22,6 +22,7 @@ Bundock
 CDISC
 CIBIC
 CMH
+CSVs
 Clopper
 Garwood
 Haenszel
@@ -37,6 +38,7 @@ Poisson
 R's
 SICI
 SOC
+Standalone
 Typst
 Xanomeline
 ard
@@ -51,16 +53,20 @@ dermatologic
 df
 doi
 emmeans
+etc
 gridify
 knitr
+losslessly
 mmHg
 modelsummary
+multipage
 nonempty
 nonmissing
 pharmaverse
 soc
 tbl
 tinytable
+tinyard's
 unbolded
 undosed
 unpooled

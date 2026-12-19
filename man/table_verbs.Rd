@@ -27,8 +27,9 @@ example \code{Treatment = c("stat_1", "stat_2")}; a label set to
 \code{NULL} removes that spanner. Spanners must not overlap.}
 
 \item{text}{A character vector of non-empty footnote or title lines,
-appended in order. Footnotes starting with \code{"[k] "} are reserved
-for p-value test markers.}
+appended in order. Footnote lines, including lines after an
+embedded line break, starting with \code{"[k] "} are reserved for
+p-value test markers.}
 }
 \value{
 An updated \code{\linkS4class{tinyard}} object.

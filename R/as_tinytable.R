@@ -27,8 +27,10 @@
 #'   page footer (the default); \code{"table"} places them after the table.
 #' @details \code{as_tinytable()} maps the display to public \pkg{tinytable} styles:
 #' headers and spanning headers are bold, label rows are bold, and level and
-#' missing rows are indented. Columns use the table's alignments. Titles become
-#' the caption, and footnotes become table notes. The numeric results and
+#' missing rows are indented. Leading spaces in labels, such as stratum blocks,
+#' become indent levels, one below the nearest shallower row. Columns use the
+#' table's alignments. Titles become the caption, and each footnote line
+#' becomes a table note. The numeric results and
 #' display rows are not modified. Use \code{\link[tinytable]{save_tt}} to export
 #' to other supported formats.
 #'
@@ -39,13 +41,11 @@
 #' carry column alignment.
 #'
 #' To write a Word document, pass a \code{.docx} file path to
-#' \code{\link[tinytable]{save_tt}}. With \pkg{tinytable} 0.20.0 or later, the
-#' editable table preserves merged headers, bold, indentation, and alignment.
-#' Markdown syntax is literal by default in native Word tables.
-#' Standalone export uses a system \code{zip} command or the optional
-#' \pkg{zip} package, not Pandoc. In 0.19.0, DOCX is converted from Markdown
-#' using the optional \pkg{pandoc} package and a Pandoc executable; it keeps
-#' merged headers but inherits the Markdown layout and loses spanner bold.
+#' \code{\link[tinytable]{save_tt}}. DOCX export creates an editable native
+#' Word table and preserves merged headers, bold, indentation, and alignment.
+#' Markdown syntax is literal by default in native Word tables. Standalone
+#' export uses a system \code{zip} command or the optional \pkg{zip} package,
+#' not Pandoc.
 #'
 #' \code{as_flextable()} is a method for
 #' \code{\link[flextable]{as_flextable}}, available once \pkg{flextable} is
@@ -133,6 +133,19 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     body$label <- .tlg_no_data
     row_type <- "term"
   }
+  # Builders indent stratum blocks and nested labels with leading spaces;
+  # HTML, LaTeX, and Typst show them unevenly, so they become indent levels.
+  label <- match("label", columns)
+  depth <- .tlg_label_depth(body$label)
+  body$label <- sub("^[ \u00a0]+", "", body$label)
+  depth <- depth + (row_type %in% c("level", "missing"))
+  # Rows are indented one level below their nearest shallower row, so levels
+  # directly under a stratum heading are not indented twice.
+  open <- 0L
+  for (r in seq_along(depth)) {
+    open <- c(open[open < depth[[r]]], depth[[r]])
+    depth[[r]] <- length(open) - 1L
+  }
   names(body) <- gsub("\r\n?", "\n", display$headers)
 
   args <- list(...)
@@ -149,9 +162,7 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
   args$notes <- .tlg_tt_notes(display$footnotes, args[["notes"]])
   out <- do.call(tinytable::tt, c(list(body), args))
 
-  label <- match("label", columns)
   labels <- which(row_type == "label")
-  nested <- which(row_type %in% c("level", "missing"))
   out <- tinytable::style_tt(
     out,
     j = seq_along(columns),
@@ -164,11 +175,22 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     out <- tinytable::style_tt(out, i = "groupj", bold = TRUE)
     out <- tinytable::format_tt(out, i = "groupj", linebreak = "\n", output = "html")
   }
+  # Pandoc does not bold text that starts with a (no-break) space, so the
+  # Markdown indent of a bold label goes outside the emphasis, below.
+  outputs <- c("html", "latex", "typst", "docx")
   if (length(labels)) {
-    out <- tinytable::style_tt(out, i = labels, j = label, bold = TRUE)
+    flat <- labels[depth[labels] == 0L]
+    if (length(flat)) {
+      out <- tinytable::style_tt(out, i = flat, j = label, bold = TRUE)
+    }
+    if (length(flat) < length(labels)) {
+      out <- tinytable::style_tt(out, i = setdiff(labels, flat), j = label,
+        bold = TRUE, output = outputs)
+    }
   }
-  if (length(nested)) {
-    out <- tinytable::style_tt(out, i = nested, j = label, indent = 1)
+  for (level in setdiff(unique(depth), 0L)) {
+    out <- tinytable::style_tt(out, i = which(depth == level), j = label,
+      indent = level)
   }
 
   # Naming `j` keeps tinytable from also passing notes to the linebreak
@@ -181,8 +203,7 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     i = "caption", linebreak = "\n",
     output = "html"
   )
-  # The Markdown grid is also the Pandoc source for DOCX in tinytable 0.19.
-  # Pandoc drops leading spaces, so indent with non-breaking spaces instead.
+  # Pandoc Markdown drops leading spaces, so indent with non-breaking spaces.
   # Each `fn` formats the original cell text, so the indent call must escape.
   escape <- isTRUE(args[["escape"]])
   markdown <- function(text) {
@@ -200,22 +221,30 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     out <- tinytable::format_tt(out, i = part, output = "markdown",
       fn = markdown)
   }
-  if (length(nested)) {
-    out <- tinytable::format_tt(
-      out,
-      i = nested, j = label, output = "markdown",
-      fn = function(text) paste0(strrep("\u00a0", 4L), markdown(text))
-    )
+  indent_md <- function(pad, bold) {
+    force(pad)
+    force(bold)
+    function(text) {
+      text <- markdown(text)
+      paste0(pad, ifelse(bold & nzchar(text), paste0("**", text, "**"), text))
+    }
+  }
+  for (level in setdiff(unique(depth), 0L)) {
+    for (bold in c(FALSE, TRUE)) {
+      rows <- which(depth == level & (row_type == "label") == bold)
+      if (!length(rows)) next
+      out <- tinytable::format_tt(
+        out,
+        i = rows, j = label, output = "markdown",
+        fn = indent_md(strrep("\u00a0", 4L * level), bold)
+      )
+    }
   }
   if (length(args$notes)) {
-    # The combined footnote uses separate paragraphs in Markdown and line
-    # breaks in the other renderers, including native Word.
-    out <- tinytable::format_tt(out, i = "notes", linebreak = "\n",
-      output = c("html", "latex", "typst"))
     out <- tinytable::format_tt(out, i = "notes", output = "markdown",
       fn = function(text) {
         if (escape) text <- .tlg_escape_markdown(text)
-        gsub("\n", "\n\n", text, fixed = TRUE)
+        text
       })
   }
   if (multipage) {
@@ -231,10 +260,6 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
 #' @noRd
 .tlg_no_data <- "No data"
 
-# tinytable 0.19 keys unnamed notes by runs of spaces, which TeX collapses,
-# so LaTeX keeps only two of three or more notes. All unnamed notes are
-# therefore joined into one note, one line per note; named notes (with
-# superscript markers) follow unchanged.
 #' Combine table footnotes and supplied notes for tinytable.
 #' @noRd
 .tlg_tt_notes <- function(footnotes, notes) {
@@ -250,8 +275,18 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
     is.character(note) && length(note) == 1L && !is.na(note)
   }, logical(1L))
   text <- c(unname(footnotes), unlist(notes[plain], use.names = FALSE))
-  text <- gsub("\r\n?", "\n", text)
-  c(if (length(text)) list(paste(text, collapse = "\n")), notes[!plain])
+  text <- unlist(strsplit(gsub("\r\n?", "\n", text), "\n", fixed = TRUE))
+  text <- text[!is.na(text)]
+  if (!length(text)) return(notes[!plain])
+  c(as.list(text), notes[!plain])
+}
+
+#' Indent levels from leading spaces in labels, four per level.
+#' @noRd
+.tlg_label_depth <- function(label) {
+  lead <- nchar(label) - nchar(sub("^[ \u00a0]+", "", label))
+  lead[is.na(lead)] <- 0L
+  as.integer((lead + 3L) %/% 4L)
 }
 
 # Backslash escapes for Pandoc Markdown, kept minimal so that console output

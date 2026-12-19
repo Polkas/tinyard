@@ -230,7 +230,7 @@ stopifnot(
 
 ## Save and reuse a safety ARD
 
-The ARD is the artifact to keep. Besides the results, it holds layout rows:
+The ARD is the artefact to keep. Besides the results, it holds layout rows:
 `variable = "design"` rows give each arm's display order and `N`, and
 `stat_name = "order"` rows give the order and label of every table row.
 `tbl_ae()` and `tbl_lab_shift()` read only these rows, so a saved ARD

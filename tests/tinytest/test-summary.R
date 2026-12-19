@@ -423,3 +423,13 @@ dated <- tinyard::tbl_summary(tinyard::ard_summary(
   adsl[c("TRT01A", "AGE", "TRTSDT")], by = "TRT01A"
 ))
 expect_identical(unique(dated$table_body$variable), "AGE")
+
+# A by level literally named "Overall" cannot share a header with the pooled
+# column; the ARD itself stays valid and the pooled column can be dropped.
+clash <- data.frame(arm = rep(c("Overall", "A", "B"), each = 4),
+  sex = rep(c("F", "M"), 6))
+clash_ard <- ard_summary(clash, by = "arm", variables = "sex", overall = TRUE)
+expect_error(tbl_summary(clash_ard), "Overall")
+expect_error(tbl_summary(clash_ard, overall = TRUE), "duplicate the pooled")
+clash_tbl <- tbl_summary(clash_ard, overall = FALSE)
+expect_false("stat_0" %in% names(clash_tbl$table_body))

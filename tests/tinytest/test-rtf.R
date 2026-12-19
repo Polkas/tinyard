@@ -357,3 +357,50 @@ if (nzchar(textutil)) {
   unlink(long_path)
 }
 unlink(rtf_path)
+
+# Heading rows stay with the more indented row after them: a system organ
+# class with its first preferred term, a term with its grade rows, and a
+# stratum heading with its first block row. The last row of each block, and
+# of the table, does not chain to the next heading.
+rtf_keep <- function(x) rtf_control(rtf_rows(as_rtf(x)), "trkeepfollow")[-1L]
+keep_saf <- adsl[adsl$SAFFL == "Y", ]
+keep_ae <- tbl_ae(ard_ae(adae, keep_saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"))
+keep_body <- keep_ae@table_body
+keep <- rtf_keep(keep_ae)
+soc <- which(keep_body$variable == "AEBODSYS")
+expect_true(all(keep[soc]))
+expect_true(all(!keep[soc[-1L] - 1L]))
+expect_false(keep[nrow(keep_body)])
+keep_grade <- tbl_ae(ard_ae(adae, keep_saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", grade = "AESEV"))
+grade_body <- keep_grade@table_body
+keep <- rtf_keep(keep_grade)
+heads <- which(grade_body$variable != "AESEV")
+expect_true(all(keep[heads]))
+expect_true(all(!keep[heads[-1L] - 1L]))
+expect_false(keep[nrow(grade_body)])
+expect_true(any(!keep))
+keep_data <- data.frame(arm = rep(c("A", "B"), each = 6L),
+  p = rep(c("X", "Y"), 6L), s = rep(c("u", "v", "w"), 4L),
+  g = rep(c("m", "n"), 6L), x = 1:12)
+keep_strata <- tbl_summary(ard_summary(keep_data, by = "arm",
+  strata = c("p", "s"), variables = c("x", "g")))
+strata_body <- keep_strata@table_body
+keep <- rtf_keep(keep_strata)
+stratum <- grep(": ", strata_body$label, fixed = TRUE)
+expect_true(all(keep[stratum]))
+expect_true(all(!keep[setdiff(stratum[-1L] - 1L, stratum)]))
+expect_false(keep[nrow(strata_body)])
+keep_obs <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+keep_ancova <- tbl_ancova(ard_ancova(keep_obs, by = "TRT01P",
+  strata = "AVISIT", response = "CHG", covariates = "BASE",
+  reference = "Placebo", describe = c(Baseline = "BASE")), digits = 1)
+ancova_body <- keep_ancova@table_body
+keep <- rtf_keep(keep_ancova)
+visit <- grep("^[ \u00a0]*AVISIT: ", ancova_body$label)
+expect_true(length(visit) > 1L)
+expect_true(all(keep[visit]))
+expect_true(all(!keep[visit[-1L] - 1L]))
+expect_false(keep[nrow(ancova_body)])

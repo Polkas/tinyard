@@ -1,5 +1,13 @@
-# tinyard 0.4.1.9000
+# tinyard 0.5.1
 
+* Display fixes from user acceptance testing: RTF keeps stratum and
+  variable heading rows with the following rows; LaTeX/PDF footnotes no
+  longer break compilation; DOCX keeps every footnote and the caption;
+  indented labels (strata, levels) render as real indents in HTML, LaTeX
+  and Typst.
+* `add_footnote()` rejects the reserved `[k] ` prefix on every line, not
+  just the first. `tbl_stack()` names the columns whose headers differ.
+* `tbl_summary()` errors clearly when a `by` level is literally "Overall" and the pooled column is shown.
 * ARDs now use numbered `groupN`/`groupN_level` and
   `strataN`/`strataN_level` pairs instead of the former single selectors.
   Regenerate saved ARDs and rebuild serialized tables from their analyses;
@@ -31,8 +39,8 @@
   population count.
 * Add `ard_custom()` for precomputed results. In `tbl_from_ard()`, `by`
   selects stored grouping columns; row and cell selectors specify strata.
-* Verify native Word export with tinytable 0.20.0. Standalone DOCX files
-  preserve table styling without Pandoc; tinytable 0.19.0 remains supported.
+* Native Word export requires tinytable 0.20.0 or later. Standalone DOCX
+  files preserve table styling without Pandoc.
 * `tbl_stack()` keeps the cell maps of its inputs when one input has none,
   so `trace_ard()` still traces the other inputs' cells.
 

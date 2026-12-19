@@ -95,23 +95,50 @@ expect_error(tbl_stack(demo, fewer), "Table 2 has column Ns that differ")
 relabelled <- modify_header(dispo, stat_1 = "Arm A")
 expect_error(
   tbl_stack(demo, relabelled),
-  "Table 2 has column headers or spanning headers that differ"
+  "Table 2 has column headers that differ from table 1: `stat_1` is \"Arm A\" in table 2",
+  fixed = TRUE
 )
+expect_error(tbl_stack(demo, relabelled), "modify_header()", fixed = TRUE)
 unspanned <- tbl_summary(dispo_ard, n = FALSE, p = FALSE)
 expect_error(
   tbl_stack(demo, unspanned),
-  "Table 2 has column headers or spanning headers that differ"
+  "Table 2 has spanning headers (none), but table 1 has",
+  fixed = TRUE
 )
 respanned <- modify_spanning_header(unspanned, Arms = c("stat_1", "stat_2"))
 expect_error(
   tbl_stack(dispo, respanned),
-  "Table 2 has column headers or spanning headers that differ"
+  "\"Arms\" over stat_1, stat_2",
+  fixed = TRUE
 )
+expect_error(tbl_stack(dispo, respanned), "modify_spanning_header()",
+  fixed = TRUE)
+# Only the differing columns are named, with escaped header values.
+saf <- adsl[adsl$SAFFL == "Y", ]
+age_tbl <- tbl_summary(ard_summary(saf, by = "TRT01A", variables = "AGE"))
+ae_tbl <- tbl_ae(ard_ae(adae, saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD"))
+stack_msg <- tryCatch(tbl_stack(age_tbl, ae_tbl),
+  error = conditionMessage)
+expect_true(grepl("`label` is \"System Organ Class\\n", stack_msg, fixed = TRUE))
+expect_true(grepl("in table 1", stack_msg, fixed = TRUE))
+expect_false(grepl("`stat_1`", stack_msg, fixed = TRUE))
 
 # "[k] " footnotes are reserved for p-value markers that tbl_stack() renumbers.
 expect_error(add_footnote(demo, "[1] Source: CRF."),
   "reserved for p-value test markers",
   fixed = TRUE
+)
+# Every line of a multi-line footnote is checked.
+expect_error(add_footnote(demo, "Source\n[1] Fake test"),
+  "reserved for p-value test markers", fixed = TRUE)
+expect_error(add_footnote(demo, "Source\r\n[2] Fake test"),
+  "reserved for p-value test markers", fixed = TRUE)
+expect_error(add_footnote(demo, c("Source", "Note\r[3] Fake test")),
+  "reserved for p-value test markers", fixed = TRUE)
+expect_identical(
+  add_footnote(demo, "Source\nSee [1] below.")$meta$footnotes,
+  c("Safety population.", "Source\nSee [1] below.")
 )
 expect_identical(
   add_footnote(demo, "Source [1]: CRF.")$meta$footnotes,

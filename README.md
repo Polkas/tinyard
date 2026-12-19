@@ -1,6 +1,7 @@
 # tinyard <a href='https://github.com/Polkas/tinyard'><img src='man/figures/tinyard-logo.svg' align="right" width="200px" /></a>
 [![R build status](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
 [![codecov](https://codecov.io/gh/Polkas/tinyard/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Polkas/tinyard)
+[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 
 <p><strong>Clinical trial tables, backed by auditable results.</strong></p>
 
@@ -9,9 +10,8 @@ Analysis Results Data (ARD) for independent quality control. The analysis
 uses base R; `tinytable` renders the tables, and the native RTF exporter
 needs no additional package.
 
-tinyard’s flat ARD schema shares concepts with CDISC ARS, but is not an ARS implementation and does not claim conformance.
-If there is demand, a future version may add an optional export to the
-ARS v1.0 model, derived from the existing ARD without changing its schema.
+tinyard's flat ARD schema shares concepts with CDISC ARS, but is not an ARS implementation and does not claim conformance.
+If there is demand, a future version may add an optional export to the ARS v1.0 model, derived from the existing ARD without changing its schema.
 
 `tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
 tables, and reusable numeric results. It offers a lightweight, minimal-
@@ -206,7 +206,7 @@ m <- tapply(itt$AGE, itt$TRT01A, mean)
 expected <- data.frame(group1 = "TRT01A", group1_level = names(m),
   variable = "AGE", context = "variable", stat_name = "mean",
   stat_value = as.vector(m))
-compare_ard(means, expected)  # three empty data frames: no discrepancies
+compare_ard(means, expected)  # $ok is TRUE; $missing, $extra, $changed are empty
 ```
 
 In `tbl_summary()`, `overall`, `p`, `n`, and `difference` default to `NULL`

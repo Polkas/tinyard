@@ -13,9 +13,10 @@ columns are zero or more `groupN`/`groupN_level` pairs, then zero or more
 `variable_label`, `context`, `stat_name`, `stat_label`, `stat_value`, and
 `fmt_fn`. `stat_value` is numeric and unrounded, with percentages expressed
 on a 0 to 100 scale; every other column is character. Labels and `fmt_fn`
-are display hints, not results. This package schema is not a CDISC
-submission model or a `cards` object, and it claims no conformance to any
-CDISC standard.
+are display hints, not results. This package-specific ARD differs from the
+CDISC Analysis Results Standard (ARS) model. It supports quality control of
+analyses on ADaM-style data, but does not validate those input data against
+ADaM.
 
 ## Result key
 

@@ -1,7 +1,7 @@
 Package: tinyard
 Type: Package
 Title: Clinical Trial Tables with Auditable Analysis Results
-Version: 0.5.1.9000
+Version: 0.5.3
 Authors@R: c(
     person("Maciej", "Nasinski",
         email = "nasinski.maciej@gmail.com", role = c("aut", "cre"),

@@ -14,11 +14,7 @@ tinyard's flat ARD schema shares concepts with CDISC ARS, but is not an ARS impl
 If there is demand, a future version may add an optional export to the ARS v1.0 model, derived from the existing ARD without changing its schema.
 
 `tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
-tables, and reusable numeric results. It offers a lightweight, minimal-
-dependency alternative to heavier clinical reporting stacks such as
-`gtsummary` and `cards`, while keeping analysis transparent and rendering
-integrated with `tinytable`. It is not a drop-in replacement for their broader
-feature sets.
+tables, and reusable numeric results.
 
 Vincent Arel-Bundock, author of `tinytable`, has expressed enthusiasm for
 `tinyard` and described it as an important project. This is only a personal message of encouragement.
@@ -68,15 +64,18 @@ library(tinyard)
 itt <- adsl[adsl$ITTFL == "Y", ]
 
 # Compute the unrounded ARD for QC.
-demographics_ard <- ard_summary(itt,
-  by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
-  label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
-  overall = TRUE, p = TRUE
+demographics_ard <- ard_summary(
+  itt,
+  by = "TRT01A",
+  variables = c("AGE", "SEX", "BMIBL"),
+  label = c(
+    AGE = "Age (years)",
+    SEX = "Sex",
+    BMIBL = "BMI"
+  ),
+  overall = TRUE,
+  p = TRUE
 )
-# Statistics only; layout rows carry group order, N, and labels.
-head(subset(demographics_ard,
-  !startsWith(context, "design") & stat_name != "order"
-))
 
 # Format the same results as a clinical table.
 demographics_table <- demographics_ard |>
@@ -102,7 +101,11 @@ rtf_path <- file.path(getwd(), "demographics.rtf")
 html_path <- file.path(getwd(), "demographics.html")
 
 as_rtf(demographics_table, rtf_path)
-tinytable::save_tt(as_tinytable(demographics_table), html_path, overwrite = TRUE)
+tinytable::save_tt(
+  as_tinytable(demographics_table),
+  html_path,
+  overwrite = TRUE
+)
 message("Saved:\n  ", rtf_path, "\n  ", html_path)
 ```
 
@@ -110,7 +113,6 @@ message("Saved:\n  ", rtf_path, "\n  ", html_path)
 
 Add display text with `add_title()`, `add_footnote()`, `modify_header()`,
 and `modify_spanning_header()`; combine tables with `tbl_stack()`.
-The ARD is a plain data frame, not a `cards` or `cardx` object.
 
 ## Analyses and their tables
 
@@ -143,18 +145,29 @@ stratum as a nested block:
 
 ```r
 saf <- adsl[adsl$SAFFL == "Y", ]
-vs <- merge(advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
-  saf[c("USUBJID", "SEX")], by = "USUBJID")
+vs <- merge(
+  advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
+  saf[c("USUBJID", "SEX")],
+  by = "USUBJID"
+)
 vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
-ard_summary(vs,
-  by = c("TRT01A", "SEX"), strata = c("PARAM", "AVISIT"),
-  variables = "AVAL", label = c(AVAL = "Mean (SD)")
+
+ard_summary(
+  vs,
+  by = c("TRT01A", "SEX"),
+  strata = c("PARAM", "AVISIT"),
+  variables = "AVAL",
+  label = c(AVAL = "Mean (SD)")
 ) |>
   tbl_summary() |>
   add_title("Blood pressure by visit, treatment and sex") |>
   modify_header(label = "Parameter / visit") |>
-  add_footnote(paste("Joint groups: arm x sex. Strata: parameter and visit.",
-    "N = safety subjects per arm and sex."))
+  add_footnote(
+    paste(
+      "Joint groups: arm x sex. Strata: parameter and visit.",
+      "N = safety subjects per arm and sex."
+    )
+  )
 ```
 
 ![Blood pressure by treatment and sex: treatment arms span female and male columns, with diastolic and systolic blocks holding baseline and Week 8 mean (SD).](man/figures/readme-groups-strata.png)
@@ -182,12 +195,18 @@ analysis.
 ```r
 library(tinyard)
 
-ard <- ard_summary(adsl[adsl$ITTFL == "Y", ],
-  by = "TRT01A", variables = c("AGE", "SEX"),
+ard <- ard_summary(
+  adsl[adsl$ITTFL == "Y", ],
+  by = "TRT01A",
+  variables = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
-  overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
+  overall = TRUE,
+  p = TRUE,
+  n = TRUE,
+  difference = TRUE,
   reference = "Placebo"
 )
+
 path <- tempfile(fileext = ".rds")
 saveRDS(ard, path)
 saved <- readRDS(path)
@@ -195,26 +214,41 @@ unlink(path)
 
 tbl_summary(saved)
 tbl_summary(saved, difference_digits = 2)
-tbl_summary(saved, variables = "AGE",
-  statistic = "{median} ({min}, {max})", digits = 1,
-  overall = FALSE, p = FALSE, n = FALSE, difference = FALSE,
+tbl_summary(
+  saved,
+  variables = "AGE",
+  statistic = "{median} ({min}, {max})",
+  digits = 1,
+  overall = FALSE,
+  p = FALSE,
+  n = FALSE,
+  difference = FALSE,
   missing = "no"
 )
 
-means <- subset(saved,
+means <- subset(
+  saved,
   group1 %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
 )
-barplot(means$stat_value, names.arg = means$group1_level,
+barplot(
+  means$stat_value,
+  names.arg = means$group1_level,
   ylab = "Mean age (years)"
 )
 
 # QC: reconcile against an independent base-R calculation.
 itt <- adsl[adsl$ITTFL == "Y", ]
 m <- tapply(itt$AGE, itt$TRT01A, mean)
-expected <- data.frame(group1 = "TRT01A", group1_level = names(m),
-  variable = "AGE", context = "variable", stat_name = "mean",
-  stat_value = as.vector(m))
-compare_ard(means, expected)  # $ok is TRUE; $missing, $extra, $changed are empty
+expected <- data.frame(
+  group1 = "TRT01A",
+  group1_level = names(m),
+  variable = "AGE",
+  context = "variable",
+  stat_name = "mean",
+  stat_value = as.vector(m)
+)
+# $ok is TRUE; $missing, $extra, and $changed are empty.
+compare_ard(means, expected)
 ```
 
 In `tbl_summary()`, `overall`, `p`, `n`, and `difference` default to `NULL`
@@ -243,26 +277,43 @@ This example computes ADAS-Cog responders at Week 8 (LOCF, efficacy
 population) with Wilson 95% CIs:
 
 ```r
-
 library(tinyard)
 
-pop <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-              adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+pop <- adqs[
+  adqs$EFFFL == "Y" &
+    adqs$PARAMCD == "ADASCOG" &
+    adqs$AVISIT == "Week 8" &
+    adqs$ANL02FL == "Y",
+]
 arms <- levels(pop$TRT01P)
 n <- as.vector(tapply(pop$CRIT1FL == "Y", pop$TRT01P, sum))
 N <- as.vector(table(pop$TRT01P))
 ci <- binom_interval(n, N, method = "wilson")
 
 # One ARD row per arm and statistic, unrounded; percentages on a 0-100 scale.
-responders <- data.frame(TRT01P = factor(arms, levels = arms), n, N,
-  pct = 100 * ci$estimate, ci_low = 100 * ci$conf.low, ci_high = 100 * ci$conf.high
+responders <- data.frame(
+  TRT01P = factor(arms, levels = arms),
+  n,
+  N,
+  pct = 100 * ci$estimate,
+  ci_low = 100 * ci$conf.low,
+  ci_high = 100 * ci$conf.high
 )
-ard <- ard_custom(responders, by = "TRT01P", variable = "CRIT1FL",
+
+ard <- ard_custom(
+  responders,
+  by = "TRT01P",
+  variable = "CRIT1FL",
   variable_label = "ADAS-Cog improvement >= 4 points",
   context = "responder",
   stats = c("n", "N", "pct", "ci_low", "ci_high"),
-  fmt_fn = c(n = "integer", N = "integer", pct = "percent",
-    ci_low = "percent", ci_high = "percent")
+  fmt_fn = c(
+    n = "integer",
+    N = "integer",
+    pct = "percent",
+    ci_low = "percent",
+    ci_high = "percent"
+  )
 )
 
 layout <- data.frame(
@@ -316,7 +367,10 @@ as `modelsummary`. `as_rtf()` writes native RTF with no extra package. With
 
 See the [table gallery](https://polkas.github.io/tinyard/articles/table-gallery.html)
 for worked examples, and the [tinyard website](https://polkas.github.io/tinyard/)
-for guides and reference documentation. To list installed vignettes, run:
+for guides and reference documentation. To list locally installed vignettes,
+run the following. They are included in CRAN installations; for a GitHub
+installation, use `build_vignettes = TRUE` and install the vignette-building
+dependencies.
 
 ```r
 vignette(package = "tinyard")

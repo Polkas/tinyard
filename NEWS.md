@@ -1,4 +1,4 @@
-# tinyard 0.5.1.9000
+# tinyard 0.5.3
 
 * Add `ard_disposition()` and `tbl_disposition()` for subject status,
   population flags and reasons, with explicit denominators and missing values.

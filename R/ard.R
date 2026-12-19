@@ -934,20 +934,15 @@
 #' producer except \code{ard_model()} accepts one or more optional grouping
 #' columns in \code{by} and one or more optional stratification columns in
 #' \code{strata}; \code{ard_model()} summarises a fitted model and takes
-#' neither. Its ARD is a plain data frame with fixed column
-#' types and numeric \code{stat_value}, without list columns or attributes.
-#' It is an internal schema: it is neither a \pkg{cards} object nor a CDISC
-#' Analysis Results Standard dataset, and it claims no conformance to any
-#' version of either. Mapping to a submission model requires a separately
-#' specified and validated transformation; claim conformance only against
-#' an identified standard version through a validated mapping.
+#' neither. Its ARD is a plain data frame with fixed column types and numeric
+#' \code{stat_value}, without list columns. It uses a package-specific schema
+#' rather than the CDISC Analysis Results Standard (ARS) model. \pkg{tinyard}
+#' can analyse ADaM-style data, but does not validate the input against ADaM.
+#' Export to ARS would require a separately specified and validated mapping.
 #'
-#' For comparison, \pkg{cards} also supports multiple grouping and stratification
-#' columns, custom summary functions, and external denominators for its
-#' general tabulation. Its \code{ard_tabulate()} stores \code{p} as a
-#' proportion (0 to 1); \pkg{tinyard} stores a percentage (0 to 100).
-#' \code{ard_categorical()} derives denominators from eligible observations
-#' by default, or accepts explicitly keyed record-count denominators.
+#' \code{ard_categorical()} stores percentages on a 0 to 100 scale and
+#' derives denominators from eligible observations by default, or accepts
+#' explicitly keyed record-count denominators.
 #' Supplied categorical denominators are not deduplicated subject counts;
 #' use the dedicated safety builders when the denominator must come from a
 #' subject population.
@@ -961,10 +956,7 @@
 #' denominators are \code{NA}. An analysis with no results has zero rows and
 #' the same columns.
 #' @seealso \code{\link{tbl_summary}}, \code{\link{tbl_ae}},
-#'   \code{\link{tbl_lab_shift}};
-#'   \href{https://pharmaverse.github.io/cards/reference/ard_tabulate.html}{cards tabulation reference},
-#'   \href{https://pharmaverse.github.io/cards/reference/ard_summary.html}{cards continuous-summary reference},
-#'   \href{https://pharmaverse.github.io/cards/reference/ard_hierarchical.html}{cards hierarchical reference}
+#'   \code{\link{tbl_lab_shift}}
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
 #' key <- c("group1_level", "context", "stat_name", "stat_value")

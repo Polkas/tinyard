@@ -12,6 +12,8 @@
   columns. Other analyses gain no new strata options.
 * Add `ard_custom()` for precomputed results. In `tbl_from_ard()`, `by`
   selects stored grouping columns; row and cell selectors specify strata.
+* Verify native Word export with tinytable 0.20.0. Standalone DOCX files
+  preserve table styling without Pandoc; tinytable 0.19.0 remains supported.
 
 # tinyard 0.4.1
 

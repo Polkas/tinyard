@@ -66,14 +66,17 @@ unlink(c(html, md))
 HTML keeps the header line breaks, shading, bold labels, and indentation.
 Markdown is a Pandoc grid table: the caption, spanner, bold label, and
 footnote survive, but header line breaks become spaces, shading is dropped,
-and indentation shrinks to a leading space that renderers ignore. Check the
+and indentation uses non-breaking spaces rather than a cell style. Check the
 layout in the renderer you plan to use.
 
-DOCX export converts that Markdown with the optional `pandoc` R package and
-the Pandoc executable, so it inherits the same flattening. This chunk runs
-only when both are available.
+With tinytable 0.20.0 or later, DOCX export creates an editable Word table
+that retains line breaks, shading, bold, indentation, and alignment.
+Standalone Word export needs a system `zip` command or the optional `zip`
+package, not Pandoc. In tinytable 0.19.0, DOCX export instead converts
+Markdown using the `pandoc` R package and a Pandoc executable and inherits
+the Markdown layout limitations.
 
-```{r, eval = requireNamespace("rmarkdown", quietly = TRUE) && rmarkdown::pandoc_available() && nzchar(system.file(package = "pandoc"))}
+```{r, eval = packageVersion("tinytable") >= "0.20.0" && nzchar(Sys.which(Sys.getenv("R_ZIPCMD", "zip")))}
 docx <- tempfile(fileext = ".docx")
 invisible(tinytable::save_tt(display, docx))
 file.exists(docx)
@@ -132,7 +135,7 @@ combined
 
 `tinyard` escapes Markdown syntax in its own cells; after `rbind2()` that
 escaping is gone, so check labels that contain characters such as `*` or `_`
-in Markdown and DOCX output.
+in Markdown output (and DOCX output with tinytable 0.19.0).
 
 The combined table is display-only. If you also need numeric results from a
 fitted model for QC, use `ard_model()` on the fit, not on the rendered table.

@@ -70,18 +70,20 @@ the caption, and footnotes become table notes. The numeric results and
 display rows are not modified. Use \code{\link[tinytable]{save_tt}} to export
 to other supported formats.
 
-Header line breaks are kept in HTML, LaTeX, and Typst; title line breaks are
-kept in HTML only. Markdown and DOCX, which \pkg{tinytable} builds from the
-same Markdown grid table, join lines with spaces, indent with non-breaking
-spaces, and, when \code{escape = TRUE}, backslash-escape Markdown syntax.
-They do not carry column alignment. DOCX preserves spanning header labels
-and merged cells, but the Markdown-to-Word conversion does not preserve
-bold formatting on spanning headers.
+Header line breaks are kept in HTML, LaTeX, Typst, and native Word output;
+title line breaks are kept in HTML and native Word output. Markdown joins
+header and title lines with spaces, indents with non-breaking spaces, and,
+when \code{escape = TRUE}, backslash-escapes Markdown syntax. It does not
+carry column alignment.
 
 To write a Word document, pass a \code{.docx} file path to
-\code{\link[tinytable]{save_tt}}. This requires the optional R package
-\pkg{pandoc} and a Pandoc executable it can find (for example, on
-\env{PATH}). Neither is needed to create a \pkg{tinytable} object.
+\code{\link[tinytable]{save_tt}}. With \pkg{tinytable} 0.20.0 or later, the
+editable table preserves merged headers, bold, indentation, and alignment.
+Markdown syntax is literal by default in native Word tables.
+Standalone export uses a system \code{zip} command or the optional
+\pkg{zip} package, not Pandoc. In 0.19.0, DOCX is converted from Markdown
+using the optional \pkg{pandoc} package and a Pandoc executable; it keeps
+merged headers but inherits the Markdown layout and loses spanner bold.
 
 \code{as_flextable()} is a method for
 \code{\link[flextable]{as_flextable}}, available once \pkg{flextable} is

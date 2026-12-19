@@ -1,11 +1,17 @@
 library(tinyard)
 
 has_pandoc <- nzchar(Sys.which("pandoc"))
-has_docx <- has_pandoc && requireNamespace("pandoc", quietly = TRUE)
+native_docx <- utils::packageVersion("tinytable") >= "0.20.0"
+has_docx <- if (native_docx) {
+  nzchar(Sys.which(Sys.getenv("R_ZIPCMD", "zip")))
+} else {
+  has_pandoc && requireNamespace("pandoc", quietly = TRUE)
+}
 if (identical(Sys.getenv("TINYARD_REQUIRE_DOCX"), "true") && !has_docx) {
-  stop("DOCX tests require the R package 'pandoc' and Pandoc on PATH.",
-    call. = FALSE
-  )
+  requirement <- if (native_docx) "a system zip command" else {
+    "the R package 'pandoc' and Pandoc on PATH"
+  }
+  stop("DOCX tests require ", requirement, ".", call. = FALSE)
 }
 nbsp <- "\u00a0"
 
@@ -121,7 +127,6 @@ expect_false(grepl("row_type|stat_[12]", md))
 if (has_docx) {
   xml <- docx_xml(out)
   text <- docx_text(xml)
-  # The Word conversion preserves merged spanner cells, not spanner bold.
   expect_true(grepl(
     paste0(
       '<w:gridSpan w:val="2"[[:space:]]*/>',
@@ -140,6 +145,17 @@ if (has_docx) {
   )))
   expect_true(docx_indented(xml, "Female"))
   expect_false(grepl("row_type|stat_[12]", xml))
+  if (native_docx) {
+    expect_true(grepl(paste0(
+      '<w:jc w:val="right"/>', "(?:(?!</w:tc>).)*",
+      "<w:t[^>]*>Active</w:t>(?:(?!</w:tc>).)*",
+      "<w:br/>(?:(?!</w:tc>).)*<w:t[^>]*>\\(N = 3\\)</w:t>"
+    ), xml, perl = TRUE))
+    expect_true(grepl(paste0(
+      "<w:b\\b[^>]*/></w:rPr>\\s*",
+      "<w:t[^>]*>Treatment arms</w:t>"
+    ), xml, perl = TRUE))
+  }
 }
 
 # Literal text survives every format; Markdown escapes are checked by Pandoc.

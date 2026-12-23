@@ -282,8 +282,11 @@ tab$table_body[2L, cell$column[1L]]
 ```
 
 Unavailable statistics, such as the SD of a single value or a confidence
-bound that cannot be estimated, display as `"NE"` (not estimable) in every
-table.
+bound that cannot be estimated, can display as `"NE"` (not estimable);
+`options(tinyard.missing = "n/a")` changes this label when the table is
+built, while the ARD keeps numeric `NA`.
+For a rendered example, see
+[Unused levels, missing values, and an empty treatment group](table-gallery.html#unused-levels-missing-values-and-an-empty-treatment-group).
 
 ## Zero, missing, and empty
 

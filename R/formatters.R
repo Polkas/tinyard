@@ -5,7 +5,7 @@
 #' @noRd
 .tlg_format_fixed <- function(values, digits) {
   digits <- rep_len(digits, length(values))
-  text <- rep(.tlg_missing, length(values))
+  text <- rep(.tlg_missing(), length(values))
   ok <- !is.na(values)
   scale <- 10^digits[ok]
   x <- values[ok]
@@ -15,9 +15,19 @@
   text
 }
 
-# Every table builder displays a missing (not estimable) result as "NE";
-# "-" would read as a minus sign inside an interval such as "(-, -2.3)".
-.tlg_missing <- "NE"
+# Every table builder displays a missing (not estimable) result as
+# getOption("tinyard.missing", "NE"). The default avoids "-", which would
+# read as a minus sign inside an interval such as "(-, -2.3)".
+#' Display text for a missing (not estimable) result.
+#' @noRd
+.tlg_missing <- function() {
+  label <- getOption("tinyard.missing", "NE")
+  if (!.tlg_scalar_text(label)) {
+    stop("`options(tinyard.missing)` must be a single non-missing string.",
+      call. = FALSE)
+  }
+  label
+}
 
 # Default decimal places by ARD fmt_fn.
 .tlg_digits <- c(integer = 0, percent = 1, decimal = 1)

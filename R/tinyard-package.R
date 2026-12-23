@@ -32,5 +32,14 @@
 #' \code{vignette("clinical-tables", package = "tinyard")}; list all guides
 #' with \code{vignette(package = "tinyard")}.
 #'
+#' @section Options:
+#' \describe{
+#'   \item{\code{tinyard.missing}}{Text displayed for a result that is
+#'     missing (not estimable) in the ARD, for example the mean of a group
+#'     with no observed values. Default \code{"NE"}. The option is read when
+#'     a table is built; the ARD always keeps numeric \code{NA}. For example,
+#'     \code{options(tinyard.missing = "n/a")}.}
+#' }
+#'
 #' @keywords internal
 "_PACKAGE"

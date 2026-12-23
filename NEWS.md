@@ -1,3 +1,8 @@
+# tinyard 0.5.3.9000
+
+* New option `tinyard.missing` sets the text displayed for missing (not estimable) results in every table builder and output format; the default remains `"NE"`.
+* The clinical table gallery adds examples with unused factor levels, missing values, an empty treatment group, and a laboratory shift table with no eligible records (#3).
+
 # tinyard 0.5.3
 
 * Add `ard_disposition()` and `tbl_disposition()` for subject status,

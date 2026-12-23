@@ -89,7 +89,8 @@ specified group, stratum, variable and context in every result column.
 With \code{cells}, each populated display cell uses its exact group key and
 the row selectors or explicit cell overrides. Every requested key must
 exist; a typo or missing result is an error. Structural blanks are
-explicit, and stored missing values display as \code{"NE"} (not estimable). \code{NA} in a key
+explicit, and stored missing values display as \code{"NE"} (not estimable;
+set with \code{options(tinyard.missing)}). \code{NA} in a key
 selector is an exact missing key component; only \code{NA} in \code{template} or
 \code{digits} means inherit from the row. Use \verb{\{\{} and \verb{\}\}} for literal braces.
 Supported \code{fmt_fn} values are \code{"integer"}, \code{"decimal"}, \code{"percent"},

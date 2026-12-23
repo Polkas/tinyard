@@ -298,7 +298,7 @@
     cells[targets$row] <- vapply(seq_len(n), function(i) {
       est <- values[seq_along(.tlg_diff_stats), i]
       if (is.na(est[[1L]])) {
-        return("NE")
+        return(.tlg_missing())
       }
       .tlg_render_template(
         "{estimate} ({conf.low}, {conf.high})",
@@ -306,7 +306,7 @@
         rep("decimal", 3L), digits
       )
     }, character(1))
-    # A non-estimable cell ("NE") shows only the missing estimate.
+    # A non-estimable cell shows only the missing estimate.
     shown <- rows[rows$stat_name %in% .tlg_diff_stats, , drop = FALSE]
     target <- rep(seq_len(n), each = length(.tlg_diff_stats))
     estimable <- !is.na(values[1L, ])[target]

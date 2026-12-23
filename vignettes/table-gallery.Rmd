@@ -17,8 +17,9 @@ vignette: >
 </style>
 
 These examples show joint groups, strata, pooled results, safety summaries,
-and custom layouts. Each table is built from unrounded Analysis Results Data
-(ARD); the table builder formats those results without recalculating them.
+missing data, and custom layouts. Each table is built from unrounded Analysis
+Results Data (ARD); the table builder formats those results without
+recalculating them.
 The data below are synthetic and the examples are illustrative, not clinical
 analysis specifications.
 
@@ -55,6 +56,70 @@ summary_table <- tbl_summary(summary_ard, overall_last = TRUE) |>
   add_title("Blood pressure by treatment, sex, parameter and visit")
 as_tinytable(summary_table)
 ```
+
+## Unused levels, missing values, and an empty treatment group
+
+Factor levels declare what the table must show, whether or not they occur.
+This demographics example adds missing values to a copy of the population
+(the data are synthetic):
+
+- **Reserve** is a declared treatment arm with no subjects.
+- **>90**, **NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER**, and (after
+  recoding) **WHITE** in Low Dose females are declared levels with no
+  subjects.
+- Race is not recorded for three Placebo subjects, nor for any High Dose
+  male.
+- Age is missing for two subjects; weight and BMI are missing for every
+  Low Dose female.
+
+```{r}
+demo <- population
+demo$TRT01A <- factor(demo$TRT01A, levels = c(levels(demo$TRT01A), "Reserve"))
+demo$AGEGR1 <- factor(demo$AGEGR1, levels = c(levels(demo$AGEGR1), ">90"))
+demo$RACE <- factor(demo$RACE, levels = c("WHITE",
+  "BLACK OR AFRICAN AMERICAN", "ASIAN", "AMERICAN INDIAN OR ALASKA NATIVE",
+  "NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER"))
+low_f <- demo$TRT01A == "Xanomeline Low Dose" & demo$SEX == "Female"
+high_m <- demo$TRT01A == "Xanomeline High Dose" & demo$SEX == "Male"
+demo$RACE[low_f & demo$RACE %in% "WHITE"] <- "ASIAN"
+demo$RACE[high_m] <- NA
+demo$RACE[which(demo$TRT01A == "Placebo")[1:3]] <- NA
+demo$AGE[c(2, 5)] <- NA
+demo$WEIGHTBL[low_f] <- NA
+demo$BMIBL[low_f] <- NA
+
+demo_ard <- ard_summary(demo, by = c("TRT01A", "SEX"),
+  variables = c("AGE", "AGEGR1", "RACE", "HEIGHTBL", "WEIGHTBL", "BMIBL"),
+  label = c(AGE = "Age (years)", AGEGR1 = "Age group", RACE = "Race",
+    HEIGHTBL = "Height (cm)", WEIGHTBL = "Weight (kg)", BMIBL = "BMI (kg/m2)"),
+  overall = TRUE
+)
+demo_table <- tbl_summary(demo_ard, overall_last = TRUE) |>
+  add_title("Demographics with unused levels and missing data") |>
+  add_footnote("NE = not estimable.")
+as_tinytable(demo_table)
+```
+
+Each case renders differently:
+
+- A declared level with no subjects shows `0 (0.0%)`, such as **>90**, or
+  **WHITE** in Low Dose females.
+- Missing values are counted on a **Missing** row and excluded from the
+  denominator: Placebo female percentages use 14 subjects with a recorded
+  race, not 16.
+- When no value is recorded in a group (race for High Dose males), every
+  category shows `0` with no percentage, because a percentage of zero
+  subjects is undefined; the **Missing** row shows 17.
+- Statistics that cannot be estimated, such as the mean weight of Low Dose
+  females or any statistic for Reserve, show `NE` and are stored as numeric
+  `NA` in the ARD. To display another label, set it before building the
+  table, for example `options(tinyard.missing = "n/a")`, and update the
+  footnote to match.
+- Reserve shows `N = 0` and no missing values, which distinguishes an empty
+  arm from a group whose values were not recorded.
+
+See the [ARD and QC guide](ard-qc.html#zero-missing-and-empty) for how
+the ARD stores zero counts and undefined percentages.
 
 ## Adjusted treatment effects by visit and site
 
@@ -121,6 +186,26 @@ shift_table <- tbl_lab_shift(shift_ard) |>
   add_title("ALT category shifts at Week 8 by sex")
 as_tinytable(shift_table)
 ```
+
+## Laboratory shifts with no eligible records
+
+Here no laboratory records pass the filter, but the safety population is
+unchanged. The zero-row input keeps the original column types.
+
+```{r}
+no_labs <- laboratory[0, ]
+no_shift_ard <- ard_lab_shift(no_labs, population,
+  by = "TRT01A", subject = "USUBJID",
+  parameter = "PARAMCD", baseline = "BNRIND", post_baseline = "ANRIND",
+  categories = c("LOW", "NORMAL", "HIGH")
+)
+no_shift_table <- tbl_lab_shift(no_shift_ard) |>
+  add_title("ALT category shifts: no eligible records")
+as_tinytable(no_shift_table)
+```
+
+The table retains the safety population counts in its headers and shows
+**No parameters to summarize** rather than reporting zero shifts.
 
 ## Event rates across two strata
 

@@ -66,3 +66,33 @@ expect_identical(
   rounded(c(NA, NaN, 0), 1),
   c("NE", "NE", "0.0")
 )
+
+# options(tinyard.missing) relabels missing results in every builder and
+# output format; the ARD keeps numeric NA.
+arm_data <- data.frame(
+  arm = factor(c("A", "A", "B", "B"), levels = c("A", "B", "C")),
+  score = c(10, 12, NA, NA)
+)
+old_options <- options(tinyard.missing = "n/a")
+missing_ard <- ard_summary(arm_data, by = "arm", variables = "score",
+  difference = TRUE, reference = "A")
+missing_tab <- tbl_summary(missing_ard, difference = TRUE)
+missing_rtf <- tempfile(fileext = ".rtf")
+as_rtf(missing_tab, missing_rtf)
+options(old_options)
+score_row <- missing_tab$table_body$variable == "score" &
+  missing_tab$table_body$row_type != "missing"
+expect_identical(
+  unlist(missing_tab$table_body[score_row, c("stat_2", "stat_3")],
+    use.names = FALSE),
+  c("n/a (n/a)", "n/a (n/a)")
+)
+expect_identical(unique(missing_tab$table_body$diff_2[score_row]), "n/a")
+expect_true(any(grepl("n/a (n/a)", readLines(missing_rtf), fixed = TRUE)))
+expect_false(any(grepl("\\bNE\\b", unlist(missing_tab$table_body))))
+expect_true(all(is.na(missing_ard$stat_value[
+  missing_ard$group1_level == "C" & missing_ard$stat_name == "mean"])))
+expect_identical(rounded(NA_real_, 1), "NE")
+old_options <- options(tinyard.missing = NA_character_)
+expect_error(rounded(NA_real_, 1), "tinyard.missing")
+options(old_options)

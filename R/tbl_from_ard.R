@@ -64,7 +64,8 @@
 #'   With `cells`, each populated display cell uses its exact group key and
 #'   the row selectors or explicit cell overrides. Every requested key must
 #'   exist; a typo or missing result is an error. Structural blanks are
-#'   explicit, and stored missing values display as `"NE"` (not estimable). `NA` in a key
+#'   explicit, and stored missing values display as `"NE"` (not estimable;
+#'   set with `options(tinyard.missing)`). `NA` in a key
 #'   selector is an exact missing key component; only `NA` in `template` or
 #'   `digits` means inherit from the row. Use `{{` and `}}` for literal braces.
 #'   Supported `fmt_fn` values are `"integer"`, `"decimal"`, `"percent"`,
@@ -580,6 +581,6 @@ tbl_from_ard <- function(ard, rows, by = NULL, column_labels = NULL,
   # Explicit digits change the precision of p-values, never their bounds.
   text[bounded] <- mapply(.tlg_pvalue, value[bounded], p_digits[bounded],
     USE.NAMES = FALSE)
-  text[is.na(value)] <- .tlg_missing
+  text[is.na(value)] <- .tlg_missing()
   text
 }

@@ -34,9 +34,15 @@
 #' exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
 #' exposure$YEARS <- exposure$AVAL / 365.25
 #' teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
-#' ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
-#'   follow_up = "YEARS", follow_up_unit = "years") |>
-#'   tbl_person_time()
+#' rates <- ard_person_time(teae, exposure, by = "TRT01A",
+#'   subject = "USUBJID", follow_up = "YEARS", follow_up_unit = "years")
+#' tbl_person_time(rates)
+#'
+#' # Rename columns by group or by display column ID; a wrong name lists
+#' # the valid ones.
+#' tbl_person_time(rates,
+#'   column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+#' try(tbl_person_time(rates, column_labels = c(Active = "A")))
 #' @seealso [ard_person_time()] to compute the results; [tbl_from_ard()]
 #' @md
 #' @export
@@ -68,25 +74,9 @@ tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
     row_type = "term", stringsAsFactors = FALSE)
   cells <- .tbl_arm_cells(cbind(rows, strata_var = NA_character_,
     strata_level = NA_character_), rep("arm", nrow(rows)), groups)
-  columns <- unique(groups$group_level)
-  ids <- paste0("result_", seq_along(columns))
-  cell_ids <- if (any(!nzchar(columns))) ids else columns
-  cells$column <- cell_ids[match(cells$column, columns)]
-  shown <- vapply(columns, function(level) {
-    .ard_group_label(ard, groups$group_var[[1L]], level, quote = FALSE)
-  }, character(1), USE.NAMES = FALSE)
-  if (!is.null(names(column_labels))) {
-    keys <- names(column_labels)
-    matched <- match(keys, ids)
-    if (any(is.na(matched) & keys %in% shown[duplicated(shown)])) {
-      .ard_stop("Joint group labels are ambiguous; name `column_labels` by display column IDs.")
-    }
-    unmatched <- is.na(matched)
-    matched[unmatched] <- match(keys[unmatched], shown)
-    keys[!is.na(matched)] <- cell_ids[matched[!is.na(matched)]]
-    names(column_labels) <- keys
-  }
-  labels <- .tbl_column_labels(stats::setNames(shown, cell_ids), column_labels)
+  levels <- unique(groups$group_level)
+  columns <- .tbl_group_columns(ard, groups, rows, cells, column_labels,
+    ids = if (all(nzchar(levels))) levels)
   notes <- c(
     paste("Subjects with event count each subject once; event records",
       "count every record. Rate: event records divided by summed",
@@ -94,7 +84,7 @@ tbl_person_time <- function(ard, digits = NULL, column_labels = NULL) {
     sprintf("%s%% CI: exact (Garwood) Poisson interval for the event count.",
       format(100 * level))
   )
-  tbl_from_ard(source, rows, column_labels = labels,
-    cells = .ard_to_wire(cells, design = ard)) |>
+  tbl_from_ard(source, rows, column_labels = columns$labels,
+    cells = .ard_to_wire(columns$cells, design = ard)) |>
     add_footnote(notes)
 }

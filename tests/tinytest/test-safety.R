@@ -421,6 +421,9 @@ st_shift <- ard_lab_shift(st_lb, st_pop, by = "arm", strata = "sex",
   subject = "id", parameter = "param", baseline = "base",
   post_baseline = "post")
 st_ae_tab <- tbl_ae(st_ae)
+# An ARD subset to a later stratum still builds (stratum ranks may have gaps).
+st_female <- subset(st_ae, is.na(strata1_level) | strata1_level == "F")
+expect_identical(sum(startsWith(tbl_ae(st_female)$table_body$label, "sex:")), 1L)
 st_shift_tab <- tbl_lab_shift(st_shift)
 for (s in levels(st_pop$sex)) {
   p <- st_pop[st_pop$sex == s, ]

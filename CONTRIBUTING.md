@@ -46,37 +46,46 @@ is a `function(value, group, options, fail)` that returns the data arguments
 of the `stats` call. List the test ID in the roxygen2 help for the `test`
 argument of `ard_summary()` and add a base-R parity test to `tests/tinytest/test-hypothesis.R` (tolerance `1e-10`).
 
-**Add a new analysis.** Every analysis is an `ard_<x>()` / `tbl_<x>()` pair:
+**Add a new analysis.** Every analysis is a pair: `ard_<x>()` computes,
+`tbl_<x>()` displays. The
+[custom analyses vignette](vignettes/custom-analyses.Rmd) ("Write your own
+ard and tbl functions") has a complete example to copy.
 
-1. Write `ard_<x>(data, ...)` in `R/ard_<x>.R`. It returns a flat ARD built
-   with `.ard_row()` (`R/ard.R`) holding unrounded results, plus layout rows
-   from `R/design.R`: `.ard_design_groups()` for group order, `N`, and an
-   optional reference, and `.ard_design_order()` for the display order and
-   labels of rows (or of variables). The ARD alone must rebuild the table.
-   For joint groups and strata, see `ard_summary()` and the helpers
-   `.ard_joint_by()`, `.ard_strata_tuples()`, `.ard_strata_to_wire()`,
-   and `.ard_wire_strata_order()`; preserve empty factor-defined groups
-   and record any pooled results with missing group selectors.
-2. Write `tbl_<x>(ard, ...)` in `R/tbl_<x>.R` on top of `tbl_from_ard()`.
-   Use the `R/design.R` helpers: `.tbl_engine_ard()` to reject raw data and
-   other analyses' ARDs, `.ard_design_group_info()` and
-   `.ard_design_order_info()` to read the layout rows, `.tbl_arm_cells()`
-   for arm and versus-reference cells, `.tbl_digits()` and
-   `.tbl_column_labels()` for display options. Never compute statistics or
-   read input records here. Use `.tlg_by_strata()` for stratum blocks and
-   explicit cell maps for pooled columns; see `tbl_disposition()`.
-3. Add tests in `tests/tinytest/`: `tbl_<x>(ard)` is identical to the
-   equivalent hand-written `tbl_from_ard()` call; raw data, a wrong ARD, and
-   invalid options error clearly; unrounded results match base R `stats`
-   (tolerance `1e-10`); a saved and reloaded ARD rebuilds the same table.
-   Cover missing values, zero denominators, joint groups, strata, and pooled
-   results when the analysis supports them. Run a focused file with
-   `Rscript -e 'pkgload::load_all(); tinytest::run_test_file("tests/tinytest/test-<x>.R")'`
-   when `pkgload` is installed.
-4. Export both with roxygen2, link them with `@seealso`, and regenerate
-   `man/` and `NAMESPACE`.
-5. Add a `NEWS.md` bullet, mention the pair in the README table and the
-   relevant vignette, and update the [S4 object model](inst/UML/UML_graph.md).
+1. **`ard_<x>(data, by, ...)`** in `R/ard_<x>.R`. Compute one row of
+   results per group and return `ard_custom(results, by = by, ...)`. Keep
+   full precision (never `round()`), and give each statistic a `fmt_fn`
+   (`"integer"`, `"decimal"`, `"percent"`, or `"pvalue"`).
+2. **`tbl_<x>(ard, digits = ...)`** in `R/tbl_<x>.R`. Write the display
+   `rows` and return `tbl_from_ard(ard, rows, by = ...)`. Only display
+   here: never compute statistics. `digits` sets the decimals shown per
+   row; `NA` uses the `fmt_fn` default (integer 0, decimal and percent 1,
+   p-value 3).
+3. **Tests** in `tests/tinytest/test-<x>.R`:
+   - results match base R `stats` (tolerance `1e-10`);
+   - invalid input gives a clear error;
+   - missing values and empty groups are covered;
+   - a saved and reloaded ARD (`write_ard_csv()`, `read_ard_csv()`)
+     rebuilds the same table, and `trace_ard(tab)` links its cells to the
+     ARD.
+
+   Run one file with
+   `Rscript -e 'pkgload::load_all(); tinytest::run_test_file("tests/tinytest/test-<x>.R")'`.
+4. **Docs**: export both with roxygen2, link them with `@seealso`,
+   regenerate `man/` and `NAMESPACE`, and add a `NEWS.md` bullet and a
+   README entry.
+
+For strata, joint groups, a reference arm, comparison columns, or an
+Overall column, copy the closest built-in pair, such as
+`ard_disposition()`/`tbl_disposition()`, and its helpers in `R/design.R`.
+
+**Two table engines.** New builders use `tbl_from_ard()`, as do
+`tbl_ancova()`, `tbl_model()`, `tbl_disposition()`, and
+`tbl_person_time()`. An older engine builds tables directly with
+`.new_tinyard()`; it is kept on purpose for `tbl_summary()`, whose verbs
+(`add_overall()`, `add_n()`, `add_p()`, `{N}` headers) need its table
+state, and still serves `tbl_ae()` and `tbl_lab_shift()`
+(`R/tbl_safety.R`). Fix bugs there in place, but do not copy its helpers
+into new code.
 
 Packages built on `tinytable`, such as `modelsummary`, belong only in
 `Suggests`; guard their use with `requireNamespace()`.
@@ -140,8 +149,7 @@ R CMD check --no-manual tinyard_X.Y.Z.tar.gz
 
 Before a CRAN release, run `R CMD check --as-cran` with every suggested
 package installed, follow the
-[CRAN Cookbook](https://contributor.r-project.org/cran-cookbook/), and record
-the result in `cran-comments.md`.
+[CRAN Cookbook](https://contributor.r-project.org/cran-cookbook/).
 
 Use the archive name printed by `R CMD build` if the version has changed.
 Install that archive and run `vignette(package = "tinyard")` to verify that

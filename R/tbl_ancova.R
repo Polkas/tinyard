@@ -55,6 +55,12 @@
 #'   response = "CHG", covariates = "BASE", reference = "Placebo",
 #'   describe = c(Baseline = "BASE"))
 #' tbl_ancova(by_visit, digits = 1)$table_body
+#'
+#' # Rename columns by arm or by display column ID; a wrong name lists the
+#' # valid ones.
+#' tbl_ancova(by_visit,
+#'   column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+#' try(tbl_ancova(by_visit, column_labels = c(Active = "A")))
 #' @seealso [ard_ancova()] to compute the results; [tbl_from_ard()]
 #' @md
 #' @export
@@ -121,9 +127,7 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
   rownames(rows) <- NULL
   cells <- .tbl_arm_cells(rows, rows$kind, groups)
   rows$kind <- NULL
-  arms <- unique(groups$group_level)
-  labels <- .tbl_column_labels(stats::setNames(arms, arms),
-    .tbl_column_keys(arms, column_labels))
+  columns <- .tbl_group_columns(ard, groups, rows, cells, column_labels)
 
   weights <- if (context == lsmeans[[1L]]) {
     "equally"
@@ -137,13 +141,14 @@ tbl_ancova <- function(ard, digits = NULL, column_labels = NULL) {
       "two-sided p-values use Student t with the residual degrees of",
       "freedom, without multiplicity adjustment."), ci)
   )
-  tbl_from_ard(source, .ard_to_wire(rows), column_labels = labels,
-    cells = .ard_to_wire(cells)) |>
+  tbl_from_ard(source, .ard_to_wire(rows), column_labels = columns$labels,
+    cells = .ard_to_wire(columns$cells, design = ard)) |>
     add_footnote(notes)
 }
 
 #' Translate display column IDs (`result_j`) in `column_labels` to the
-#' column keys of a fixed layout, so `column_labels` accepts the IDs used by
+#' column keys of a fixed non-group layout (such as `tbl_model()`'s statistic
+#' columns), so `column_labels` accepts the IDs used by
 #' `modify_header()` as well as the keys. Keys take precedence; unknown
 #' names are left for `.tbl_column_labels()` to reject.
 #' @noRd

@@ -72,6 +72,12 @@ by_visit <- ard_ancova(observed, by = "TRT01P", strata = "AVISIT",
   response = "CHG", covariates = "BASE", reference = "Placebo",
   describe = c(Baseline = "BASE"))
 tbl_ancova(by_visit, digits = 1)$table_body
+
+# Rename columns by arm or by display column ID; a wrong name lists the
+# valid ones.
+tbl_ancova(by_visit,
+  column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+try(tbl_ancova(by_visit, column_labels = c(Active = "A")))
 }
 \seealso{
 \code{\link[=ard_ancova]{ard_ancova()}} to compute the results; \code{\link[=tbl_from_ard]{tbl_from_ard()}}

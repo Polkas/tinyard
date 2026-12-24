@@ -27,15 +27,16 @@ ancova_rows <- data.frame(variable = "CHG",
   stringsAsFactors = FALSE
 )
 difference <- rep(rep(c(FALSE, TRUE), each = 3L), 3L)
-column <- rep(arms, each = 6L)
-blank <- difference & column == "Placebo"
+arm <- rep(arms, each = 6L)
+column <- rep(paste0("result_", seq_along(arms)), each = 6L)
+blank <- difference & arm == "Placebo"
 ancova_cells <- data.frame(row = rep(1:6, 3L), column = column,
   group1 = ifelse(blank, NA_character_, "TRT01P"),
-  group1_level = ifelse(blank, NA_character_, column),
+  group1_level = ifelse(blank, NA_character_, arm),
   blank = blank, stringsAsFactors = FALSE
 )
 by_hand <- tbl_from_ard(ancova_ard, ancova_rows,
-  column_labels = stats::setNames(arms, arms), cells = ancova_cells) |>
+  column_labels = stats::setNames(arms, unique(column)), cells = ancova_cells) |>
   add_footnote(ancova_notes)
 wrapped <- tbl_ancova(ancova_ard)
 expect_identical(wrapped, by_hand)
@@ -69,6 +70,8 @@ expect_identical(relabelled$table_body$result_1[2L],
       group1_level == "Placebo" & stat_name == "estimate")$stat_value,
     subset(ancova_ard, context == "ancova:lsmean:equal" &
       group1_level == "Placebo" & stat_name == "std.error")$stat_value))
+expect_identical(tbl_ancova(ancova_ard, digits = 1,
+  column_labels = c(result_1 = "PBO"))@meta$headers, relabelled@meta$headers)
 expect_error(tbl_ancova(ancova_ard, column_labels = c(Active = "A")),
   "column_labels")
 expect_error(tbl_ancova(ancova_ard, digits = 1.5), "digits")

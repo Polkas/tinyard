@@ -49,9 +49,15 @@ the display column IDs, for example
 exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
 exposure$YEARS <- exposure$AVAL / 365.25
 teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
-ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
-  follow_up = "YEARS", follow_up_unit = "years") |>
-  tbl_person_time()
+rates <- ard_person_time(teae, exposure, by = "TRT01A",
+  subject = "USUBJID", follow_up = "YEARS", follow_up_unit = "years")
+tbl_person_time(rates)
+
+# Rename columns by group or by display column ID; a wrong name lists
+# the valid ones.
+tbl_person_time(rates,
+  column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+try(tbl_person_time(rates, column_labels = c(Active = "A")))
 }
 \seealso{
 \code{\link[=ard_person_time]{ard_person_time()}} to compute the results; \code{\link[=tbl_from_ard]{tbl_from_ard()}}

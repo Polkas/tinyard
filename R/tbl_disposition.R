@@ -13,9 +13,16 @@
 #' @returns A `tinyard` table with the displayed, unrounded ARD results.
 #' @examples
 #' randomized <- adsl[adsl$RANDFL == "Y", ]
-#' ard_disposition(randomized, by = "TRT01P", subject = "USUBJID",
-#'   status = "EOSSTT", reason = "DCSREAS", reason_for = "DISCONTINUED") |>
-#'   tbl_disposition()
+#' disposition <- ard_disposition(randomized, by = "TRT01P",
+#'   subject = "USUBJID", status = "EOSSTT", reason = "DCSREAS",
+#'   reason_for = "DISCONTINUED")
+#' tbl_disposition(disposition)
+#'
+#' # Rename columns by group or by display column ID; a wrong name lists
+#' # the valid ones.
+#' tbl_disposition(disposition,
+#'   column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+#' try(tbl_disposition(disposition, column_labels = c(Active = "A")))
 #' @seealso [ard_disposition()], [tbl_from_ard()]
 #' @md
 #' @export
@@ -41,35 +48,12 @@ tbl_disposition <- function(ard, digits = NULL, column_labels = NULL) {
     strata_var = NA_character_, strata_level = NA_character_,
     stringsAsFactors = FALSE)
   cells <- .tbl_arm_cells(rows, rep("arm", nrow(rows)), groups)
-  levels <- unique(groups$group_level)
-  ids <- paste0("result_", seq_along(levels))
-  cells$column <- ids[match(cells$column, levels)]
-  shown <- vapply(levels, function(level) {
-    .ard_group_label(ard, groups$group_var[[1L]], level, quote = FALSE)
-  }, character(1), USE.NAMES = FALSE)
   results <- ard[ard$context %in% contexts & ard$stat_name == "n", , drop = FALSE]
   overall <- !is.na(groups$group_var[[1L]]) && any(is.na(results$group_var))
-  if (overall) {
-    id <- paste0("result_", length(ids) + 1L)
-    cells <- rbind(cells, data.frame(row = seq_len(nrow(rows)), column = id,
-      group_var = NA_character_, group_level = NA_character_, blank = FALSE))
-    ids <- c(ids, id)
-    shown <- c(shown, "Overall")
-  }
-  if (!is.null(names(column_labels))) {
-    keys <- names(column_labels)
-    matched <- match(keys, ids)
-    if (any(is.na(matched) & keys %in% shown[duplicated(shown)])) {
-      .ard_stop("Group labels are ambiguous; name `column_labels` by display column IDs.")
-    }
-    unmatched <- is.na(matched)
-    matched[unmatched] <- match(keys[unmatched], shown)
-    keys[!is.na(matched)] <- ids[matched[!is.na(matched)]]
-    names(column_labels) <- keys
-  }
-  labels <- .tbl_column_labels(stats::setNames(shown, ids), column_labels)
-  tbl_from_ard(source, .ard_to_wire(rows), column_labels = labels,
-    cells = .ard_to_wire(cells, design = ard)) |>
+  columns <- .tbl_group_columns(ard, groups, rows, cells, column_labels,
+    overall = overall)
+  tbl_from_ard(source, .ard_to_wire(rows), column_labels = columns$labels,
+    cells = .ard_to_wire(columns$cells, design = ard)) |>
     add_footnote(paste(
       "n (%). Status and flag percentages use the input population;",
       "reason percentages use subjects with the corresponding status.",

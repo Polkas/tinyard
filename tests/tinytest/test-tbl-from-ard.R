@@ -387,7 +387,7 @@ expect_identical(pt_tab$table_body$result_2[4L], "1.00")
 pt_renamed <- tbl_person_time(pt_ard, column_labels = c(result_2 = "Renamed"))
 expect_identical(unname(pt_renamed$meta$headers[-1L]), c("B / C", "Renamed"))
 expect_error(tbl_person_time(pt_ard, column_labels = c("A / B / C" = "New")),
-  "Joint group labels are ambiguous")
+  "Group labels are ambiguous")
 pt_cells <- pt_tab@state$cell_map
 pt_ids <- unique(pt_cells$column)
 expect_identical(length(pt_ids), 2L)

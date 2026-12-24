@@ -30,9 +30,16 @@ explicitly. Strata form separate blocks.
 }
 \examples{
 randomized <- adsl[adsl$RANDFL == "Y", ]
-ard_disposition(randomized, by = "TRT01P", subject = "USUBJID",
-  status = "EOSSTT", reason = "DCSREAS", reason_for = "DISCONTINUED") |>
-  tbl_disposition()
+disposition <- ard_disposition(randomized, by = "TRT01P",
+  subject = "USUBJID", status = "EOSSTT", reason = "DCSREAS",
+  reason_for = "DISCONTINUED")
+tbl_disposition(disposition)
+
+# Rename columns by group or by display column ID; a wrong name lists
+# the valid ones.
+tbl_disposition(disposition,
+  column_labels = c(Placebo = "PBO", result_2 = "Low dose"))$meta$headers
+try(tbl_disposition(disposition, column_labels = c(Active = "A")))
 }
 \seealso{
 \code{\link[=ard_disposition]{ard_disposition()}}, \code{\link[=tbl_from_ard]{tbl_from_ard()}}

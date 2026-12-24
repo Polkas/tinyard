@@ -204,8 +204,8 @@
   key <- .ard_wire_keys(selectors, strata)
   design_key <- .ard_wire_keys(design, strata)
   rank <- design$stat_value[match(key, design_key)]
-  if (anyNA(rank) || anyDuplicated(design_key) ||
-    !setequal(rank, seq_len(nrow(selectors)))) {
+  # Ranks may have gaps when the ARD was subset to some strata.
+  if (anyNA(rank) || anyDuplicated(design_key) || anyDuplicated(rank)) {
     .ard_stop("`ard` strata design rows must order every stratum exactly once.")
   }
   rank

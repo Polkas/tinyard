@@ -267,7 +267,9 @@ as a flat numeric ARD with `ard_custom()`, and display them with
 
 **New to custom ARD?** The [custom analyses vignette](https://polkas.github.io/tinyard/articles/custom-analyses.html#if-you-already-have-calculated-results)
 walks through constructing the data frame and its display layout from
-calculated results. See `?tbl_from_ard` for the required columns and keys.
+calculated results. It also shows how to
+[write your own ard and tbl functions](https://polkas.github.io/tinyard/articles/custom-analyses.html#write-your-own-ard-and-tbl-functions). See `?tbl_from_ard` for the
+required columns and keys.
 The function rejects invalid ARD schemas, duplicate keys, and missing
 requested results rather than silently displaying the wrong cells. It does
 not verify that your statistical calculations are correct; use independent

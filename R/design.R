@@ -257,6 +257,52 @@
   defaults
 }
 
+#' Name the display columns of a single-`by` fixed layout and their headers.
+#'
+#' `cells` comes from `.tbl_arm_cells(rows, ...)` with group levels as
+#' column IDs.
+#' Columns are renamed to `ids` (default `result_j`), headers default to the
+#' stored group labels, and `overall = TRUE` appends a pooled column with
+#' missing group selectors headed "Overall". `column_labels` may be named by
+#' `ids`, by `result_j`, or by default header; ambiguous headers are an error.
+#' Returns `list(cells, labels)` for `tbl_from_ard()`.
+#' @noRd
+.tbl_group_columns <- function(ard, groups, rows, cells, column_labels,
+                               ids = NULL, overall = FALSE) {
+  levels <- unique(groups$group_level)
+  display <- paste0("result_", seq_along(levels))
+  if (is.null(ids)) ids <- display
+  cells$column <- ids[match(cells$column, levels)]
+  shown <- vapply(levels, function(level) {
+    .ard_group_label(ard, groups$group_var[[1L]], level, quote = FALSE)
+  }, character(1), USE.NAMES = FALSE)
+  if (overall) {
+    id <- paste0("result_", length(ids) + 1L)
+    cells <- rbind(cells, data.frame(row = seq_len(nrow(rows)), column = id,
+      group_var = NA_character_, group_level = NA_character_, blank = FALSE))
+    ids <- c(ids, id)
+    display <- c(display, id)
+    shown <- c(shown, "Overall")
+  }
+  if (!is.null(column_labels)) {
+    keys <- names(column_labels)
+    matched <- match(keys, display)
+    if (any(is.na(matched) & keys %in% shown[duplicated(shown)])) {
+      .ard_stop("Group labels are ambiguous; name `column_labels` by display column IDs.")
+    }
+    unmatched <- is.na(matched)
+    matched[unmatched] <- match(keys[unmatched], shown)
+    if (!.tlg_text_vector(column_labels) || is.null(keys) || anyNA(matched) ||
+      anyDuplicated(matched)) {
+      .ard_stop("`column_labels` must be a character vector named by column keys (%s) or display column IDs (%s).",
+        paste(shown, collapse = ", "), paste(display, collapse = ", "))
+    }
+    names(column_labels) <- ids[matched]
+  }
+  list(cells = cells,
+    labels = .tbl_column_labels(stats::setNames(shown, ids), column_labels))
+}
+
 #' Map display rows to group columns, with comparisons versus a reference.
 #'
 #' `rows` are `tbl_from_ard()` rows (with `strata_var` and `strata_level`)

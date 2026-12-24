@@ -168,6 +168,17 @@ as_tinytable(ae_table)
 The differences compare each active arm with Placebo within each sex
 stratum. The ARD retains the unrounded counts, percentages, and differences.
 
+To show one stratum, subset the ARD rather than recomputing it. Keep the
+rows without a stratum (`strata1` missing): they store the column order and
+`N`.
+
+```{r}
+male_ard <- subset(ae_ard, is.na(strata1) | strata1_level == "Male")
+tbl_ae(male_ard) |>
+  add_title("Treatment-emergent adverse events, male subjects") |>
+  as_tinytable()
+```
+
 ## Laboratory shifts by sex
 
 Compare ADLB baseline and Week 8 ALT categories by treatment, with a block

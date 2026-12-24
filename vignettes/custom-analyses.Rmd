@@ -292,6 +292,98 @@ arm_rows$template[2] <- "{mean} ({std})"
 tbl_from_ard(arm_ard, arm_rows, by = "TRT01P")
 ```
 
+## Write your own ard and tbl functions
+
+When the same analysis is needed for several endpoints, visits, or studies,
+wrap the steps above in two functions, the way tinyard's own analyses
+come in pairs such as `ard_ae()` and `tbl_ae()`:
+
+- `ard_<x>()` calculates results from analysis data at full precision
+  (never rounded) and returns them with `ard_custom()`;
+- `tbl_<x>()` reads only the ARD, chooses the displayed digits, and shows
+  it with `tbl_from_ard()`.
+
+As an example, a responder analysis: subjects whose ADAS-Cog score improved
+by at least 4 points (change from baseline of -4 or lower), with a
+Clopper-Pearson 95% CI from `binom.test()`, by arm.
+
+### The ard function
+
+```{r}
+ard_responder <- function(data, by, variable, threshold, conf.level = 0.95) {
+  stopifnot(is.data.frame(data), length(by) == 1,
+    all(c(by, variable) %in% names(data)))
+  respond <- function(y) {
+    y <- y[!is.na(y)]
+    N <- length(y)
+    n <- sum(y <= threshold)
+    ci <- if (N > 0) binom.test(n, N, conf.level = conf.level)$conf.int else NA
+    c(N = N, n = n, pct = if (N > 0) 100 * n / N else NA,
+      conf.low = 100 * ci[1], conf.high = 100 * ci[2])
+  }
+  results <- aggregate(data[variable], data[by], FUN = respond, drop = FALSE)
+  results <- cbind(results[by], results[[variable]])
+  results[c("N", "n")][is.na(results[c("N", "n")])] <- 0
+
+  ard_custom(results, by = by,
+    variable = variable,
+    variable_label = sprintf("%s <= %s", variable, threshold),
+    context = "responder",
+    stats = c("N", "n", "pct", "conf.low", "conf.high"),
+    fmt_fn = c(N = "integer", n = "integer", pct = "percent",
+      conf.low = "percent", conf.high = "percent")
+  )
+}
+```
+
+`aggregate()` returns one row per arm and one column per statistic;
+`ard_custom()` builds the ARD keys, stores the arm order from the factor
+levels, and checks the values and formats. Subjects with a missing `CHG`
+are excluded, so `N` counts subjects with a value. `drop = FALSE` keeps
+arms without subjects: their counts are 0 and the percentage and CI, which
+cannot be estimated, display as `NE`.
+
+### The tbl function
+
+```{r}
+tbl_responder <- function(ard, digits = 1L) {
+  results <- ard[ard$context == "responder", ]
+  # {N}, {n}, ... are ARD stat_name values; `digits` sets the display only.
+  rows <- data.frame(
+    variable = results$variable[1],
+    context = "responder",
+    label = c("Responders, n/N (%)", "95% CI"),
+    template = c("{n}/{N} ({pct})", "({conf.low}, {conf.high})"),
+    digits = digits
+  )
+  # group1 holds the name of the arm variable, e.g. "TRT01P".
+  tbl_from_ard(ard, rows, by = results$group1[1]) |>
+    add_footnote("95% CI: exact Clopper-Pearson interval.")
+}
+```
+
+### Use
+
+Observed ADAS-Cog records at Week 8 in the efficacy population:
+
+```{r}
+week8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
+  adqs$AVISIT == "Week 8" & adqs$ANL01FL == "Y", ]
+
+resp_ard <- ard_responder(week8, by = "TRT01P", variable = "CHG",
+  threshold = -4)
+resp_ard
+
+tbl_responder(resp_ard) |>
+  add_title("ADAS-Cog responders at Week 8 (improvement of 4 points or more)") |>
+  as_tinytable()
+```
+
+Because `tbl_responder()` reads only the ARD, the same table can be rebuilt
+from a saved file: `write_ard_csv()` the ARD in one program, then
+`read_ard_csv()` and `tbl_responder()` in another. Check the ARD with an
+independent program and `compare_ard()`, as in the previous section.
+
 ## Common things to check
 
 - **Order:** the values in `stat_value` must follow the same order as
@@ -305,7 +397,8 @@ tbl_from_ard(arm_ard, arm_rows, by = "TRT01P")
   joint group. Use `cells` to control exact group selectors cell by cell or
   to insert structural blanks.
 - **Blanks and missing values:** `blank = TRUE` means a cell is intentionally
-  empty; an `NA` statistic is a missing result and displays as `"NE"` (not estimable).
+  empty; an `NA` statistic is a missing result and displays as `"NE"` (not
+  estimable; change the label with `options(tinyard.missing = "-")`).
 - **Calculation:** `tbl_from_ard()` displays results; it does not calculate
   p-values or differences. Compute those before rendering.
 

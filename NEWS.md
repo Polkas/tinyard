@@ -1,7 +1,9 @@
 # tinyard 0.5.3.9000
 
 * New option `tinyard.missing` sets the text displayed for missing (not estimable) results in every table builder and output format; the default remains `"NE"`.
-* The clinical table gallery adds examples with unused factor levels, missing values, an empty treatment group, and a laboratory shift table with no eligible records (#3).
+* The clinical table gallery adds examples with unused factor levels, missing values, an empty treatment group, and a laboratory shift table with no eligible records.
+* Stratified tables such as `tbl_ae()` no longer fail when the ARD is subset to some strata, for example to show one country; the table gallery has an example.
+* The custom analyses vignette shows how to write your own `ard_*()`/`tbl_*()` pair with `ard_custom()` and `tbl_from_ard()`, using a responder analysis by arm.
 
 # tinyard 0.5.3
 

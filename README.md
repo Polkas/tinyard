@@ -125,7 +125,7 @@ and `modify_spanning_header()`; combine tables with `tbl_stack()`.
 | `ard_ancova()` | `tbl_ancova()` | ANCOVA LS means and differences versus a reference arm |
 | `ard_model()` | `tbl_model()` | Coefficients of a fitted `lm()` or logistic `glm()` |
 | `ard_person_time()` | `tbl_person_time()` | Exposure-adjusted event rates with exact Poisson limits |
-| `ard_custom()` | `tbl_from_ard()` | Prepare and display results computed elsewhere with a custom layout |
+| `ard_custom()` | `tbl_from_ard()` | Create custom functions or present already existing data computed elsewhere with a custom layout |
 
 Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
 defines joint treatment-by-sex groups. For a joint-group contrast, give
@@ -174,89 +174,6 @@ ard_summary(
 
 The `tbl_*()` functions take only an ARD, never raw data. For any other
 layout, see [Render your own results](#render-your-own-results).
-
-## Compute once, display many times
-
-The public ARD schema is zero or more `groupN`/`groupN_level` pairs,
-then zero or more `strataN`/`strataN_level` pairs (each numbered from 1),
-then `variable`, `variable_label`, `context`, `stat_name`, `stat_label`,
-`stat_value`, and `fmt_fn`. Values are unrounded numbers in `stat_value`;
-the other columns are character. Pooled rows have all group fields
-missing; across-group tests retain group names with missing levels.
-Contrast rows identify the comparison arm, not a `"treatment vs reference"`
-label.
-
-Table-level ARDs store numeric layout rows for group order, `N`, reference,
-and row and variable order. Save the full ARD as RDS or with
-`write_ard_csv()` to rebuild the table without input records. Legacy CSVs
-with the old fixed selectors are rejected; regenerate them from the original
-analysis.
-
-```r
-library(tinyard)
-
-ard <- ard_summary(
-  adsl[adsl$ITTFL == "Y", ],
-  by = "TRT01A",
-  variables = c("AGE", "SEX"),
-  label = c(AGE = "Age (years)", SEX = "Sex"),
-  overall = TRUE,
-  p = TRUE,
-  n = TRUE,
-  difference = TRUE,
-  reference = "Placebo"
-)
-
-path <- tempfile(fileext = ".rds")
-saveRDS(ard, path)
-saved <- readRDS(path)
-unlink(path)
-
-tbl_summary(saved)
-tbl_summary(saved, difference_digits = 2)
-tbl_summary(
-  saved,
-  variables = "AGE",
-  statistic = "{median} ({min}, {max})",
-  digits = 1,
-  overall = FALSE,
-  p = FALSE,
-  n = FALSE,
-  difference = FALSE,
-  missing = "no"
-)
-
-means <- subset(
-  saved,
-  group1 %in% "TRT01A" & variable == "AGE" & stat_name == "mean"
-)
-barplot(
-  means$stat_value,
-  names.arg = means$group1_level,
-  ylab = "Mean age (years)"
-)
-
-# QC: reconcile against an independent base-R calculation.
-itt <- adsl[adsl$ITTFL == "Y", ]
-m <- tapply(itt$AGE, itt$TRT01A, mean)
-expected <- data.frame(
-  group1 = "TRT01A",
-  group1_level = names(m),
-  variable = "AGE",
-  context = "variable",
-  stat_name = "mean",
-  stat_value = as.vector(m)
-)
-# $ok is TRUE; $missing, $extra, and $changed are empty.
-compare_ard(means, expected)
-```
-
-In `tbl_summary()`, `overall`, `p`, `n`, and `difference` default to `NULL`
-(show if computed), and `FALSE` hides the column. A display cannot request
-results that were not computed. `difference_digits` changes only the
-display precision of contrasts, never the ARD. Aggregates can still disclose
-sensitive information, especially in small groups; review them before
-sharing. See the [ARD and QC guide](https://polkas.github.io/tinyard/articles/ard-qc.html) for details.
 
 ## Render your own results
 

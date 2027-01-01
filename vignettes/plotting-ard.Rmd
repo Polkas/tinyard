@@ -27,24 +27,29 @@ age_ard <- ard_summary(itt, by = "TRT01A", variables = "AGE",
 tbl_summary(age_ard)
 ```
 
-Select the mean for each treatment arm by its result keys. The `group1`
-condition excludes the pooled Overall result, whose group selector is
-missing. Use `stat_value`, not the rounded text in the table.
+Select each arm's mean and its 95% confidence limits by their result keys.
+The `group1` condition excludes the pooled Overall result, whose group
+selector is missing. Use `stat_value`, not the rounded text in the table.
 
 ```{r}
-means <- subset(age_ard,
-  group1 %in% "TRT01A" & variable == "AGE" &
-    context == "variable" & stat_name == "mean"
-)
-means[c("group1_level", "stat_value")]
+age <- subset(age_ard, group1 == "TRT01A" & variable == "AGE" &
+  stat_name %in% c("mean", "mean_ci_low", "mean_ci_high"))
+age <- xtabs(stat_value ~ group1_level + stat_name, age)
+age <- age[levels(itt$TRT01A), ] # treatment order
+age
 ```
 
-Plot the treatment means as points:
+Plot the means as points with their confidence intervals. Both plots use
+the same colour-blind-safe colours, one per arm in treatment order:
 
 ```{r, fig.width=7, fig.height=4}
+colors <- c("grey50", "#E69F00", "#0072B2")
+
 op <- par(mar = c(5, 12, 3, 1))
-dotchart(means$stat_value, labels = means$group1_level,
-  xlab = "Mean age (years)", main = "Mean age by treatment")
+dotchart(age[, "mean"], pch = 19, color = colors, xlim = range(age),
+  xlab = "Mean age (years) with 95% CI", main = "Mean age by treatment")
+segments(age[, "mean_ci_low"], 1:3, age[, "mean_ci_high"], 1:3,
+  col = colors, lwd = 2)
 par(op)
 ```
 
@@ -75,9 +80,9 @@ incidence[c("group1_level", "stat_value")]
 ```{r, fig.width=7, fig.height=4}
 op <- par(mar = c(5, 12, 3, 1))
 barplot(
-  incidence$stat_value, 
+  incidence$stat_value,
   names.arg = incidence$group1_level,
-  horiz = TRUE, las = 1, xlim = c(0, 100),
+  horiz = TRUE, las = 1, xlim = c(0, 100), col = colors, border = NA,
   xlab = "Subjects with any adverse event (%)",
   main = "Treatment-emergent adverse events")
 par(op)

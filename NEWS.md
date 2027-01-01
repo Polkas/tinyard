@@ -26,7 +26,8 @@
 * The clinical table gallery adds examples with unused factor levels, missing values, an empty treatment group, and a laboratory shift table with no eligible records.
 * Stratified tables such as `tbl_ae()` no longer fail when the ARD is subset to some strata, for example to show one country; the table gallery has an example.
 * The custom analyses vignette shows how to write your own `ard_*()`/`tbl_*()` pair with `ard_custom()` and `tbl_from_ard()`, using a responder analysis by arm.
-* The plots from numeric ARD vignette.
+* New vignette, "Plots from numeric ARD", shows how to draw base R plots from
+  the same unrounded results used in a table.
 
 # tinyard 0.5.3
 

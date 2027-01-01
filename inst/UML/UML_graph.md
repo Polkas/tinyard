@@ -25,7 +25,7 @@ flowchart LR
         blocks["ard_continuous(), ard_categorical()"]
         ard_custom["ard_custom()"]
     end
-    subgraph display["Display: tbl_*(ard) returns a tinyard"]
+    subgraph display["Display: returns a tinyard"]
         tbl_summary["tbl_summary()"]
         tbl_disposition["tbl_disposition()"]
         tbl_ae["tbl_ae()"]
@@ -34,6 +34,7 @@ flowchart LR
         tbl_model["tbl_model()"]
         tbl_person_time["tbl_person_time()"]
         tbl_from_ard["tbl_from_ard(ard, rows, cells)"]
+        tbl_listing["tbl_listing(data, group_by, sort, na_str)"]
     end
     subgraph render["Render"]
         as_tinytable["as_tinytable()"]
@@ -48,12 +49,13 @@ flowchart LR
     fit --> ard_model --> tbl_model
     data --> ard_person_time --> tbl_person_time
     data --> blocks --> tbl_from_ard
+    data --> tbl_listing
     precomputed --> ard_custom --> tbl_from_ard
     tbl_ancova -.->|built on| tbl_from_ard
     tbl_disposition -.->|built on| tbl_from_ard
     tbl_model -.->|built on| tbl_from_ard
     tbl_person_time -.->|built on| tbl_from_ard
-    display --> verbs["modify_header(), modify_spanning_header(), add_title(), add_footnote(), tbl_stack()"]
+    display --> verbs["modify_header(), modify_spanning_header(), add_title(), add_footnote()"]
     verbs --> render
     compute -.->|QC| compare_ard["compare_ard()"]
 ```
@@ -62,7 +64,7 @@ flowchart LR
 |---|---|---|
 | `ard_summary(data, by, strata, variables, label, type, overall, p, test, n, difference, reference, conf.level, method)` | `tbl_summary(ard, variables, label, statistic, digits, missing, overall, overall_last, p, pvalue_fun, n, difference, difference_digits)` | `n`, `stat_0`, `stat_j`, `p.value`, `diff_j` |
 | `ard_disposition(data, by, strata, subject, status, reason, reason_for, flags, overall)` | `tbl_disposition(ard, digits, column_labels)` | `result_j` |
-| `ard_ae(data, population, by, strata, subject, soc, pt, sort, grade, difference, reference, conf.level, method)` | `tbl_ae(ard, difference, difference_digits)` | `stat_j`, `diff_j` |
+| `ard_ae(data, population, by, strata, subject, soc, pt, sort, grade, difference, reference, conf.level, method, min_pct)` | `tbl_ae(ard, difference, difference_digits, min_pct)` | `stat_j`, `diff_j` |
 | `ard_lab_shift(data, population, by, strata, subject, parameter, baseline, post_baseline, breaks, categories, post_rule)` | `tbl_lab_shift(ard)` | `stat_j` |
 | `ard_ancova(data, by, strata, response, covariates, reference, describe, weights, conf.level)` | `tbl_ancova(ard, digits, column_labels)` | `result_j` |
 | `ard_model(model, conf.level)` | `tbl_model(ard, digits, column_labels)` | `result_j` |
@@ -77,8 +79,9 @@ Fixed-layout `column_labels` accept either column keys (arm/group levels,
 or `estimate`, `ci`, `p.value`) or the display column IDs `result_j` used
 by `modify_header()`.
 
-A `tbl_*()` function accepts only an ARD from its own `ard_*()` function;
-raw data or another analysis's ARD is an error naming the right producer.
+A fixed-layout analysis table builder accepts only an ARD from its matching
+producer. `tbl_from_ard()` accepts any valid ARD with an explicit layout;
+`tbl_listing()` accepts raw records and does not create ARD.
 `tbl_disposition()`, `tbl_ancova()`, `tbl_model()`, and `tbl_person_time()` are fixed layouts
 built on `tbl_from_ard()` with generated `rows` and `cells`.
 
@@ -254,10 +257,16 @@ footnotes. They never read `state`, recompute statistics, or modify the ARD.
 
 - Compute: `ard_summary()`, `ard_ae()`, `ard_lab_shift()`, `ard_ancova()`,
   `ard_model()`, `ard_person_time()`, `ard_continuous()`,
-  `ard_categorical()`, `binom_interval()`.
+  `ard_categorical()`, `ard_total_n()`, `ard_missing()`,
+  `ard_tabulate_value()`, `ard_strata()`, `binom_interval()`.
+- Combine compatible ARDs: `ard_stack()` takes a list; `bind_ard()` takes
+  individual ARDs.
 - Reshape precomputed results: `ard_custom()`.
 - Display: `tbl_summary()`, `tbl_ae()`, `tbl_lab_shift()`, `tbl_ancova()`,
   `tbl_model()`, `tbl_person_time()`, `tbl_from_ard()`, `tbl_stack()`.
+- Display raw records: `tbl_listing()` shares the display boundary but has
+  an empty `$ard` and does not support `trace_ard()` or `tbl_stack()`.
+- Control display rounding: `round5()` and `options(tinyard.round_type)`.
 - Display verbs: `modify_header()`, `modify_spanning_header()`,
   `add_title()`, `add_footnote()`.
 - Render: `as_tinytable()`, `as_rtf()`, S3 `flextable::as_flextable()` and

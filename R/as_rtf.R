@@ -123,12 +123,21 @@
 # share the rest equally.
 #' Default column shares of the usable width.
 #' @noRd
-.rtf_shares <- function(body, headers, nested) {
+.rtf_shares <- function(body, headers, nested, stub) {
   count <- length(body)
-  label <- match("label", names(body))
-  if (count == 1L || is.na(label)) {
+  if (count == 1L) {
     return(rep(1 / count, count))
   }
+  if (is.null(stub)) {
+    chars <- vapply(seq_len(count), function(j) {
+      text <- c(strsplit(headers[[j]], "\r\n?|\n")[[1L]],
+        unlist(strsplit(body[[j]], "\r\n?|\n"), use.names = FALSE))
+      max(1L, nchar(text, type = "width"))
+    }, numeric(1L))
+    chars <- pmax(8, pmin(32, chars))
+    return(chars / sum(chars))
+  }
+  label <- match(stub, names(body))
   chars <- vapply(seq_len(count), function(j) {
     text <- c(strsplit(headers[[j]], "\r\n?|\n")[[1L]],
       paste0(if (j == label) ifelse(nested, "    ", ""), body[[j]]))
@@ -143,8 +152,7 @@
 
 #' Allocate cumulative cell boundaries within the page width.
 #' @noRd
-.rtf_positions <- function(col_widths, shares, usable) {
-  count <- length(shares)
+.rtf_positions <- function(col_widths, shares, count, usable, listing) {
   if (is.null(col_widths)) {
     widths <- shares * usable
   } else {
@@ -165,7 +173,8 @@
   }
   # A cell narrower than its padding has no room for text.
   padding <- 2 * .rtf_cell_gap
-  if (any(widths <= padding)) {
+  ends <- pmin(as.integer(round(cumsum(widths))), as.integer(usable))
+  if (any(widths <= padding) || (listing && any(diff(c(0L, ends)) <= padding))) {
     stop(sprintf(paste(
       "Each column must be wider than its %.2f inch cell padding after",
       "fitting the %.2f inch usable width; use fewer or narrower columns,",
@@ -173,7 +182,7 @@
       padding / .rtf_twips_per_inch, usable / .rtf_twips_per_inch),
       call. = FALSE)
   }
-  pmin(as.integer(round(cumsum(widths))), as.integer(usable))
+  ends
 }
 
 # The spanner tier uses the full column grid: each spanner merges its
@@ -208,13 +217,14 @@
 # their column alignment (NA).
 #' Estimate alignment tab positions for numeric display cells.
 #' @noRd
-.rtf_decimal_tabs <- function(body, columns, ends, font_size) {
+.rtf_decimal_tabs <- function(body, eligible, ends, font_size, listing) {
   inner <- diff(c(0, ends)) - 2 * .rtf_cell_gap
   char <- font_size * .rtf_twips_per_point * .rtf_digit_em
-  tabs <- lapply(seq_along(columns), function(j) {
+  tabs <- lapply(seq_along(body), function(j) {
     text <- as.character(body[[j]])
     numeric <- !is.na(text) & grepl(.rtf_numeric, text)
-    if (columns[j] == "label" || !any(numeric)) {
+    if (listing) numeric <- numeric & !grepl("[eE][+-]?[0-9]+$", text)
+    if (!eligible[j] || (listing && inner[j] < 2L) || !any(numeric)) {
       return(rep(NA_integer_, length(text)))
     }
     width <- nchar(text[numeric], type = "width")
@@ -224,7 +234,7 @@
     tab <- min(inner[j] - 1, lead + max(0, (inner[j] - block) / 2))
     ifelse(numeric, as.integer(round(max(1, tab))), NA_integer_)
   })
-  matrix(unlist(tabs), ncol = length(columns))
+  matrix(unlist(tabs), ncol = length(body))
 }
 
 #' Set Letter page dimensions and return the usable width in twips.
@@ -290,7 +300,7 @@
 as_rtf <- function(x, file = NULL,
                    orientation = c("landscape", "portrait"),
                    font_size = 9, col_widths = NULL, decimal = TRUE,
-                   footnotes = c("page", "table")) {
+                   footnotes = c("page", "table"), repeat_keys = FALSE) {
   orientation <- match.arg(orientation)
   placement <- match.arg(footnotes)
   if (!is.numeric(font_size) || length(font_size) != 1L ||
@@ -306,17 +316,29 @@ as_rtf <- function(x, file = NULL,
   if (!isTRUE(decimal) && !isFALSE(decimal)) {
     stop("`decimal` must be TRUE or FALSE.", call. = FALSE)
   }
+  .tlg_flag(repeat_keys, "repeat_keys")
   display <- .tlg_display(x)
   body <- display$body
+  if (repeat_keys) {
+    if (!.tlg_is_listing(x)) {
+      stop("`repeat_keys = TRUE` requires a listing.", call. = FALSE)
+    }
+    keys <- x@state[["keys"]]
+    if (is.null(keys)) {
+      stop("This listing does not retain grouping values; rebuild it with `tbl_listing()` before using `repeat_keys = TRUE`.",
+        call. = FALSE)
+    }
+    if (length(keys)) body[names(keys)] <- keys
+  }
   columns <- names(body)
   if (!length(columns)) {
     stop("`x` must have at least one display column.", call. = FALSE)
   }
   row_type <- display$row_type
+  stub <- display$stub
   # An empty table shows one "No data" row.
   if (!nrow(body)) {
-    body[1L, ] <- ""
-    body$label <- .tlg_no_data
+    body <- .tlg_empty_body(body, stub)
     row_type <- "term"
   }
   n <- nrow(body)
@@ -324,7 +346,8 @@ as_rtf <- function(x, file = NULL,
   page <- .rtf_page(orientation == "landscape")
   nested <- row_type %in% c("level", "missing")
   ends <- .rtf_positions(col_widths,
-    .rtf_shares(body, display$headers, nested), page$usable)
+    .rtf_shares(body, display$headers, nested, stub),
+    length(columns), page$usable, is.null(stub))
   align <- display$alignments
   spanners <- display$spanners
   footnotes <- display$footnotes
@@ -335,17 +358,21 @@ as_rtf <- function(x, file = NULL,
     top = !length(spanners), bottom = TRUE, bold = TRUE,
     header = TRUE, keep_next = TRUE
   )
-  is_label <- columns == "label"
+  is_label <- columns %in% stub
   # Chain each variable's label to its level and missing rows, any heading
   # to a more indented next row (system organ class to preferred term, a
   # term to its grade rows, a stratum heading to its block), and the last
   # block to footnotes after the table, but never one block to the next.
-  variable <- x@table_body$variable
-  same_variable <- if (length(variable)) variable[-1L] == variable[-n]
-  depth <- .rtf_depth(body$label, nested)
+  variable <- display$variable
+  same_variable <- if (is.null(stub)) rep(FALSE, n - 1L) else
+    variable[-1L] == variable[-n]
+  depth <- .rtf_depth(if (!is.null(stub)) body[[stub]], nested)
   deeper <- depth[-1L] > depth[-n]
   keep_next <- c((nested[-1L] & same_variable) | deeper, in_table)
-  tabs <- if (decimal) .rtf_decimal_tabs(body, columns, ends, font_size)
+  eligible <- if (is.null(stub)) align == "r" else !is_label
+  tabs <- if (decimal) {
+    .rtf_decimal_tabs(body, eligible, ends, font_size, is.null(stub))
+  }
   rows <- vapply(seq_len(n), function(i) {
     .rtf_row(lapply(body, `[[`, i), ends, align, font,
       bottom = i == n,

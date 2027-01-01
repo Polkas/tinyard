@@ -266,6 +266,49 @@ exposure <- tbl_summary(exposure_ard,
 exposure
 ```
 
+## Count the population, missing responses, and flags
+
+These helpers count input records, so start from one record per subject
+when reporting subject counts. Here, missingness uses all records per arm;
+the flag percentage uses only records with a non-missing flag. An arm
+without a `"Y"` still has a zero count.
+
+```{r}
+flags <- data.frame(arm = c("A", "A", "B"), response = c("Y", NA, "N"))
+ard_total_n(flags, by = "arm")
+ard_missing(flags, by = "arm", variables = "response")
+
+flag_ard <- ard_tabulate_value(flags,
+  by = "arm", variables = "response", value = "Y", missing = TRUE
+)
+tbl_from_ard(flag_ard, by = "arm", rows = data.frame(
+  variable = "response", context = c("Y", "variable"),
+  label = c("Responded", "Missing response"),
+  template = c("{n} / {N} ({p}%)", "{n_miss} / {N_obs} ({p_miss}%)")
+))$table_body
+```
+
+Use `ard_categorical(..., missing = TRUE)` to add variable-level missingness
+to a categorical ARD without changing how existing levels are counted.
+
+## Choose display rounding
+
+The default retains the existing clinical display rounding. Set
+`tinyard.round_type` to `"round5"` for decimal ties away from zero, with
+better preservation of large values, or to `"even"` for base R's `round()`
+on the stored binary value. This changes formatted cells, not the ARD.
+
+```{r}
+round5(c(2.25, -2.25), digits = 1)
+
+local({
+  old <- options(tinyard.round_type = "round5")
+  on.exit(options(old))
+  ard <- ard_summary(data.frame(score = 2.25))
+  tbl_summary(ard, statistic = list(score = "{mean}"))$table_body
+})
+```
+
 ## Save tables and ARD
 
 The HTML example adds the teal header used in the README before saving.

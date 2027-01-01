@@ -5,7 +5,7 @@
 \alias{tbl_lab_shift}
 \title{Display adverse event and laboratory shift tables}
 \usage{
-tbl_ae(ard, difference = NULL, difference_digits = NULL)
+tbl_ae(ard, difference = NULL, difference_digits = NULL, min_pct = NULL)
 
 tbl_lab_shift(ard)
 }
@@ -24,6 +24,11 @@ error.}
 nonnegative whole number, or a vector named by \code{estimate}, \code{conf.low},
 and \code{conf.high}. Defaults to one decimal place; for example,
 \code{difference_digits = 4} shows four. \code{tbl_ae()} shows no p-values.}
+
+\item{min_pct}{For \code{tbl_ae()}, the minimum unrounded incidence percentage
+(one number from 0 to 100, inclusive) in any treatment group with a
+positive population denominator. The default \code{NULL} does not filter.
+A numeric threshold requires treatment groups, not a pooled-only ARD.}
 }
 \value{
 A \code{\linkS4class{tinyard}} object. Its \code{ard} holds the
@@ -52,6 +57,16 @@ an indented \code{"Baseline -> Post-baseline"} for shifts; change it with
 \code{modify_header(label = )}. Row order, row labels, group order and group \code{N} all come
 from the design rows of \code{ard}, so a saved ARD (for example with
 \code{\link[=saveRDS]{saveRDS()}} or as CSV) rebuilds the same table.
+Older stratified AE results that lack a shared set of groups across
+strata may not stack; regenerate them with \code{ard_ae()} to retain the
+full population's groups in each stratum.
+
+\code{tbl_ae(min_pct = )} selects preferred terms from the stored percentages
+separately within each stratum, keeping their class rows and the
+any-event row, with the grade rows for each retained row. It preserves
+the stored order and values, including treatment differences. The table
+contains only displayed results, but the input ARD is unchanged. A
+display threshold cannot recover terms removed by \code{ard_ae(min_pct = )}.
 
 Treatment differences appear as one column per non-reference group,
 headed \code{"Difference (95\% CI)"} above \code{"<group> vs <reference>"}, with
@@ -70,6 +85,9 @@ ae_ard <- ard_ae(adae, saf,
 )
 ae <- tbl_ae(ae_ard)
 head(ae$table_body)
+# Display terms with at least 25\% incidence in any treatment group
+frequent <- tbl_ae(ae_ard, min_pct = 25)
+c(all_rows = nrow(ae$table_body), filtered_rows = nrow(frequent$table_body))
 # QC: headache subjects, deduplicated in base R
 ids <- unique(adae$USUBJID[adae$AEDECOD == "HEADACHE"])
 n <- subset(ae_ard, stat_name == "n" &

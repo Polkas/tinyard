@@ -16,16 +16,17 @@ methods::setMethod("show", "tinyard", function(object) {
   body <- display$body
   columns <- names(body)
   row_type <- display$row_type
+  stub <- display$stub
   if (!nrow(body)) {
-    body[1L, ] <- ""
-    body$label <- .tlg_no_data
+    body <- .tlg_empty_body(body, stub)
     row_type <- "term"
   }
   lines <- function(text) strsplit(gsub("\r\n?", "\n", text), "\n")
   nested <- row_type %in% c("level", "missing")
-  cells <- lapply(body, function(column) gsub("\r\n?|\n", " ", column))
-  if ("label" %in% columns) {
-    cells$label <- paste0(ifelse(nested, "  ", ""), cells$label)
+  cell_breaks <- if (is.null(stub)) "\r\n?|[\n\t]" else "\r\n?|\n"
+  cells <- lapply(body, function(column) gsub(cell_breaks, " ", column))
+  if (!is.null(stub)) {
+    cells[[stub]] <- paste0(ifelse(nested, "  ", ""), cells[[stub]])
   }
   headers <- lines(unname(display$headers))
   depth <- max(1L, lengths(headers))

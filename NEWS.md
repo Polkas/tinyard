@@ -1,5 +1,27 @@
 # tinyard 0.5.3.9000
 
+* `round5()` rounds decimal ties away from zero. The new `tinyard.round_type`
+  option controls display rounding without changing the default or stored ARD.
+* Add `ard_total_n()`, `ard_missing()`, and `ard_tabulate_value()` for
+  population counts, missingness (`n_miss`, `p_miss`, `n_nonmiss`,
+  `p_nonmiss`, `N_obs`), and selected-value counts and percentages.
+  Selected-value summaries accept externally supplied denominators.
+  `ard_categorical(missing = TRUE)` adds variable-level missingness.
+* Add `ard_stack()` to combine a list of computed ARDs and `ard_strata()` to
+  rerun an analysis within strata, optionally adding pooled results.
+* `ard_ae()` and `tbl_ae()` accept `min_pct` to filter preferred terms by
+  unrounded incidence in any treatment arm. `tbl_ae()` leaves its input
+  ARD unchanged.
+* Stratified `ard_ae()` retains the full population's treatment groups in
+  every stratum, including character-coded groups with no subjects there.
+* `tbl_listing()` formats raw-data listings and has an empty `$ard`. Apply the
+  existing decoration verbs and export to RTF, tinytable, or flextable.
+  `group_by` key columns move to the left and suppress
+  repeated values; `sort = TRUE` sorts by them, headers default to column
+  `label` attributes, and `na_str` sets the missing-value text.
+  `digits` formats selected numeric columns and respects an explicitly
+  selected rounding option. RTF listings use content-based default column
+  widths; `repeat_keys = TRUE` shows keys on every row.
 * New option `tinyard.missing` sets the text displayed for missing (not estimable) results in every table builder and output format; the default remains `"NE"`.
 * The clinical table gallery adds examples with unused factor levels, missing values, an empty treatment group, and a laboratory shift table with no eligible records.
 * Stratified tables such as `tbl_ae()` no longer fail when the ARD is subset to some strata, for example to show one country; the table gallery has an example.

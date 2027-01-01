@@ -32,11 +32,13 @@ display data and metadata. Create objects from an ARD with the matching
 \code{tbl_*()} function, such as \code{\link{tbl_summary}} for
 \code{\link{ard_summary}} or \code{\link{tbl_ae}} for
 \code{\link{ard_ae}}, or with \code{\link{tbl_from_ard}} for custom
-layouts. Combine them with \code{\link{tbl_stack}}.
+layouts. Combine result tables with \code{\link{tbl_stack}}. Raw-data
+displays from \code{\link{tbl_listing}} use the same renderers and
+decoration verbs but have no ARD.
 }
 \details{
-Each display row must refer to a variable in the ARD unless it
-  is a heading (a \code{label} row with no nonempty cells outside
+In result tables, each display row must refer to a variable in the
+  ARD unless it is a heading (a \code{label} row with no nonempty cells outside
   \code{label}). Tables built by tinyard also record which ARD results
   each displayed cell shows; every nonempty result cell must map to
   results kept in \code{ard}. Summary tables also validate the variable
@@ -47,12 +49,14 @@ Each display row must refer to a variable in the ARD unless it
 \describe{
 \item{\code{ard}}{A flat analysis results data frame with numeric
 \code{stat_value} entries. Result keys include all numbered group and
-stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.}
+stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.
+An empty data frame for a listing.}
 
 \item{\code{table_body}}{A display data frame with \code{variable},
 \code{row_type} (\code{label}, \code{level}, \code{missing}, or
 \code{term}),
-\code{label}, and one formatted character column per display column.}
+\code{label}, and one formatted character column per display column.
+Listings contain only the formatted display columns.}
 
 \item{\code{meta}}{Display metadata: \code{headers}, \code{alignments},
 \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns} (the

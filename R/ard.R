@@ -141,7 +141,7 @@
 #' Returns the updated frames, the joint column name as `by`, and the
 #' `components` (NULL for a single column) for ARD conversion.
 #' @noRd
-.ard_joint_by <- function(frames, by) {
+.ard_joint_by <- function(frames, by, shared = NULL) {
   if (is.null(by) || length(by) == 1L) {
     return(list(frames = frames, by = by, components = NULL))
   }
@@ -195,10 +195,15 @@
     grid <- grid[do.call(order, c(as.list(as.data.frame(grid)),
       list(method = "radix"))), , drop = FALSE]
   }
-  values <- vapply(seq_along(by), function(k) levels[[k]][grid[, k]],
-    character(nrow(grid)))
-  values <- matrix(values, nrow(grid))
-  labels <- .ard_joint_levels(as.data.frame(values))
+  if (!is.null(shared) && identical(shared$by, by)) {
+    values <- shared$values
+    labels <- shared$levels
+  } else {
+    values <- vapply(seq_along(by), function(k) levels[[k]][grid[, k]],
+      character(nrow(grid)))
+    values <- matrix(values, nrow(grid))
+    labels <- .ard_joint_levels(as.data.frame(values))
+  }
   joint <- function(frame) {
     x <- lapply(by, function(b) as.character(.ard_column(frame, b, "by")))
     text <- .ard_joint_levels(as.data.frame(x, optional = TRUE))
@@ -481,13 +486,32 @@
   if (anyNA(at) || unmatched) {
     .ard_stop(
       paste(
-        "`denominators` keys must exactly match categorical cells",
+        "`denominators` keys must exactly match the analysis cells",
         "(%d missing and %d unmatched)."
       ),
       sum(is.na(at)), unmatched
     )
   }
   N[at]
+}
+
+.ard_supplied_N <- function(denominators, groups, info, variables, joint, by) {
+  if (is.null(denominators)) return(NULL)
+  cells <- .ard_category_cells(groups, info, variables)
+  cells <- .ard_strata_to_wire(cells, joint, length(by), info)
+  .ard_match_denominators(denominators, cells)
+}
+
+.ard_check_denominator_min <- function(N, observed, variable) {
+  if (any(N < observed)) {
+    .ard_stop(
+      paste(
+        "`denominators$N` cannot be smaller than the observed",
+        "eligible record count for variable `%s` in one cell."
+      ),
+      variable
+    )
+  }
 }
 
 #' Compute one unnamed quantile, or NA when no values are observed.
@@ -645,13 +669,13 @@
   invisible(conf.level)
 }
 
-#' Compute numeric clinical analysis results
+#' Compute continuous and categorical analysis results
 #'
-#' Create flat analysis results data for continuous variables, categorical
-#' variables, adverse event incidence, and laboratory category shifts.
+#' Create flat analysis results data for continuous and categorical
+#' variables. Use \code{\link{ard_ae}()} and
+#' \code{\link{ard_lab_shift}()} for subject-level safety summaries.
 #'
-#' @param data A data frame of observations, adverse events, or laboratory
-#'   records, depending on the analysis.
+#' @param data A data frame of observations, one row per record.
 #' @param by Optional character vector naming one or more treatment or
 #'   grouping columns. With multiple columns, each observed combination
 #'   defines one joint group (for example, treatment by sex). Factor and
@@ -703,68 +727,19 @@
 #'   cannot be smaller than their total. Missing response records belong in
 #'   this denominator only when \code{include_na = TRUE}. Zero is valid and
 #'   produces a missing percentage when the numerator is also zero.
-#' @param subject Name of the subject identifier column.
-#' @param soc,pt Names of the system organ class and preferred term columns.
-#' @param population A safety population data frame containing the subject
-#'   identifier and, when \code{by} is supplied, every grouping column.
-#'   All record subjects must be in \code{population}. Subject IDs and
-#'   population grouping assignments cannot be missing, and each subject
-#'   must have an unambiguous assignment. If grouping columns are also in
-#'   \code{data}, all must be present, non-missing and agree with
-#'   \code{population}.
-#' @param parameter Name of the laboratory parameter column.
-#' @param baseline,post_baseline Names of the baseline and post-baseline
-#'   columns: numeric results when \code{breaks} is supplied, otherwise
-#'   categories such as ADaM \code{BNRIND} and \code{ANRIND}.
-#' @param breaks Strictly increasing numeric endpoints defining right-closed
-#'   laboratory intervals. The lowest endpoint is included. All observed
-#'   values must be finite and within the endpoints. With the default
-#'   \code{NULL}, the columns already hold \code{categories}; blank
-#'   strings are missing.
-#' @param categories Ordered character labels, one for each interval defined
-#'   by \code{breaks} (required with \code{breaks}), or the categories in
-#'   order when \code{breaks} is \code{NULL}. Without \code{breaks} it
-#'   defaults to the factor levels of \code{baseline} then
-#'   \code{post_baseline} (their union, in level order, including unused
-#'   levels), followed by any other observed non-blank values sorted in the
-#'   C locale; for character columns this is simply the sorted observed
-#'   values. Supply it explicitly to fix the clinical order, such as
-#'   \code{c("LOW", "NORMAL", "HIGH")}. \code{"min"} and \code{"max"} rules
-#'   pick the first and last category in this order.
-#' @param sort Order of adverse event rows. \code{"levels"} uses factor
-#'   level order, otherwise sorted values in the C locale.
-#'   \code{"frequency"} orders system organ classes, and preferred terms
-#'   within each, by descending subject count summed over groups; ties keep
-#'   the \code{"levels"} order. Sorting never changes a result or its key.
-#' @param grade Optional name of an adverse event grade or severity column.
-#'   Its levels are ordered by factor level order, otherwise ascending
-#'   (numbers numerically). See Details.
-#' @param post_rule Rule for selecting among distinct observed post-baseline
-#'   results for the same subject and parameter: \code{"first"} or
-#'   \code{"last"} in input order, \code{"min"}, \code{"max"}, or a function
-#'   that takes the non-missing values in input order and returns one of those
-#'   values. The default \code{NULL} rejects distinct observed results.
-#' @param difference For \code{ard_ae()}, whether to add treatment
-#'   differences in subject incidence for every row, comparing each group
-#'   with \code{reference}. Requires \code{by} with at least two groups.
-#'   With several \code{by} columns, \code{reference} must be supplied as
-#'   one level per \code{by} column, in that order.
-#' @param reference For \code{ard_ae()} with \code{difference = TRUE}, the
-#'   reference treatment group; defaults to the first group when \code{by}
-#'   has one column. For several \code{by} columns, supply a character
-#'   vector such as \code{c("Placebo", "F")}; if named, names must match
-#'   \code{by} in order.
+#' @param missing For \code{ard_categorical()}, whether to also report
+#'   variable-level \code{n_miss}, \code{p_miss}, \code{n_nonmiss},
+#'   \code{p_nonmiss}, and \code{N_obs} as in
+#'   \code{\link{ard_missing}()}. These use all eligible input records in
+#'   the group and stratum, and are independent of \code{denom} and any
+#'   supplied \code{denominators}. This does not change \code{include_na}:
+#'   if both options are true, the missing response is also shown as a
+#'   category using the requested categorical denominator rule.
 #' @param conf.level Confidence level, strictly between 0 and 1 (default
 #'   0.95). For \code{ard_continuous()}, the level of the two-sided t
 #'   interval for the mean (\code{mean_ci_low}, \code{mean_ci_high}). For
 #'   \code{ard_ae()} with \code{difference = TRUE}, the level of the
 #'   difference intervals.
-#' @param method For \code{ard_ae()} with \code{difference = TRUE}, the
-#'   interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
-#'   interval from two Wilson score intervals) or \code{"wald"} (unpooled
-#'   Wald interval). The Wald interval has zero width when both arms have
-#'   0\% (or both 100\%) incidence, which is common for sparse adverse
-#'   event rows; request it explicitly only when a plan specifies it.
 #' @details Continuous results include the group size (\code{N}), observed count
 #' (\code{n}), missing count (\code{n_miss}), and missing percentage
 #' (\code{p_miss}, using all group records), as well as mean, standard
@@ -802,74 +777,9 @@
 #' the grouping column are retained as empty groups; absent character group
 #' values do not create groups.
 #'
-#' Levels of factors keep their order. Other grouping, category, system
-#' organ class, preferred term, and parameter values are sorted (numbers
-#' numerically, text in the C locale), so results do not depend on record
-#' order or on the session locale.
-#'
-#' Supply adverse event records already restricted to treatment-emergent
-#' events. The first row counts subjects with any record. Each system organ
-#' class then counts subjects at most once, followed by its preferred terms,
-#' each counted at most once within that class. Every level of a factor
-#' system organ class gives a row; a preferred term row exists only for an
-#' observed class and term pair, and is retained across groups. A record
-#' with a missing class counts only toward the any-event row. A record with
-#' a class but a missing term counts toward its class and toward a
-#' missing-term row, placed last within that class (also with
-#' \code{sort = "frequency"}). That row counts subjects with any record in
-#' the class whose term is missing, whether or not they also have named
-#' terms there, so a subject counted in a class row is counted in at least
-#' one of its term rows. It is labelled \code{"(Missing)"}, suffixed with
-#' \code{" [NA]"} if that is a term, and its context encodes the missing
-#' term as \code{-} (for example \code{"ae:pt:4:Skin-"}). Its \code{pt}
-#' value is missing; no literal term is merged with it.
-#'
-#' With \code{grade}, every any-event, class, and term row is followed by one
-#' row per grade level, plus a missing-grade row (labelled
-#' \code{"(Missing)"}, suffixed with \code{" [NA]"} if that is a grade
-#' level) if any grade is missing. Each subject counted in a
-#' term row is counted in exactly one of its grade rows: the highest grade
-#' among the subject's records for that term, where a missing grade ranks
-#' below every observed grade. Grade rows have \code{variable} equal to
-#' \code{grade}, \code{variable_label} \code{"Maximum grade"}, and the same
-#' population \code{N}, so they sum to their term row. Term results are the
-#' same with or without \code{grade}.
-#'
-#' Laboratory shift analyses count subjects by baseline-to-post-baseline
-#' category transition within a parameter and group. Conflicting observed
-#' baseline values for the same subject and parameter are rejected. Missing
-#' baseline and post-baseline results are classified separately; a subject
-#' without records for a represented parameter contributes to the transition
-#' from missing to missing.
-#'
-#' For adverse event and laboratory shift analyses, \code{N} counts unique
-#' subjects in the safety population for the group (\code{stat_label}
-#' \code{"Population N"}), not just subjects with records. The population
-#' defines the groups, so a group with population subjects but no event
-#' records has zero incidence, not a missing percentage.
-#'
-#' With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
-#' \eqn{100(p_1 - p_0)} in percentage points for every row, from the same
-#' counts and population denominators. The group levels identify the
-#' comparison group (not the reference). These rows have \code{context}
-#' \code{"difference:<row context>"}, and \code{stat_name}
-#' \code{estimate}, \code{conf.low}, \code{conf.high}, and
-#' \code{conf.level}; the \code{stat_label} of \code{estimate} names the
-#' method. A comparison with an empty group is not estimable (\code{NA}).
-#'
-#' \code{ard_ae()} and \code{ard_lab_shift()} also return design rows that
-#' let \code{\link{tbl_ae}()} and \code{\link{tbl_lab_shift}()} rebuild the
-#' table from the ARD alone. Group rows have \code{variable}
-#' \code{"design"} and \code{context} \code{"design:group"}, with the
-#' display \code{order}, safety population \code{N} and, with
-#' differences, a \code{reference} flag for each group. Display-order rows
-#' have \code{stat_name} \code{"order"}, missing group selectors, the
-#' \code{variable} and \code{context} of each table
-#' row, and the row label in \code{stat_label}. A laboratory shift with no
-#' parameters keeps one order row for the parameter column with
-#' \code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
-#' those with \code{variable} \code{"design"} or \code{stat_name}
-#' \code{"order"}.
+#' Levels of factors keep their order. Other grouping and category values
+#' are sorted (numbers numerically, text in the C locale), so results do
+#' not depend on record order or on the session locale.
 #' @section Result key and row order:
 #' A result is identified by all group and stratum pairs,
 #' \code{variable}, \code{context},
@@ -910,25 +820,6 @@
 #' deviation from one value) is \code{NA}. Combine ARDs from several
 #' producers with \code{\link{bind_ard}()} and save them losslessly with
 #' \code{\link{write_ard_csv}()}.
-#' @section Safety result contexts:
-#' Safety contexts are deterministic and independent of record order. Each
-#' component is written as its UTF-8 byte length, a colon, and its text; a
-#' missing component is written as \code{-}. Components are concatenated
-#' after a prefix:
-#' \tabular{ll}{
-#'   \code{ae:any} \tab any adverse event \cr
-#'   \code{ae:soc:}\emph{soc} \tab system organ class \cr
-#'   \code{ae:pt:}\emph{soc pt} \tab preferred term within its class \cr
-#'   \emph{term}\code{:grade:}\emph{grade} \tab maximum grade within a
-#'     term context \cr
-#'   \code{shift:}\emph{parameter baseline post} \tab lab transition
-#' }
-#' For example, \code{"ae:pt:4:Skin4:Rash"} is Rash within Skin,
-#' \code{"ae:pt:4:Skin4:Rash:grade:1:3"} is maximum grade 3 for that term,
-#' and
-#' \code{"shift:3:ALT6:Normal-"} is ALT from Normal to missing. The encoding
-#' is unambiguous, so a context can be decoded without the display table,
-#' and a missing category is distinct from any literal label.
 #' @section Scope and interoperability:
 #' \pkg{tinyard} implements a focused set of clinical summaries. Every
 #' producer except \code{ard_model()} accepts one or more optional grouping
@@ -955,50 +846,14 @@
 #' Percentages are on a 0 to 100 scale and undefined percentages with zero
 #' denominators are \code{NA}. An analysis with no results has zero rows and
 #' the same columns.
-#' @seealso \code{\link{tbl_summary}}, \code{\link{tbl_ae}},
-#'   \code{\link{tbl_lab_shift}}
+#' @seealso \code{\link{tbl_summary}}, \code{\link{ard_ae}},
+#'   \code{\link{ard_lab_shift}}, \code{\link{ard_total_n}}
 #' @examples
 #' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
 #' key <- c("group1_level", "context", "stat_name", "stat_value")
 #'
 #' head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
 #' head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
-#'
-#' # Safety N counts ADSL subjects, including those without ADAE records
-#' ae <- ard_ae(adae, saf,
-#'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-#'   pt = "AEDECOD"
-#' )
-#' any_ae <- subset(ae, context == "ae:any" & !is.na(group1_level))
-#' any_ae[key]
-#' # QC: any-event n against independently deduplicated subjects
-#' ids <- unique(adae$USUBJID)
-#' stopifnot(any_ae$stat_value[any_ae$stat_name == "n"] ==
-#'   table(saf$TRT01A[saf$USUBJID %in% ids]))
-#' tbl_ae(ae)
-#'
-#' # Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
-#' lb <- adlb[adlb$AVISITN > 0, ]
-#' shift <- ard_lab_shift(lb, saf,
-#'   by = "TRT01A", subject = "USUBJID",
-#'   parameter = "PARAMCD", baseline = "BNRIND",
-#'   post_baseline = "ANRIND",
-#'   categories = c("LOW", "NORMAL", "HIGH"),
-#'   post_rule = "max"
-#' )
-#' subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH" &
-#'   stat_name != "order")[key]
-#' tbl_lab_shift(shift)
-#'
-#' # Numeric mode: categorize BASE and AVAL with right-closed breaks
-#' uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
-#'   by = "TRT01A",
-#'   subject = "USUBJID", parameter = "PARAMCD",
-#'   baseline = "BASE", post_baseline = "AVAL",
-#'   breaks = c(-Inf, 34, Inf),
-#'   categories = c("<= ULN", "> ULN"), post_rule = "max"
-#' )
-#' unique(uln$context[uln$stat_name == "n"])
 #'
 #' # Denominator edge cases: for A/Yes, n is 1; N is 2 by column,
 #' # 3 by row, and 4 overall
@@ -1087,8 +942,10 @@ ard_continuous <- function(data, by = NULL, strata = NULL, variables,
 #' @export
 ard_categorical <- function(data, by = NULL, strata = NULL, variables,
                             denom = c("column", "row", "all"),
-                            include_na = FALSE, denominators = NULL) {
+                            include_na = FALSE, denominators = NULL,
+                            missing = FALSE) {
   variables <- .ard_variables(data, variables)
+  .tlg_flag(missing, "missing")
   denom <- match.arg(denom)
   if (!is.null(denominators) && denom != "column") {
     .ard_stop("`denom` must be \"column\" when `denominators` are supplied.")
@@ -1096,15 +953,15 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
   joint <- .ard_joint_by(list(data = data), by)
   groups <- .ard_group_info(joint$frames$data, joint$by)
   strata_info <- .ard_strata_tuples(data, strata, by, groups)
-  supplied_N <- NULL
-  if (!is.null(denominators)) {
-    cells <- .ard_category_cells(groups, strata_info, variables)
-    cells <- .ard_strata_to_wire(cells, joint, length(by), strata_info)
-    supplied_N <- .ard_match_denominators(denominators, cells)
-  }
+  supplied_N <- .ard_supplied_N(denominators, groups, strata_info, variables, joint, by)
   out <- .ard_categorical(data, by, variables, denom, include_na,
     joint = joint, groups = groups, strata_info = strata_info,
     supplied_N = supplied_N)
+  if (missing) {
+    layout <- .ard_count_layout(data, by, strata,
+      joint = joint, groups = groups, info = strata_info)
+    out <- rbind(out, .ard_variable_missing(data, variables, layout))
+  }
   out <- .ard_strata_to_wire(out, joint, length(by), strata_info)
   if (!nrow(out)) return(.ard_wire_schema(length(by), length(strata)))
   .ard_wire_strata_order(out)
@@ -1161,16 +1018,7 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
         first <- (match(variable, variables) - 1L) * n_cells_per_variable +
           (s - 1L) * n_groups + 1L
         cell_N <- supplied_N[first + seq_len(n_groups) - 1L]
-        observed <- rowSums(counts)
-        if (any(cell_N < observed)) {
-          .ard_stop(
-            paste(
-              "`denominators$N` cannot be smaller than the observed",
-              "eligible record count for variable `%s` in one cell."
-            ),
-            variable
-          )
-        }
+        .ard_check_denominator_min(cell_N, rowSums(counts), variable)
         denominator <- rep(cell_N, times = n_levels)
       }
       .ard_count_rows(
@@ -1349,12 +1197,28 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
   )
 }
 
+#' Validate an optional AE incidence threshold without coercing its value.
+#' @noRd
+.ard_ae_check_min_pct <- function(min_pct) {
+  if (!is.null(min_pct) &&
+    (!.tlg_numeric_vector(min_pct) || length(min_pct) != 1L ||
+      !is.finite(min_pct) || min_pct < 0 || min_pct > 100)) {
+    .ard_stop("`min_pct` must be NULL or one finite number from 0 to 100.")
+  }
+}
+
+#' Flag term columns with qualifying incidence in any eligible arm row.
+#' @noRd
+.ard_ae_qualifies <- function(pct, min_pct) {
+  colSums(pct >= min_pct, na.rm = TRUE) > 0L
+}
+
 # With `grade`, each subject also counts once per term under the highest
 # grade among its records; a missing grade ranks below every observed one.
 #' Build subject-level event incidence and hierarchical display rows.
 #' @noRd
 .ard_ae <- function(data, by, subject, soc, pt, population, sort,
-                    grade = NULL) {
+                    grade = NULL, min_pct = NULL) {
   safety <- .ard_safety(data, population, by, subject)
   soc_x <- .ard_column(data, soc, "soc")
   pt_x <- .ard_column(data, pt, "pt")
@@ -1413,6 +1277,16 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
     c(numeric(n_soc), weight(pt_counts)),
     c(integer(n_soc), path_pt)
   )
+  if (!is.null(min_pct)) {
+    # Use the same precision and denominators as the stored ARD. Empty arms
+    # yield NA and cannot qualify a term, even at a threshold of zero.
+    n <- safety$group$n
+    pct <- pt_counts
+    pct[] <- .ard_pct(pt_counts, rep.int(n, n_path))
+    keep_pt <- .ard_ae_qualifies(pct, min_pct)
+    keep <- c(seq_len(n_soc) %in% path_soc[keep_pt], keep_pt)
+    ord <- ord[keep[ord]]
+  }
   soc_context <- sprintf("ae:soc:%s", .ard_key_part(soc_levels))
   is_pt <- rep(c(FALSE, TRUE), c(n_soc, n_path))
   none <- rep(NA_character_, n_soc)
@@ -1470,13 +1344,244 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
   .ard_incidence(rows, labels, counts, safety)
 }
 
-#' @rdname ard
+#' Compute adverse event and laboratory shift results
+#'
+#' Create flat analysis results data for subject-level adverse event
+#' incidence and laboratory category shifts, with safety population
+#' denominators.
+#'
+#' @param data A data frame of adverse event or laboratory records.
+#' @inheritParams ard_continuous
+#' @param subject Name of the subject identifier column.
+#' @param soc,pt Names of the system organ class and preferred term columns.
+#' @param population A safety population data frame containing the subject
+#'   identifier and, when \code{by} is supplied, every grouping column.
+#'   All record subjects must be in \code{population}. Subject IDs and
+#'   population grouping assignments cannot be missing, and each subject
+#'   must have an unambiguous assignment. If grouping columns are also in
+#'   \code{data}, all must be present, non-missing and agree with
+#'   \code{population}.
+#' @param parameter Name of the laboratory parameter column.
+#' @param baseline,post_baseline Names of the baseline and post-baseline
+#'   columns: numeric results when \code{breaks} is supplied, otherwise
+#'   categories such as ADaM \code{BNRIND} and \code{ANRIND}.
+#' @param breaks Strictly increasing numeric endpoints defining right-closed
+#'   laboratory intervals. The lowest endpoint is included. All observed
+#'   values must be finite and within the endpoints. With the default
+#'   \code{NULL}, the columns already hold \code{categories}; blank
+#'   strings are missing.
+#' @param categories Ordered character labels, one for each interval defined
+#'   by \code{breaks} (required with \code{breaks}), or the categories in
+#'   order when \code{breaks} is \code{NULL}. Without \code{breaks} it
+#'   defaults to the factor levels of \code{baseline} then
+#'   \code{post_baseline} (their union, in level order, including unused
+#'   levels), followed by any other observed non-blank values sorted in the
+#'   C locale; for character columns this is simply the sorted observed
+#'   values. Supply it explicitly to fix the clinical order, such as
+#'   \code{c("LOW", "NORMAL", "HIGH")}. \code{"min"} and \code{"max"} rules
+#'   pick the first and last category in this order.
+#' @param sort Order of adverse event rows. \code{"levels"} uses factor
+#'   level order, otherwise sorted values in the C locale.
+#'   \code{"frequency"} orders system organ classes, and preferred terms
+#'   within each, by descending subject count summed over groups; ties keep
+#'   the \code{"levels"} order. Sorting never changes a result or its key.
+#' @param min_pct For \code{ard_ae()}, the minimum unrounded incidence
+#'   percentage (one number from 0 to 100, inclusive) in at least one
+#'   treatment group with a positive population denominator. The default
+#'   \code{NULL} does not filter; a numeric threshold requires \code{by}
+#'   and is applied separately within each stratum. For an empty population,
+#'   declare the treatment groups as factor levels. Combine with
+#'   \code{sort = "frequency"} for frequency ordering.
+#' @param grade Optional name of an adverse event grade or severity column.
+#'   Its levels are ordered by factor level order, otherwise ascending
+#'   (numbers numerically). See Details.
+#' @param post_rule Rule for selecting among distinct observed post-baseline
+#'   results for the same subject and parameter: \code{"first"} or
+#'   \code{"last"} in input order, \code{"min"}, \code{"max"}, or a function
+#'   that takes the non-missing values in input order and returns one of those
+#'   values. The default \code{NULL} rejects distinct observed results.
+#' @param difference For \code{ard_ae()}, whether to add treatment
+#'   differences in subject incidence for every row, comparing each group
+#'   with \code{reference}. Requires \code{by} with at least two groups.
+#'   With several \code{by} columns, \code{reference} must be supplied as
+#'   one level per \code{by} column, in that order.
+#' @param reference For \code{ard_ae()} with \code{difference = TRUE}, the
+#'   reference treatment group; defaults to the first group when \code{by}
+#'   has one column. For several \code{by} columns, supply a character
+#'   vector such as \code{c("Placebo", "F")}; if named, names must match
+#'   \code{by} in order.
+#' @param method For \code{ard_ae()} with \code{difference = TRUE}, the
+#'   interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
+#'   interval from two Wilson score intervals) or \code{"wald"} (unpooled
+#'   Wald interval). The Wald interval has zero width when both arms have
+#'   0\% (or both 100\%) incidence, which is common for sparse adverse
+#'   event rows; request it explicitly only when a plan specifies it.
+#' @details Supply adverse event records already restricted to treatment-emergent
+#' events. The first row counts subjects with any record. Each system organ
+#' class then counts subjects at most once, followed by its preferred terms,
+#' each counted at most once within that class. Every level of a factor
+#' system organ class gives a row; a preferred term row exists only for an
+#' observed class and term pair, and is retained across groups. A record
+#' with a missing class counts only toward the any-event row. A record with
+#' a class but a missing term counts toward its class and toward a
+#' missing-term row, placed last within that class (also with
+#' \code{sort = "frequency"}). That row counts subjects with any record in
+#' the class whose term is missing, whether or not they also have named
+#' terms there, so a subject counted in a class row is counted in at least
+#' one of its term rows. It is labelled \code{"(Missing)"}, suffixed with
+#' \code{" [NA]"} if that is a term, and its context encodes the missing
+#' term as \code{-} (for example \code{"ae:pt:4:Skin-"}). Its \code{pt}
+#' value is missing; no literal term is merged with it.
+#'
+#' With \code{grade}, every any-event, class, and term row is followed by one
+#' row per grade level, plus a missing-grade row (labelled
+#' \code{"(Missing)"}, suffixed with \code{" [NA]"} if that is a grade
+#' level) if any grade is missing. Each subject counted in a
+#' term row is counted in exactly one of its grade rows: the highest grade
+#' among the subject's records for that term, where a missing grade ranks
+#' below every observed grade. Grade rows have \code{variable} equal to
+#' \code{grade}, \code{variable_label} \code{"Maximum grade"}, and the same
+#' population \code{N}, so they sum to their term row. Term results are the
+#' same with or without \code{grade}.
+#'
+#' Laboratory shift analyses count subjects by baseline-to-post-baseline
+#' category transition within a parameter and group. Conflicting observed
+#' baseline values for the same subject and parameter are rejected. Missing
+#' baseline and post-baseline results are classified separately; a subject
+#' without records for a represented parameter contributes to the transition
+#' from missing to missing.
+#'
+#' For adverse event and laboratory shift analyses, \code{N} counts unique
+#' subjects in the safety population for the group (\code{stat_label}
+#' \code{"Population N"}), not just subjects with records. The population
+#' defines the groups, so a group with population subjects but no event
+#' records has zero incidence, not a missing percentage.
+#' Stratified adverse-event results retain every group defined by the full
+#' population in each stratum. A group absent from a stratum has zero
+#' subjects and a non-estimable incidence percentage there.
+#'
+#' With \code{min_pct} set, the any-event row and its grade rows always
+#' remain. Only qualifying preferred terms (including the missing-term
+#' category) and their system organ classes remain, with their grade rows.
+#' Retained counts, percentages and differences are unchanged; for example,
+#' class incidence still includes subjects whose terms were excluded.
+#' Excluded result and display-order rows are absent from the returned ARD.
+#' Use \code{tbl_ae(ard, min_pct = )} instead to filter only the display
+#' without discarding rows from the input ARD.
+#'
+#' With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
+#' \eqn{100(p_1 - p_0)} in percentage points for every row, from the same
+#' counts and population denominators. The group levels identify the
+#' comparison group (not the reference). These rows have \code{context}
+#' \code{"difference:<row context>"}, and \code{stat_name}
+#' \code{estimate}, \code{conf.low}, \code{conf.high}, and
+#' \code{conf.level}; the \code{stat_label} of \code{estimate} names the
+#' method. A comparison with an empty group is not estimable (\code{NA}).
+#'
+#' \code{ard_ae()} and \code{ard_lab_shift()} also return design rows that
+#' let \code{\link{tbl_ae}()} and \code{\link{tbl_lab_shift}()} rebuild the
+#' table from the ARD alone. Group rows have \code{variable}
+#' \code{"design"} and \code{context} \code{"design:group"}, with the
+#' display \code{order}, safety population \code{N} and, with
+#' differences, a \code{reference} flag for each group. Display-order rows
+#' have \code{stat_name} \code{"order"}, missing group selectors, the
+#' \code{variable} and \code{context} of each table
+#' row, and the row label in \code{stat_label}. A laboratory shift with no
+#' parameters keeps one order row for the parameter column with
+#' \code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
+#' those with \code{variable} \code{"design"} or \code{stat_name}
+#' \code{"order"}.
+#'
+#' Levels of factors keep their order. Other grouping, category, system
+#' organ class, preferred term, and parameter values are sorted (numbers
+#' numerically, text in the C locale), so results do not depend on record
+#' order or on the session locale.
+#'
+#' For the result key, row order, and column types, see
+#' \code{\link{ard_continuous}()}.
+#' @section Safety result contexts:
+#' Safety contexts are deterministic and independent of record order. Each
+#' component is written as its UTF-8 byte length, a colon, and its text; a
+#' missing component is written as \code{-}. Components are concatenated
+#' after a prefix:
+#' \tabular{ll}{
+#'   \code{ae:any} \tab any adverse event \cr
+#'   \code{ae:soc:}\emph{soc} \tab system organ class \cr
+#'   \code{ae:pt:}\emph{soc pt} \tab preferred term within its class \cr
+#'   \emph{term}\code{:grade:}\emph{grade} \tab maximum grade within a
+#'     term context \cr
+#'   \code{shift:}\emph{parameter baseline post} \tab lab transition
+#' }
+#' For example, \code{"ae:pt:4:Skin4:Rash"} is Rash within Skin,
+#' \code{"ae:pt:4:Skin4:Rash:grade:1:3"} is maximum grade 3 for that term,
+#' and
+#' \code{"shift:3:ALT6:Normal-"} is ALT from Normal to missing. The encoding
+#' is unambiguous, so a context can be decoded without the display table,
+#' and a missing category is distinct from any literal label.
+#' @returns A data frame with zero or more \code{group1}/\code{group1_level},
+#' \code{group2}/\code{group2_level}, etc. pairs, then zero or more
+#' \code{strata1}/\code{strata1_level}, etc. pairs, followed by \code{variable},
+#' \code{variable_label}, \code{context}, \code{stat_name},
+#' \code{stat_label}, \code{stat_value}, and \code{fmt_fn}.
+#' \code{stat_value} is numeric; every other column is character.
+#' Percentages are on a 0 to 100 scale and undefined percentages with zero
+#' denominators are \code{NA}. An analysis with no results has zero rows and
+#' the same columns.
+#' @seealso \code{\link{tbl_ae}}, \code{\link{tbl_lab_shift}},
+#'   \code{\link{ard_continuous}}
+#' @examples
+#' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
+#' key <- c("group1_level", "context", "stat_name", "stat_value")
+#'
+#' # Safety N counts ADSL subjects, including those without ADAE records
+#' ae <- ard_ae(adae, saf,
+#'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
+#'   pt = "AEDECOD"
+#' )
+#' any_ae <- subset(ae, context == "ae:any" & !is.na(group1_level))
+#' any_ae[key]
+#' # QC: any-event n against independently deduplicated subjects
+#' ids <- unique(adae$USUBJID)
+#' stopifnot(any_ae$stat_value[any_ae$stat_name == "n"] ==
+#'   table(saf$TRT01A[saf$USUBJID %in% ids]))
+#' tbl_ae(ae)
+#'
+#' # Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
+#' lb <- adlb[adlb$AVISITN > 0, ]
+#' shift <- ard_lab_shift(lb, saf,
+#'   by = "TRT01A", subject = "USUBJID",
+#'   parameter = "PARAMCD", baseline = "BNRIND",
+#'   post_baseline = "ANRIND",
+#'   categories = c("LOW", "NORMAL", "HIGH"),
+#'   post_rule = "max"
+#' )
+#' subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH" &
+#'   stat_name != "order")[key]
+#' tbl_lab_shift(shift)
+#'
+#' # Numeric mode: categorize BASE and AVAL with right-closed breaks
+#' uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
+#'   by = "TRT01A",
+#'   subject = "USUBJID", parameter = "PARAMCD",
+#'   baseline = "BASE", post_baseline = "AVAL",
+#'   breaks = c(-Inf, 34, Inf),
+#'   categories = c("<= ULN", "> ULN"), post_rule = "max"
+#' )
+#' unique(uln$context[uln$stat_name == "n"])
+#' @name ard_safety
+NULL
+
+#' @rdname ard_safety
 #' @export
 ard_ae <- function(data, population, by = NULL, strata = NULL,
                    subject, soc, pt,
                    sort = c("levels", "frequency"), grade = NULL,
                    difference = FALSE, reference = NULL, conf.level = 0.95,
-                   method = c("newcombe", "wald")) {
+                   method = c("newcombe", "wald"), min_pct = NULL) {
+  .ard_ae_check_min_pct(min_pct)
+  if (!is.null(min_pct) && is.null(by)) {
+    .ard_stop("`min_pct` requires `by` to define treatment groups.")
+  }
   .tlg_flag(difference, "difference")
   if (!difference && (!is.null(reference) || !missing(conf.level) ||
     !missing(method))) {
@@ -1493,27 +1598,42 @@ ard_ae <- function(data, population, by = NULL, strata = NULL,
   if (!is.null(strata)) {
     .ard_check_data(data)
     .ard_check_data(population, "population")
+    joint <- .ard_joint_by(list(population = population), by)
+    levels <- if (length(by) == 1L) {
+      .ard_levels(.ard_column(population, by, "by"))
+    }
     return(.ard_safety_stratified(
       data, population, by, by, strata, subject, "ard_ae",
       function(d, p) {
-        args <- list(data = d, population = p, by = by, subject = subject,
-          soc = soc, pt = pt, sort = sort, grade = grade)
-        if (difference) {
-          args <- c(args, list(difference = TRUE, reference = reference,
-            conf.level = conf.level, method = method))
+        if (length(by) == 1L) {
+          p[[by]] <- factor(p[[by]], levels = levels)
         }
-        do.call(ard_ae, args)
+        .ard_ae_build(d, p, by, subject, soc, pt, sort, grade, difference,
+          reference, conf.level, method, min_pct, joint$components)
       }
     ))
   }
-  joint <- .ard_joint_by(list(population = population, data = data), by)
+  .ard_ae_build(data, population, by, subject, soc, pt, sort, grade,
+    difference, reference, conf.level, method, min_pct)
+}
+
+#' Build an unstratified AE result using an optional shared group design.
+#' @noRd
+.ard_ae_build <- function(data, population, by, subject, soc, pt, sort,
+                          grade, difference, reference, conf.level, method,
+                          min_pct, shared = NULL) {
+  joint <- .ard_joint_by(list(population = population, data = data), by, shared)
   if (difference) reference <- .ard_joint_reference(reference, joint)
   population <- joint$frames$population
   data <- joint$frames$data
   by <- joint$by
-  built <- .ard_ae(data, by, subject, soc, pt, population, sort, grade)
+  built <- .ard_ae(data, by, subject, soc, pt, population, sort, grade,
+    min_pct)
   rows <- built$rows
   groups <- built$groups
+  if (!is.null(min_pct) && !length(groups$levels)) {
+    .ard_stop("`min_pct` requires treatment groups; declare factor levels in an empty population.")
+  }
   labels <- built$ard$variable_label[match(rows$context, built$ard$context)]
   contrasts <- NULL
   if (difference) {
@@ -1733,7 +1853,7 @@ ard_ae <- function(data, population, by = NULL, strata = NULL,
   .ard_incidence(rows, variable, counts, safety)
 }
 
-#' @rdname ard
+#' @rdname ard_safety
 #' @export
 ard_lab_shift <- function(data, population, by = NULL, strata = NULL,
                           subject, parameter,

@@ -384,6 +384,39 @@ from a saved file: `write_ard_csv()` the ARD in one program, then
 `read_ard_csv()` and `tbl_responder()` in another. Check the ARD with an
 independent program and `compare_ard()`, as in the previous section.
 
+## Reuse an analysis across strata
+
+Use `ard_strata()` when an analysis function accepts a data frame and
+`by` but does not provide the stratified layout you need. Set
+`overall = TRUE` to rerun the analysis on the pooled records within each
+stratum; this does not average the treatment-group estimates.
+
+```{r}
+scores <- data.frame(
+  site = c("East", "East", "West", "West"),
+  arm = c("A", "B", "A", "B"),
+  score = c(12, 14, 10, 15)
+)
+results <- ard_strata(scores, by = "arm", strata = "site",
+  analysis = ard_continuous, variables = "score", overall = TRUE
+)
+subset(results, stat_name == "mean",
+  select = c(strata1_level, group1_level, stat_value))
+```
+
+Use `ard_stack()` when you have a list of compatible results. It combines
+their rows without recomputing estimates or changing result keys.
+Use `bind_ard()` when passing individual ARDs instead of a list.
+
+```{r}
+pieces <- list(
+  scores = results,
+  denominators = ard_total_n(scores, by = "arm", strata = "site")
+)
+stacked <- ard_stack(pieces)
+unique(stacked[c("variable", "stat_name")])
+```
+
 ## Common things to check
 
 - **Order:** the values in `stat_value` must follow the same order as

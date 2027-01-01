@@ -74,6 +74,24 @@ N <- subset(ae$ard, stat_name == "N")
 stopifnot(N$stat_value == table(saf$TRT01A)[N$group1_level])
 ```
 
+### Incidence threshold
+
+To show terms with at least 25% incidence in any treatment arm, pass a
+percentage on the 0–100 scale to `tbl_ae()`. Display filtering does not
+require recalculating the adverse event analysis. Set `sort = "frequency"`
+in `ard_ae()` to order SOCs and PTs by frequency.
+
+```{r}
+frequency_ard <- ard_ae(teae,
+  population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", sort = "frequency"
+)
+frequent <- tbl_ae(frequency_ard, min_pct = 25)
+c(all_rows = nrow(tbl_ae(frequency_ard)$table_body),
+  filtered_rows = nrow(frequent$table_body))
+as_tinytable(frequent)
+```
+
 ### Maximum grade
 
 With `grade`, each row is followed by one row per grade level (factor level

@@ -15,7 +15,8 @@ as_rtf(
   font_size = 9,
   col_widths = NULL,
   decimal = TRUE,
-  footnotes = c("page", "table")
+  footnotes = c("page", "table"),
+  repeat_keys = FALSE
 )
 
 \method{as_flextable}{tinyard}(x, ...)
@@ -50,6 +51,11 @@ digit of their first number; if \code{FALSE}, keep the column alignments.}
 
 \item{footnotes}{RTF footnote placement: \code{"page"} repeats them in the
 page footer (the default); \code{"table"} places them after the table.}
+
+\item{repeat_keys}{For RTF listings, repeat grouping values on every row
+when \code{TRUE}, so they remain visible after automatic page breaks.
+The default \code{FALSE} retains duplicate suppression. Other table
+types do not support \code{TRUE}.}
 }
 \value{
 \code{as_tinytable()} returns a native \pkg{tinytable} object.
@@ -105,6 +111,9 @@ with its level and missing rows. With \code{footnotes = "table"}, the
 last row is also kept with the footnotes. A right-aligned "Page X of Y" footer uses RTF
 page fields; readers that do not update fields show placeholder
 numbers.
+RTF readers decide page breaks, so suppressed listing keys are not
+automatically repeated on continuation pages. Use \code{repeat_keys = TRUE}
+to show all keys on every row and check the paginated document.
 
 With \code{decimal = TRUE}, body cells outside the label column that
 start with a number, optionally after \code{<} or \code{>} (for example
@@ -113,7 +122,8 @@ start with a number, optionally after \code{<} or \code{>} (for example
 following left-aligned tab for the remainder. The tab position is
 estimated from the font size so that the widest aligned text is centred
 within the cell where possible. Blank cells,
-dashes, and headers keep the column alignment. All text is escaped, and
+dashes, and headers keep the column alignment. For listings, only numeric
+columns use decimal alignment. All text is escaped, and
 non-ASCII characters are written as
 Unicode escapes. Text must be valid UTF-8.
 }

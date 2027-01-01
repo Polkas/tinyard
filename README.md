@@ -1,299 +1,196 @@
-# tinyard <a href='https://github.com/Polkas/tinyard'><img src='man/figures/tinyard-logo.svg' align="right" width="200px" /></a>
+# tinyard <a href='https://github.com/Polkas/tinyard'><img src='man/figures/tinyard-logo.svg' alt="tinyard on GitHub" align="right" width="200px" /></a>
 [![R build status](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Polkas/tinyard/actions/workflows/R-CMD-check.yaml)
 [![codecov](https://codecov.io/gh/Polkas/tinyard/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Polkas/tinyard)
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 
 <p><strong>Clinical trial tables, backed by auditable results.</strong></p>
 
-Clinical trial summaries from ADaM-style data, with unrounded numeric
-Analysis Results Data (ARD) for independent quality control. The analysis
-uses base R; `tinytable` renders the tables, and the native RTF exporter
-needs no additional package.
+Build submission-style tables from ADaM-style data. Compute unrounded
+Analysis Results Data (ARD) once, check or save it, then format it for
+display. Additionally, build listings for raw records.
 
-tinyard's flat ARD schema shares concepts with CDISC ARS, but is not an ARS implementation and does not claim conformance.
-If there is demand, a future version may add an optional export to the ARS v1.0 model, derived from the existing ARD without changing its schema.
-
-`tinyard` extends the `tinytable` ecosystem with clinical summaries, safety
-tables, and reusable numeric results.
-
-Vincent Arel-Bundock, author of `tinytable`, has expressed enthusiasm for
-`tinyard` and described it as an important project. This is only a personal message of encouragement.
-
-<details>
-<summary>Play the animated table gallery</summary>
-
-![Four styled tables: demographics, blood pressure by treatment-by-sex groups and parameter-by-visit strata, treatment-emergent adverse events, and ALT shifts.](man/figures/readme-gallery.gif)
-
-Build and save these tables using the [demographics vignette](https://polkas.github.io/tinyard/articles/clinical-tables.html#demographics-from-adsl)
-and [safety vignette](https://polkas.github.io/tinyard/articles/safety-tables.html#save-the-readme-safety-tables).
-The [gallery script](https://github.com/Polkas/tinyard/blob/main/data-raw/readme-figures.R) reproduces the PNGs and GIF,
-including the joint-group and multi-strata blood pressure table.
-
-</details>
+- **Built for clinical reporting:** treatment-arm denominators, missing
+  counts, Overall columns, strata, and adverse event incidence thresholds.
+- **Built for QC:** trace displayed statistics with `trace_ard()` and
+  compare unrounded results from independent code with `compare_ard()`.
+- **Lightweight:** base R statistics, native RTF without an extra package,
+  and HTML, LaTeX, Word, PNG and Typst workflows through `tinytable`.
 
 ## Installation
 
-Requires R 4.1 or later. **After CRAN publication**, install from CRAN:
-
-```r
-install.packages("tinyard")
-```
-
-For now, install the development version from GitHub:
+Requires R 4.1 or later. Install the development version from GitHub:
 
 ```r
 # install.packages("remotes")
 remotes::install_github("Polkas/tinyard")
 ```
 
-## Quick start
+After CRAN publication:
 
-Start with `adsl`, the synthetic subject-level dataset (`?adam`). Every
-table is two steps: an `ard_*()` function computes or prepares unrounded
-Analysis Results Data (ARD) as a plain data frame, and a table builder
-displays it without recomputing anything.
+```r
+install.packages("tinyard")
+```
 
-![Workflow: clinical data goes through ard_summary() and tbl_summary(); alternatively, calculated results go through ard_custom() and tbl_from_ard(). Both produce unrounded ARD for optional independent checking and a table that can be saved as RTF or converted with as_tinytable() for other formats.](man/figures/readme-workflow.png)
+## Two steps: compute, then display
 
-ARD is a data frame of unrounded results. You can check or save it before
-building a table; formatting the table does not recalculate those results.
+Start with `adsl`, the included synthetic subject-level dataset.
 
 ```r
 library(tinyard)
 
 itt <- adsl[adsl$ITTFL == "Y", ]
 
-# Compute the unrounded ARD for QC.
-demographics_ard <- ard_summary(
-  itt,
-  by = "TRT01A",
-  variables = c("AGE", "SEX", "BMIBL"),
-  label = c(
-    AGE = "Age (years)",
-    SEX = "Sex",
-    BMIBL = "BMI"
-  ),
-  overall = TRUE,
-  p = TRUE
-)
+ard <- ard_summary(itt, by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
+  label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
+  overall = TRUE, p = TRUE)
 
-# Format the same results as a clinical table.
-demographics_table <- demographics_ard |>
-  tbl_summary() |>
-  add_title("Demographics")
-demographics_table
+tbl <- tbl_summary(ard) |>
+  add_title("Demographics") |>
+  modify_header(label = "Characteristic")
+tbl
 ```
 
-The ARD also holds layout (design) rows, with `context` starting with
-`"design"` or `stat_name == "order"`, that record group order, denominators,
-and labels so a saved ARD can rebuild the table. A table's `$ard` keeps only
-the displayed statistics, without these layout rows, so filter them out
-before comparing it with the full ARD.
+To save the table, run this in your output directory. RTF export replaces
+an existing file of the same name.
+
+```r
+tinytable::save_tt(as_tinytable(tbl), "demographics.html")
+as_rtf(tbl, "demographics.rtf")
+```
 
 ![Styled demographics table with overall and treatment-arm summaries for age, sex, and BMI, plus p-values.](man/figures/readme-demographics.png)
 
-To export the table, run this optional step. It writes both files to your
-current working directory, replacing files with the same names, and prints
-their full paths.
+See [readme-figures.R](https://github.com/Polkas/tinyard/blob/main/data-raw/readme-figures.R)
+for the table examples, styling, and instructions to regenerate the images.
 
-```r
-rtf_path <- file.path(getwd(), "demographics.rtf")
-html_path <- file.path(getwd(), "demographics.html")
+<details>
+<summary>See the animated table gallery</summary>
 
-as_rtf(demographics_table, rtf_path)
-tinytable::save_tt(
-  as_tinytable(demographics_table),
-  html_path,
-  overwrite = TRUE
-)
-message("Saved:\n  ", rtf_path, "\n  ", html_path)
-```
+![Four styled tables: demographics, blood pressure by treatment and sex, treatment-emergent adverse events, and ALT shifts.](man/figures/readme-gallery.gif)
 
-[Style and save the demographics table](https://polkas.github.io/tinyard/articles/clinical-tables.html#save-tables-and-ard).
+</details>
 
-Add display text with `add_title()`, `add_footnote()`, `modify_header()`,
-and `modify_spanning_header()`; combine tables with `tbl_stack()`.
+## What else you can do
 
-## Analyses and their tables
+The examples below use the included synthetic datasets or small inline data.
 
-| Compute | Display | Results |
-|---|---|---|
-| `ard_summary()` | `tbl_summary()` | Descriptive statistics, tests, non-missing counts, treatment differences |
-| `ard_disposition()` | `tbl_disposition()` | Subject disposition, population flags and discontinuation reasons |
-| `ard_ae()` | `tbl_ae()` | Adverse-event incidence by SOC and PT, optional maximum grade and risk differences |
-| `ard_lab_shift()` | `tbl_lab_shift()` | Baseline to post-baseline laboratory category shifts |
-| `ard_ancova()` | `tbl_ancova()` | ANCOVA LS means and differences versus a reference arm |
-| `ard_model()` | `tbl_model()` | Coefficients of a fitted `lm()` or logistic `glm()` |
-| `ard_person_time()` | `tbl_person_time()` | Exposure-adjusted event rates with exact Poisson limits |
-| `ard_custom()` | `tbl_from_ard()` | Create custom functions or present already existing data computed elsewhere with a custom layout |
-
-Where an analysis supports multiple `by` columns, `by = c("TRT01A", "SEX")`
-defines joint treatment-by-sex groups. For a joint-group contrast, give
-one reference level per `by` column in the same order, for example
-`reference = c("Placebo", "F")`. The built-in analyses except `ard_model()`
-accept one or more `strata` columns, right after `by`, and analyse each
-observed stratum tuple separately; tests, differences, and ANCOVA models
-are computed within each stratum. `ard_custom()` can also record strata
-for results computed elsewhere. Strata do not define comparison groups.
-The matching `tbl_*()` shows each stratum as a block under a
-`column: level` heading. The stratum in a `mantelhaen.test` specification
-configures that test only.
-
-For example, blood pressure by treatment-by-sex groups, with parameter and
-visit strata, takes one `ard_summary()` call. `tbl_summary()` shows each
-stratum as a nested block:
+**Groups and strata.** Joint treatment-by-sex columns, with parameter and
+visit blocks, in one call.
 
 ```r
 saf <- adsl[adsl$SAFFL == "Y", ]
-vs <- merge(
-  advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
-  saf[c("USUBJID", "SEX")],
-  by = "USUBJID"
-)
+bp <- advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ]
+vs <- merge(bp, saf[c("USUBJID", "SEX")], by = "USUBJID")
 vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
 
-ard_summary(
-  vs,
-  by = c("TRT01A", "SEX"),
-  strata = c("PARAM", "AVISIT"),
-  variables = "AVAL",
-  label = c(AVAL = "Mean (SD)")
-) |>
-  tbl_summary() |>
-  add_title("Blood pressure by visit, treatment and sex") |>
-  modify_header(label = "Parameter / visit") |>
-  add_footnote(
-    paste(
-      "Joint groups: arm x sex. Strata: parameter and visit.",
-      "N = safety subjects per arm and sex."
-    )
-  )
+ard_summary(vs, by = c("TRT01A", "SEX"), strata = c("PARAM", "AVISIT"),
+  variables = "AVAL", label = c(AVAL = "Mean (SD)")) |>
+  tbl_summary()
 ```
 
-![Blood pressure by treatment and sex: treatment arms span female and male columns, with diastolic and systolic blocks holding baseline and Week 8 mean (SD).](man/figures/readme-groups-strata.png)
-
-The `tbl_*()` functions take only an ARD, never raw data. For any other
-layout, see [Render your own results](#render-your-own-results).
-
-## Render your own results
-
-The `ard_*()`/`tbl_*()` pairs cover common tables. For every other
-analysis, compute the results yourself (base R or any package), store them
-as a flat numeric ARD with `ard_custom()`, and display them with
-`tbl_from_ard()`.
-
-**New to custom ARD?** The [custom analyses vignette](https://polkas.github.io/tinyard/articles/custom-analyses.html#if-you-already-have-calculated-results)
-walks through constructing the data frame and its display layout from
-calculated results. It also shows how to
-[write your own ard and tbl functions](https://polkas.github.io/tinyard/articles/custom-analyses.html#write-your-own-ard-and-tbl-functions). See `?tbl_from_ard` for the
-required columns and keys.
-The function rejects invalid ARD schemas, duplicate keys, and missing
-requested results rather than silently displaying the wrong cells. It does
-not verify that your statistical calculations are correct; use independent
-QC for that.
-
-This example computes ADAS-Cog responders at Week 8 (LOCF, efficacy
-population) with Wilson 95% CIs:
+**Adverse events,** sorted by frequency, retaining preferred terms with
+at least 25% incidence in any treatment arm. ARD percentages and incidence
+thresholds use the 0–100 scale: `25` means 25%, not `0.25`.
 
 ```r
-library(tinyard)
+saf <- adsl[adsl$SAFFL == "Y", ]
+teae <- adae[adae$TRTEMFL == "Y", ]
 
-pop <- adqs[
-  adqs$EFFFL == "Y" &
-    adqs$PARAMCD == "ADASCOG" &
-    adqs$AVISIT == "Week 8" &
-    adqs$ANL02FL == "Y",
-]
-arms <- levels(pop$TRT01P)
-n <- as.vector(tapply(pop$CRIT1FL == "Y", pop$TRT01P, sum))
-N <- as.vector(table(pop$TRT01P))
-ci <- binom_interval(n, N, method = "wilson")
-
-# One ARD row per arm and statistic, unrounded; percentages on a 0-100 scale.
-responders <- data.frame(
-  TRT01P = factor(arms, levels = arms),
-  n,
-  N,
-  pct = 100 * ci$estimate,
-  ci_low = 100 * ci$conf.low,
-  ci_high = 100 * ci$conf.high
-)
-
-ard <- ard_custom(
-  responders,
-  by = "TRT01P",
-  variable = "CRIT1FL",
-  variable_label = "ADAS-Cog improvement >= 4 points",
-  context = "responder",
-  stats = c("n", "N", "pct", "ci_low", "ci_high"),
-  fmt_fn = c(
-    n = "integer",
-    N = "integer",
-    pct = "percent",
-    ci_low = "percent",
-    ci_high = "percent"
-  )
-)
-
-layout <- data.frame(
-  variable = "CRIT1FL",
-  context = "responder",
-  label = c("Responders, n/N (%)", "95% CI (Wilson)"),
-  template = c("{n}/{N} ({pct}%)", "({ci_low}, {ci_high})"),
-  digits = 1L
-)
-as_tinytable(tbl_from_ard(ard, layout, by = "TRT01P"))
+ard_ae(teae, population = saf, by = "TRT01A", subject = "USUBJID",
+  soc = "AEBODSYS", pt = "AEDECOD", sort = "frequency") |>
+  tbl_ae(min_pct = 25)
 ```
 
-The layout controls what is displayed, not what is calculated: the table
-keeps the matched results at full precision in its `ard` for QC, and supports
-the same display verbs and RTF export as other tables. A requested key that
-does not exist is an error, never a silently blank cell. The
-[custom analyses guide](https://polkas.github.io/tinyard/articles/custom-analyses.html) extends this example
-with treatment differences and p-values in one table (using `cells` and
-structural blanks), independent QC with `compare_ard()`, and common pitfalls.
+**Listings** of raw records, with repeated keys suppressed and the same
+titles, footnotes and exports as tables. Rows stay in input order unless
+you set `sort = TRUE`. For multipage RTF, `repeat_keys = TRUE` prints keys
+on every row so continuation pages retain subject context. Check the
+paginated output in the intended RTF reader.
 
-## More ADaM examples
+```r
+events <- adae[adae$TRTEMFL == "Y", c("USUBJID", "AEDECOD", "ASTDT")]
+tbl_listing(events, group_by = "USUBJID", sort = TRUE) |>
+  add_title("Listing 16.2.7: Adverse events") |>
+  as_rtf("ae-listing.rtf", repeat_keys = TRUE)
+```
 
-The shipped data are synthetic and share subject IDs and treatment
-assignments. The [Clinical tables and ARD vignette](https://polkas.github.io/tinyard/articles/clinical-tables.html)
-shows which records to select and how to export the results.
+**Your own analyses.** Store results from any R code with `ard_custom()`
+and lay them out with `tbl_from_ard()`:
 
-| Dataset | Worked example |
+```r
+estimates <- data.frame(arm = c("Placebo", "Active"),
+  estimate = c(-1.237, -3.568))
+custom <- ard_custom(estimates, by = "arm", variable = "CHG",
+  stats = "estimate")
+layout <- data.frame(variable = "CHG", context = "custom",
+  label = "Estimated change", template = "{estimate}")
+tbl_from_ard(custom, layout, by = "arm")
+```
+
+**Combine results.** Stack a list of compatible ARDs without recomputing
+their statistics:
+
+```r
+saf <- adsl[adsl$SAFFL == "Y", ]
+ard_stack(list(
+  ard_continuous(saf, by = "TRT01A", variables = "AGE"),
+  ard_total_n(saf, by = "TRT01A")
+))
+```
+
+**QC.** Independently check the unrounded mean age in each arm from the
+demographics example:
+
+```r
+means <- tapply(itt$AGE, itt$TRT01A, mean, na.rm = TRUE)
+qc_ard <- data.frame(group1 = "TRT01A", group1_level = names(means),
+  variable = "AGE", context = "variable", stat_name = "mean",
+  stat_value = as.numeric(means))
+age_means <- subset(ard, group1 %in% "TRT01A" & variable == "AGE" &
+  stat_name == "mean")
+compare_ard(age_means, qc_ard)$ok  # TRUE
+```
+
+## Functions
+
+| Analysis | Table |
 |---|---|
-| ADSL | [Demographics by treatment arm](https://polkas.github.io/tinyard/articles/clinical-tables.html#demographics-from-adsl) |
-| ADAE | [Treatment-emergent adverse event incidence](https://polkas.github.io/tinyard/articles/safety-tables.html#adverse-event-incidence) |
-| ADLB | [Baseline-to-post-baseline laboratory shifts](https://polkas.github.io/tinyard/articles/safety-tables.html#laboratory-shifts) |
-| ADVS | [Blood pressure and change from baseline](https://polkas.github.io/tinyard/articles/clinical-tables.html#vital-signs-from-advs) |
-| ADQS | [Cognitive score change and ANCOVA from analysis flags](https://polkas.github.io/tinyard/articles/clinical-tables.html#cognitive-scores-from-adqs) |
-| ADEX | [Treatment duration and RTF export](https://polkas.github.io/tinyard/articles/clinical-tables.html#treatment-duration-from-adex) |
+| `ard_summary()` descriptive statistics and tests | `tbl_summary()` |
+| `ard_disposition()` subject disposition | `tbl_disposition()` |
+| `ard_ae()` AE incidence by SOC/PT | `tbl_ae()` |
+| `ard_lab_shift()` lab shifts | `tbl_lab_shift()` |
+| `ard_ancova()` ANCOVA LS means | `tbl_ancova()` |
+| `ard_model()` `lm()` / `glm()` coefficients | `tbl_model()` |
+| `ard_person_time()` exposure-adjusted rates | `tbl_person_time()` |
+| `ard_custom()` results computed elsewhere | `tbl_from_ard()` |
 
-## ARD and rendering
+- **Building blocks:** `ard_continuous()`, `ard_categorical()`,
+  `ard_total_n()`, `ard_missing()`, `ard_tabulate_value()`,
+  `ard_stack()`, `ard_strata()`, `bind_ard()`, `binom_interval()`.
+- **QC and I/O:** `compare_ard()`, `trace_ard()`, `write_ard_csv()`,
+  `read_ard_csv()`.
+- **Listings:** `tbl_listing()`.
+- **Layout:** `add_title()`, `add_footnote()`, `modify_header()`,
+  `modify_spanning_header()`, `tbl_stack()`.
+- **Output:** `as_tinytable()`, `as_rtf()`, `flextable::as_flextable()`.
 
-At the ARD layer, `ard_categorical()` supports one or more stratum columns
-and explicitly keyed record-count denominators. `binom_interval()` calculates
-Wilson or exact binomial intervals. Paired t-tests and Wilcoxon signed-rank
-tests are available through the `test` argument of `ard_summary()` when you
-provide a pair identifier.
-
-`as_tinytable()` returns a native `tinytable`, so it works with `tinytable`
-verbs such as `tinytable::save_tt()` and with `tinytable`-based packages such
-as `modelsummary`. `as_rtf()` writes native RTF with no extra package. With
-`flextable` installed, `flextable::as_flextable()` converts a table for
-`flextable` outputs and `gridify` page layouts.
+| Option | Default | Effect |
+|---|---|---|
+| `tinyard.round_type` | unset | `"round5"` for SAS-style rounding (`round5(2.25, 1)` is 2.3), `"even"` for base `round()` |
+| `tinyard.missing` | `"NE"` | Text for results that cannot be estimated; listings use `na_str` instead |
 
 ## Learn more
 
-See the [table gallery](https://polkas.github.io/tinyard/articles/table-gallery.html)
-for worked examples, and the [tinyard website](https://polkas.github.io/tinyard/)
-for guides and reference documentation. To list locally installed vignettes,
-run the following. They are included in CRAN installations; for a GitHub
-installation, use `build_vignettes = TRUE` and install the vignette-building
-dependencies.
+- [Clinical tables](https://polkas.github.io/tinyard/articles/clinical-tables.html): ADSL, ADVS, ADQS and ADEX, counts and rounding
+- [Safety tables](https://polkas.github.io/tinyard/articles/safety-tables.html): adverse events and lab shifts
+- [Custom analyses](https://polkas.github.io/tinyard/articles/custom-analyses.html): your own results, `ard_stack()` and `ard_strata()`
+- [ARD quality control](https://polkas.github.io/tinyard/articles/ard-qc.html): compare results and trace displayed cells
+- [RTF export](https://polkas.github.io/tinyard/articles/rtf-export.html): RTF and listings
+- [Table gallery](https://polkas.github.io/tinyard/articles/table-gallery.html) and the [reference](https://polkas.github.io/tinyard/reference/)
 
-```r
-vignette(package = "tinyard")
-```
+Vincent Arel-Bundock, author of `tinytable`, has described `tinyard` as an
+important project for the `tinytable` ecosystem (personal encouragement). The flat ARD schema shares concepts with CDISC ARS but does
+not claim conformance.
 
 [Contributing](https://github.com/Polkas/tinyard/blob/main/CONTRIBUTING.md) · [Code of conduct](https://github.com/Polkas/tinyard/blob/main/CODE_OF_CONDUCT.md) ·
 [S4 object model](https://github.com/Polkas/tinyard/blob/main/inst/UML/UML_graph.md)

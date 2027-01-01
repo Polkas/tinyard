@@ -194,7 +194,7 @@
 # complete pair. Two-sample tests compare the first observed arm (x) with the
 # second (y) in factor order. K-sample tests take one sample per observed arm.
 # Contingency tests use response rows by arm columns, as in
-# stats::fisher.test(response, arm) and cardx; stratified tests add strata as
+# stats::fisher.test(response, arm); stratified tests add strata as
 # the third dimension after dropping rows missing a stratum.
 # Infinite continuous responses are rejected because wilcox.test() silently
 # drops them.

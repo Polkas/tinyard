@@ -253,7 +253,8 @@
 #'   embedded line break, starting with \code{"[k] "} are reserved for
 #'   p-value test markers.
 #' @details The verbs work on any \code{tinyard} object and leave their
-#'   input unchanged.
+#'   input unchanged. In a \code{\link{tbl_listing}()}, display column IDs
+#'   are the input column names and population counts are not available.
 #' @returns An updated \code{\linkS4class{tinyard}} object.
 #' @examples
 #' tab <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),
@@ -268,9 +269,21 @@
 #' @rdname table_verbs
 #' @export
 modify_header <- function(x, ...) {
+  # A listing can have a column named x, which matches the formal before
+  # R assigns the positional listing object.
+  header_x <- NULL
+  if (!methods::is(x, "tinyard") && ...length()) {
+    dot_names <- names(match.call(expand.dots = FALSE)[["..."]])
+    if ((is.null(dot_names) || !nzchar(dot_names[[1L]])) &&
+      methods::is(...elt(1L), "tinyard") && .tlg_is_listing(...elt(1L))) {
+      header_x <- list(x = x)
+      x <- ...elt(1L)
+    }
+  }
   .tlg_assert(x)
   meta <- x@meta
   updates <- list(...)
+  if (!is.null(header_x)) updates <- c(header_x, updates[-1L])
   ids <- .tlg_named_dots(updates, sprintf(
     "display column IDs: %s", paste(names(meta$headers), collapse = ", ")
   ), names(meta$headers))

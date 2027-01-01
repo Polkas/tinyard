@@ -71,6 +71,10 @@
 #'   nonnegative whole number, or a vector named by `estimate`, `conf.low`,
 #'   and `conf.high`. Defaults to one decimal place; for example,
 #'   `difference_digits = 4` shows four. `tbl_ae()` shows no p-values.
+#' @param min_pct For `tbl_ae()`, the minimum unrounded incidence percentage
+#'   (one number from 0 to 100, inclusive) in any treatment group with a
+#'   positive population denominator. The default `NULL` does not filter.
+#'   A numeric threshold requires treatment groups, not a pooled-only ARD.
 #' @details Adverse event tables start with an any-event row, then nest
 #'   preferred term rows under system organ class rows. With
 #'   `ard_ae(grade = )`, each of these rows is followed by maximum-grade rows,
@@ -87,6 +91,16 @@
 #'   `modify_header(label = )`. Row order, row labels, group order and group `N` all come
 #'   from the design rows of `ard`, so a saved ARD (for example with
 #'   [saveRDS()] or as CSV) rebuilds the same table.
+#'   Older stratified AE results that lack a shared set of groups across
+#'   strata may not stack; regenerate them with `ard_ae()` to retain the
+#'   full population's groups in each stratum.
+#'
+#'   `tbl_ae(min_pct = )` selects preferred terms from the stored percentages
+#'   separately within each stratum, keeping their class rows and the
+#'   any-event row, with the grade rows for each retained row. It preserves
+#'   the stored order and values, including treatment differences. The table
+#'   contains only displayed results, but the input ARD is unchanged. A
+#'   display threshold cannot recover terms removed by `ard_ae(min_pct = )`.
 #'
 #'   Treatment differences appear as one column per non-reference group,
 #'   headed `"Difference (95% CI)"` above `"<group> vs <reference>"`, with
@@ -106,6 +120,9 @@
 #' )
 #' ae <- tbl_ae(ae_ard)
 #' head(ae$table_body)
+#' # Display terms with at least 25% incidence in any treatment group
+#' frequent <- tbl_ae(ae_ard, min_pct = 25)
+#' c(all_rows = nrow(ae$table_body), filtered_rows = nrow(frequent$table_body))
 #' # QC: headache subjects, deduplicated in base R
 #' ids <- unique(adae$USUBJID[adae$AEDECOD == "HEADACHE"])
 #' n <- subset(ae_ard, stat_name == "n" &
@@ -146,11 +163,13 @@
 #' @rdname tbl_safety
 #' @md
 #' @export
-tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
+tbl_ae <- function(ard, difference = NULL, difference_digits = NULL,
+                   min_pct = NULL) {
+  .ard_ae_check_min_pct(min_pct)
   if (.ard_has_strata(ard)) {
     return(.tlg_by_strata(ard, function(part) {
       tbl_ae(part, difference = difference,
-        difference_digits = difference_digits)
+        difference_digits = difference_digits, min_pct = min_pct)
     }, "ard_ae"))
   }
   ard <- .ard_for_engine(ard, "ard_ae")
@@ -164,6 +183,12 @@ tbl_ae <- function(ard, difference = NULL, difference_digits = NULL) {
   rows$label[grade] <- paste0(strrep("\u00a0", 4L), rows$label[grade])
   rows$row_type <- ifelse(role %in% c("pt", "grade"), "level", "label")
   results <- .tlg_safety_results(ard, design$groups, rows, "ard_ae")
+  if (!is.null(min_pct)) {
+    keep <- .tlg_ae_threshold(role, results, design$groups, min_pct)
+    rows <- rows[keep, , drop = FALSE]
+    rownames(rows) <- NULL
+    results <- results[results$context %in% rows$context, , drop = FALSE]
+  }
   out <- .tlg_safety_table(results, rows, design$groups, "ae", ard)
   out <- .tlg_ae_difference(out, ard, design$groups, difference,
     difference_digits)
@@ -280,6 +305,29 @@ tbl_lab_shift <- function(ard) {
     }
   }
   role
+}
+
+#' Select AE display rows without recomputing statistics or changing order.
+#' @noRd
+.tlg_ae_threshold <- function(role, results, groups, min_pct) {
+  if (is.na(groups$by)) {
+    .ard_stop("`min_pct` requires an ARD with treatment groups.")
+  }
+  arms <- !is.na(groups$levels) & groups$n > 0L
+  pct <- matrix(results$stat_value[results$stat_name == "p"],
+    nrow = length(arms), ncol = length(role))
+  pt <- which(role == "pt")
+  pt <- pt[.ard_ae_qualifies(pct[arms, pt, drop = FALSE], min_pct)]
+  # The stored order places each PT in its SOC block and each grade
+  # immediately after its parent, possibly following sibling grades.
+  i <- seq_along(role)
+  soc_parent <- cummax(ifelse(role == "soc", i, 0L))
+  term_parent <- cummax(ifelse(role != "grade", i, 0L))
+  keep <- role == "any"
+  keep[c(pt, soc_parent[pt])] <- TRUE
+  grade <- which(role == "grade")
+  keep[grade] <- keep[term_parent[grade]]
+  keep
 }
 
 #' Select n, p and N for every group and display row, checking denominators.

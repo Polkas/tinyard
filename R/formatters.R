@@ -1,15 +1,70 @@
-# Clinical rounding: half away from zero on the decimal
-# value, so 2.675 -> "2.68"; sprintf() alone rounds the binary value and
-# gives "2.67". signif() drops the representation error first.
-#' Format fixed decimals using clinical half-away-from-zero rounding.
+#' Round decimal ties away from zero
+#'
+#' @param x An unclassed real numeric vector.
+#' @param digits A whole number of decimal places from -308 to 308, or a
+#'   vector with one such value per element of `x`.
+#' @return A numeric vector with missing and infinite values unchanged.
+#' @details Decimal ties are rounded away from zero, as in SAS `ROUND`:
+#'   `2.25` and `-2.25` round to `2.3` and `-2.3` at one decimal place.
+#'   The calculation uses 15 significant digits at the rounding boundary to
+#'   account for binary representation of decimal values.
+#'
+#'   For table cells, `options(tinyard.round_type = "round5")` explicitly
+#'   selects this method. If unset, summary tables retain their legacy
+#'   display calculation, which can lose significant digits on large scaled
+#'   values where `round5()` preserves them; listing `digits` retain base R
+#'   formatting. Set the option to `"even"` to use base R's `round()` instead.
+#'   The option affects formatted cells, not stored ARD.
+#' @examples
+#' round5(c(2.25, -2.25), 1)
+#' @md
+#' @export
+round5 <- function(x, digits = 0L) {
+  if (!.tlg_numeric_vector(x) || is.object(x)) {
+    stop("`x` must be an unclassed real numeric vector.", call. = FALSE)
+  }
+  if (!.tlg_numeric_vector(digits) || is.object(digits) ||
+    !length(digits) %in% c(1L, length(x)) ||
+    any(!is.finite(digits) | abs(digits) > 308 | digits != trunc(digits))) {
+    stop("`digits` must be whole numbers from -308 to 308 (one or one per value).",
+      call. = FALSE)
+  }
+  .tlg_round5(x, rep_len(digits, length(x)))
+}
+
+.tlg_round5 <- function(x, digits) {
+  scale <- 10^digits
+  scaled <- abs(x) * scale
+  ok <- is.finite(scaled) & is.finite(scale) & scaled < 2^52
+  integer <- floor(scaled[ok])
+  fraction <- scaled[ok] - integer
+  tie <- signif(scaled[ok], 15L) - integer == 0.5
+  x[ok] <- sign(x[ok]) * (integer + (fraction >= 0.5 | tie)) / scale[ok]
+  x
+}
+
+#' Format fixed decimals using the selected display rounding.
 #' @noRd
-.tlg_format_fixed <- function(values, digits) {
+.tlg_format_fixed <- function(values, digits, missing = .tlg_missing()) {
   digits <- rep_len(digits, length(values))
-  text <- rep(.tlg_missing(), length(values))
+  text <- rep(missing, length(values))
   ok <- !is.na(values)
-  scale <- 10^digits[ok]
+  type <- getOption("tinyard.round_type")
+  if (!is.null(type) &&
+    (!.tlg_scalar_text(type) || !type %in% c("round5", "even"))) {
+    stop('`options(tinyard.round_type)` must be "round5" or "even".',
+      call. = FALSE)
+  }
   x <- values[ok]
-  rounded <- sign(x) * floor(signif(abs(x) * scale, 15L) + 0.5) / scale
+  digits_ok <- digits[ok]
+  rounded <- if (is.null(type)) {
+    scale <- 10^digits_ok
+    sign(x) * floor(signif(abs(x) * scale, 15L) + 0.5) / scale
+  } else if (type == "round5") {
+    .tlg_round5(x, digits_ok)
+  } else {
+    round(x, digits_ok)
+  }
   rounded[rounded == 0] <- 0
   text[ok] <- sprintf("%.*f", digits[ok], rounded)
   text

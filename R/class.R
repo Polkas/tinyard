@@ -5,7 +5,9 @@
 #' \code{tbl_*()} function, such as \code{\link{tbl_summary}} for
 #' \code{\link{ard_summary}} or \code{\link{tbl_ae}} for
 #' \code{\link{ard_ae}}, or with \code{\link{tbl_from_ard}} for custom
-#' layouts. Combine them with \code{\link{tbl_stack}}.
+#' layouts. Combine result tables with \code{\link{tbl_stack}}. Raw-data
+#' displays from \code{\link{tbl_listing}} use the same renderers and
+#' decoration verbs but have no ARD.
 #'
 #' @param x,object A \code{tinyard} object.
 #' @param name One of \code{ard}, \code{table_body}, or \code{meta}.
@@ -13,10 +15,12 @@
 #' @slot ard A flat analysis results data frame with numeric
 #'   \code{stat_value} entries. Result keys include all numbered group and
 #'   stratum pairs, \code{variable}, \code{context}, and \code{stat_name}.
+#'   An empty data frame for a listing.
 #' @slot table_body A display data frame with \code{variable},
 #'   \code{row_type} (\code{label}, \code{level}, \code{missing}, or
 #'   \code{term}),
 #'   \code{label}, and one formatted character column per display column.
+#'   Listings contain only the formatted display columns.
 #' @slot meta Display metadata: \code{headers}, \code{alignments},
 #'   \code{spanners}, \code{footnotes}, \code{titles}, and \code{Ns} (the
 #'   population count per arm, or empty when the columns have no single
@@ -24,8 +28,8 @@
 #' @slot state Internal state used by table verbs; not part of the
 #'   public \code{$} interface. Read its cell map with
 #'   \code{\link{trace_ard}()}.
-#' @details Each display row must refer to a variable in the ARD unless it
-#'   is a heading (a \code{label} row with no nonempty cells outside
+#' @details In result tables, each display row must refer to a variable in the
+#'   ARD unless it is a heading (a \code{label} row with no nonempty cells outside
 #'   \code{label}). Tables built by tinyard also record which ARD results
 #'   each displayed cell shows; every nonempty result cell must map to
 #'   results kept in \code{ard}. Summary tables also validate the variable
@@ -116,13 +120,21 @@ methods::setClass(
 
 #' Return body columns that are rendered, in display order.
 #' @noRd
-.tlg_display_ids <- function(body) {
-  setdiff(names(body), c("variable", "row_type"))
+.tlg_display_ids <- function(body, listing = FALSE) {
+  if (listing) names(body) else setdiff(names(body), c("variable", "row_type"))
 }
 
 #' Return a body validation message, or NULL if valid.
 #' @noRd
-.tlg_body_problem <- function(body) {
+.tlg_body_problem <- function(body, listing = FALSE) {
+  if (listing) {
+    if (!length(body) || !.tlg_valid_names(body) ||
+      !all(vapply(body, .tlg_text_vector, logical(1)))) {
+      return(paste("A listing must have uniquely named character display",
+        "columns without missing values."))
+    }
+    return(NULL)
+  }
   if (!.tlg_valid_names(body) ||
     !all(c("variable", "row_type", "label") %in% names(body))) {
     return(paste(
@@ -270,7 +282,9 @@ methods::setClass(
 
 #' Table kinds assigned by tinyard constructors (`state$kind`).
 #' @noRd
-.tlg_state_kinds <- c("summary", "ae", "lab_shift", "stack", "custom")
+.tlg_state_kinds <- c("summary", "ae", "lab_shift", "stack", "custom", "listing")
+
+.tlg_is_listing <- function(x) identical(x@state[["kind"]], "listing")
 
 #' Check the structure of the private verb state.
 #' @noRd
@@ -286,6 +300,17 @@ methods::setClass(
   }
   if (identical(kind, "summary")) {
     return(.tlg_summary_state_problem(state, body, meta))
+  }
+  if (identical(kind, "listing")) {
+    keys <- state[["keys"]]
+    if (!all(names(state) %in% c("kind", "keys")) || length(meta[["Ns"]]) ||
+      (!is.null(keys) && (!is.data.frame(keys) ||
+        nrow(keys) != nrow(body) ||
+        (length(keys) && !.tlg_valid_names(keys)) ||
+        !all(names(keys) %in% names(body)) ||
+        !all(vapply(keys, function(x) is.character(x) && !anyNA(x), logical(1)))))) {
+      return("A listing must have valid display keys and no analysis state or population counts.")
+    }
   }
   NULL
 }
@@ -353,14 +378,17 @@ methods::setValidity("tinyard", function(object) {
   body <- object@table_body
   ard <- object@ard
   meta <- object@meta
-  body_problem <- .tlg_body_problem(body)
-  ard_problem <- if (identical(names(ard), names(.ard_schema()))) {
+  listing <- .tlg_is_listing(object)
+  body_problem <- .tlg_body_problem(body, listing)
+  ard_problem <- if (listing) {
+    if (!identical(ard, data.frame())) "A listing cannot have ARD."
+  } else if (identical(names(ard), names(.ard_schema()))) {
     .tlg_ard_problem(ard)
   } else .ard_wire_problem(ard)
-  meta_problem <- .tlg_meta_problem(meta, .tlg_display_ids(body))
+  meta_problem <- .tlg_meta_problem(meta, .tlg_display_ids(body, listing))
   problems <- c(
     body_problem, ard_problem, meta_problem,
-    if (is.null(body_problem) && is.null(ard_problem)) {
+    if (!listing && is.null(body_problem) && is.null(ard_problem)) {
       c(.tlg_display_ard_problem(body, ard),
         .tlg_cell_map_problem(object@state[["ard_cells"]], body, ard))
     },
@@ -397,6 +425,9 @@ methods::setValidity("tinyard", function(object) {
 }
 
 .tlg_assert_current_ard <- function(x) {
+  if (.tlg_is_listing(x)) {
+    .ard_stop("A listing has no ARD.")
+  }
   if (any(names(x@ard) %in% .ard_legacy_selectors)) {
     .ard_stop("This table uses the legacy ARD schema; rebuild it from the original analysis.")
   }
@@ -423,19 +454,25 @@ methods::setMethod("$<-", "tinyard", function(x, name, value) {
 })
 
 # The renderer boundary: adapters read only this view, never the slots.
-#' Expose the display rows and metadata without the verb state.
+#' Expose the display rows and metadata without the analysis state.
 #' @noRd
 .tlg_display <- function(x) {
   .tlg_assert(x, check_state = FALSE)
   body <- x@table_body
   meta <- x@meta
-  problem <- .tlg_body_problem(body)
-  if (is.null(problem)) problem <- .tlg_display_ard_problem(body, x@ard)
+  listing <- .tlg_is_listing(x)
+  problem <- .tlg_body_problem(body, listing)
+  if (!listing && is.null(problem)) {
+    problem <- .tlg_display_ard_problem(body, x@ard)
+  }
   if (!is.null(problem)) .ard_stop("%s", problem)
-  ids <- .tlg_display_ids(body)
+  ids <- .tlg_display_ids(body, listing)
   list(
     body = body[ids],
-    row_type = as.character(body[["row_type"]]),
+    row_type = if (listing) rep("term", nrow(body)) else
+      as.character(body[["row_type"]]),
+    variable = if (!listing) body[["variable"]],
+    stub = if (!listing) "label",
     headers = meta[["headers"]],
     alignments = meta[["alignments"]][ids],
     spanners = meta[["spanners"]],

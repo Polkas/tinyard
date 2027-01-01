@@ -7,18 +7,35 @@ reference:
   - title: Package
     contents:
       - tinyard-package
-  - title: Compute ARD
+  - title: Analyses
     desc: >
       Compute unrounded Analysis Results Data (ARD) from analysis data.
     contents:
-      - starts_with("ard_")
+      - ard_summary
+      - ard_disposition
+      - ard_safety
+      - ard_ancova
+      - ard_model
+      - ard_person_time
+      - ard_custom
+  - title: ARD building blocks
+    desc: >
+      Summarise variables, count records and missing values, and combine
+      analysis results.
+    contents:
+      - ard_continuous
+      - ard_counts
+      - ard_stack
+      - ard_strata
+      - bind_ard
       - binom_interval
   - title: Display
     desc: >
-      Format an ARD as a clinical table without recomputing results.
+      Format ARD as clinical tables and raw data as listings.
     contents:
       - starts_with("tbl_")
       - -tbl_stack
+      - round5
   - title: Modify and combine tables
     contents:
       - starts_with("add_")
@@ -29,9 +46,9 @@ reference:
       - starts_with("as_")
   - title: Quality control and ARD input/output
     desc: >
-      Reconcile, trace, combine, read, and write ARD.
+      Reconcile, trace, read, and write ARD.
     contents:
-      - matches("^(compare|trace|bind)_ard$|^(read|write)_ard")
+      - matches("^(compare|trace)_ard$|^(read|write)_ard")
   - title: Data
     contents:
       - adam

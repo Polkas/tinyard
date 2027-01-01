@@ -24,7 +24,9 @@ tinyard separates computing results from displaying them:
 | `ard_person_time()` | `tbl_person_time()` |
 | `ard_custom()` (reshape your own results) | `tbl_from_ard()` |
 
-Tables never read raw data, and they never compute statistics.
+Analysis table builders never read raw data or compute statistics.
+`tbl_listing()` takes raw records instead: it shares the decoration and
+export steps but has no ARD to trace.
 
 ## The ARD: results and layout rows
 

@@ -3,9 +3,7 @@
 \name{ard_continuous}
 \alias{ard_continuous}
 \alias{ard_categorical}
-\alias{ard_ae}
-\alias{ard_lab_shift}
-\title{Compute numeric clinical analysis results}
+\title{Compute continuous and categorical analysis results}
 \usage{
 ard_continuous(
   data,
@@ -23,42 +21,12 @@ ard_categorical(
   variables,
   denom = c("column", "row", "all"),
   include_na = FALSE,
-  denominators = NULL
-)
-
-ard_ae(
-  data,
-  population,
-  by = NULL,
-  strata = NULL,
-  subject,
-  soc,
-  pt,
-  sort = c("levels", "frequency"),
-  grade = NULL,
-  difference = FALSE,
-  reference = NULL,
-  conf.level = 0.95,
-  method = c("newcombe", "wald")
-)
-
-ard_lab_shift(
-  data,
-  population,
-  by = NULL,
-  strata = NULL,
-  subject,
-  parameter,
-  baseline,
-  post_baseline,
-  breaks = NULL,
-  categories = NULL,
-  post_rule = NULL
+  denominators = NULL,
+  missing = FALSE
 )
 }
 \arguments{
-\item{data}{A data frame of observations, adverse events, or laboratory
-records, depending on the analysis.}
+\item{data}{A data frame of observations, one row per record.}
 
 \item{by}{Optional character vector naming one or more treatment or
 grouping columns. With multiple columns, each observed combination
@@ -124,75 +92,14 @@ cannot be smaller than their total. Missing response records belong in
 this denominator only when \code{include_na = TRUE}. Zero is valid and
 produces a missing percentage when the numerator is also zero.}
 
-\item{population}{A safety population data frame containing the subject
-identifier and, when \code{by} is supplied, every grouping column.
-All record subjects must be in \code{population}. Subject IDs and
-population grouping assignments cannot be missing, and each subject
-must have an unambiguous assignment. If grouping columns are also in
-\code{data}, all must be present, non-missing and agree with
-\code{population}.}
-
-\item{subject}{Name of the subject identifier column.}
-
-\item{soc, pt}{Names of the system organ class and preferred term columns.}
-
-\item{sort}{Order of adverse event rows. \code{"levels"} uses factor
-level order, otherwise sorted values in the C locale.
-\code{"frequency"} orders system organ classes, and preferred terms
-within each, by descending subject count summed over groups; ties keep
-the \code{"levels"} order. Sorting never changes a result or its key.}
-
-\item{grade}{Optional name of an adverse event grade or severity column.
-Its levels are ordered by factor level order, otherwise ascending
-(numbers numerically). See Details.}
-
-\item{difference}{For \code{ard_ae()}, whether to add treatment
-differences in subject incidence for every row, comparing each group
-with \code{reference}. Requires \code{by} with at least two groups.
-With several \code{by} columns, \code{reference} must be supplied as
-one level per \code{by} column, in that order.}
-
-\item{reference}{For \code{ard_ae()} with \code{difference = TRUE}, the
-reference treatment group; defaults to the first group when \code{by}
-has one column. For several \code{by} columns, supply a character
-vector such as \code{c("Placebo", "F")}; if named, names must match
-\code{by} in order.}
-
-\item{method}{For \code{ard_ae()} with \code{difference = TRUE}, the
-interval method: \code{"newcombe"} (the default; Newcombe hybrid-score
-interval from two Wilson score intervals) or \code{"wald"} (unpooled
-Wald interval). The Wald interval has zero width when both arms have
-0\% (or both 100\%) incidence, which is common for sparse adverse
-event rows; request it explicitly only when a plan specifies it.}
-
-\item{parameter}{Name of the laboratory parameter column.}
-
-\item{baseline, post_baseline}{Names of the baseline and post-baseline
-columns: numeric results when \code{breaks} is supplied, otherwise
-categories such as ADaM \code{BNRIND} and \code{ANRIND}.}
-
-\item{breaks}{Strictly increasing numeric endpoints defining right-closed
-laboratory intervals. The lowest endpoint is included. All observed
-values must be finite and within the endpoints. With the default
-\code{NULL}, the columns already hold \code{categories}; blank
-strings are missing.}
-
-\item{categories}{Ordered character labels, one for each interval defined
-by \code{breaks} (required with \code{breaks}), or the categories in
-order when \code{breaks} is \code{NULL}. Without \code{breaks} it
-defaults to the factor levels of \code{baseline} then
-\code{post_baseline} (their union, in level order, including unused
-levels), followed by any other observed non-blank values sorted in the
-C locale; for character columns this is simply the sorted observed
-values. Supply it explicitly to fix the clinical order, such as
-\code{c("LOW", "NORMAL", "HIGH")}. \code{"min"} and \code{"max"} rules
-pick the first and last category in this order.}
-
-\item{post_rule}{Rule for selecting among distinct observed post-baseline
-results for the same subject and parameter: \code{"first"} or
-\code{"last"} in input order, \code{"min"}, \code{"max"}, or a function
-that takes the non-missing values in input order and returns one of those
-values. The default \code{NULL} rejects distinct observed results.}
+\item{missing}{For \code{ard_categorical()}, whether to also report
+variable-level \code{n_miss}, \code{p_miss}, \code{n_nonmiss},
+\code{p_nonmiss}, and \code{N_obs} as in
+\code{\link{ard_missing}()}. These use all eligible input records in
+the group and stratum, and are independent of \code{denom} and any
+supplied \code{denominators}. This does not change \code{include_na}:
+if both options are true, the missing response is also shown as a
+category using the requested categorical denominator rule.}
 }
 \value{
 A data frame with zero or more \code{group1}/\code{group1_level},
@@ -206,8 +113,9 @@ denominators are \code{NA}. An analysis with no results has zero rows and
 the same columns.
 }
 \description{
-Create flat analysis results data for continuous variables, categorical
-variables, adverse event incidence, and laboratory category shifts.
+Create flat analysis results data for continuous and categorical
+variables. Use \code{\link{ard_ae}()} and
+\code{\link{ard_lab_shift}()} for subject-level safety summaries.
 }
 \details{
 Continuous results include the group size (\code{N}), observed count
@@ -247,74 +155,9 @@ values do not contribute to a grouped analysis. Unused factor levels of
 the grouping column are retained as empty groups; absent character group
 values do not create groups.
 
-Levels of factors keep their order. Other grouping, category, system
-organ class, preferred term, and parameter values are sorted (numbers
-numerically, text in the C locale), so results do not depend on record
-order or on the session locale.
-
-Supply adverse event records already restricted to treatment-emergent
-events. The first row counts subjects with any record. Each system organ
-class then counts subjects at most once, followed by its preferred terms,
-each counted at most once within that class. Every level of a factor
-system organ class gives a row; a preferred term row exists only for an
-observed class and term pair, and is retained across groups. A record
-with a missing class counts only toward the any-event row. A record with
-a class but a missing term counts toward its class and toward a
-missing-term row, placed last within that class (also with
-\code{sort = "frequency"}). That row counts subjects with any record in
-the class whose term is missing, whether or not they also have named
-terms there, so a subject counted in a class row is counted in at least
-one of its term rows. It is labelled \code{"(Missing)"}, suffixed with
-\code{" [NA]"} if that is a term, and its context encodes the missing
-term as \code{-} (for example \code{"ae:pt:4:Skin-"}). Its \code{pt}
-value is missing; no literal term is merged with it.
-
-With \code{grade}, every any-event, class, and term row is followed by one
-row per grade level, plus a missing-grade row (labelled
-\code{"(Missing)"}, suffixed with \code{" [NA]"} if that is a grade
-level) if any grade is missing. Each subject counted in a
-term row is counted in exactly one of its grade rows: the highest grade
-among the subject's records for that term, where a missing grade ranks
-below every observed grade. Grade rows have \code{variable} equal to
-\code{grade}, \code{variable_label} \code{"Maximum grade"}, and the same
-population \code{N}, so they sum to their term row. Term results are the
-same with or without \code{grade}.
-
-Laboratory shift analyses count subjects by baseline-to-post-baseline
-category transition within a parameter and group. Conflicting observed
-baseline values for the same subject and parameter are rejected. Missing
-baseline and post-baseline results are classified separately; a subject
-without records for a represented parameter contributes to the transition
-from missing to missing.
-
-For adverse event and laboratory shift analyses, \code{N} counts unique
-subjects in the safety population for the group (\code{stat_label}
-\code{"Population N"}), not just subjects with records. The population
-defines the groups, so a group with population subjects but no event
-records has zero incidence, not a missing percentage.
-
-With \code{difference = TRUE}, \code{ard_ae()} adds the risk difference
-\eqn{100(p_1 - p_0)} in percentage points for every row, from the same
-counts and population denominators. The group levels identify the
-comparison group (not the reference). These rows have \code{context}
-\code{"difference:<row context>"}, and \code{stat_name}
-\code{estimate}, \code{conf.low}, \code{conf.high}, and
-\code{conf.level}; the \code{stat_label} of \code{estimate} names the
-method. A comparison with an empty group is not estimable (\code{NA}).
-
-\code{ard_ae()} and \code{ard_lab_shift()} also return design rows that
-let \code{\link{tbl_ae}()} and \code{\link{tbl_lab_shift}()} rebuild the
-table from the ARD alone. Group rows have \code{variable}
-\code{"design"} and \code{context} \code{"design:group"}, with the
-display \code{order}, safety population \code{N} and, with
-differences, a \code{reference} flag for each group. Display-order rows
-have \code{stat_name} \code{"order"}, missing group selectors, the
-\code{variable} and \code{context} of each table
-row, and the row label in \code{stat_label}. A laboratory shift with no
-parameters keeps one order row for the parameter column with
-\code{context} \code{"lab:empty"}. For results-only QC, drop layout rows:
-those with \code{variable} \code{"design"} or \code{stat_name}
-\code{"order"}.
+Levels of factors keep their order. Other grouping and category values
+are sorted (numbers numerically, text in the C locale), so results do
+not depend on record order or on the session locale.
 }
 \section{Result key and row order}{
 
@@ -359,28 +202,6 @@ producers with \code{\link{bind_ard}()} and save them losslessly with
 \code{\link{write_ard_csv}()}.
 }
 
-\section{Safety result contexts}{
-
-Safety contexts are deterministic and independent of record order. Each
-component is written as its UTF-8 byte length, a colon, and its text; a
-missing component is written as \code{-}. Components are concatenated
-after a prefix:
-\tabular{ll}{
-  \code{ae:any} \tab any adverse event \cr
-  \code{ae:soc:}\emph{soc} \tab system organ class \cr
-  \code{ae:pt:}\emph{soc pt} \tab preferred term within its class \cr
-  \emph{term}\code{:grade:}\emph{grade} \tab maximum grade within a
-    term context \cr
-  \code{shift:}\emph{parameter baseline post} \tab lab transition
-}
-For example, \code{"ae:pt:4:Skin4:Rash"} is Rash within Skin,
-\code{"ae:pt:4:Skin4:Rash:grade:1:3"} is maximum grade 3 for that term,
-and
-\code{"shift:3:ALT6:Normal-"} is ALT from Normal to missing. The encoding
-is unambiguous, so a context can be decoded without the display table,
-and a missing category is distinct from any literal label.
-}
-
 \section{Scope and interoperability}{
 
 \pkg{tinyard} implements a focused set of clinical summaries. Every
@@ -408,42 +229,6 @@ key <- c("group1_level", "context", "stat_name", "stat_value")
 head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
 head(ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")[key])
 
-# Safety N counts ADSL subjects, including those without ADAE records
-ae <- ard_ae(adae, saf,
-  by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
-  pt = "AEDECOD"
-)
-any_ae <- subset(ae, context == "ae:any" & !is.na(group1_level))
-any_ae[key]
-# QC: any-event n against independently deduplicated subjects
-ids <- unique(adae$USUBJID)
-stopifnot(any_ae$stat_value[any_ae$stat_name == "n"] ==
-  table(saf$TRT01A[saf$USUBJID \%in\% ids]))
-tbl_ae(ae)
-
-# Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
-lb <- adlb[adlb$AVISITN > 0, ]
-shift <- ard_lab_shift(lb, saf,
-  by = "TRT01A", subject = "USUBJID",
-  parameter = "PARAMCD", baseline = "BNRIND",
-  post_baseline = "ANRIND",
-  categories = c("LOW", "NORMAL", "HIGH"),
-  post_rule = "max"
-)
-subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH" &
-  stat_name != "order")[key]
-tbl_lab_shift(shift)
-
-# Numeric mode: categorize BASE and AVAL with right-closed breaks
-uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
-  by = "TRT01A",
-  subject = "USUBJID", parameter = "PARAMCD",
-  baseline = "BASE", post_baseline = "AVAL",
-  breaks = c(-Inf, 34, Inf),
-  categories = c("<= ULN", "> ULN"), post_rule = "max"
-)
-unique(uln$context[uln$stat_name == "n"])
-
 # Denominator edge cases: for A/Yes, n is 1; N is 2 by column,
 # 3 by row, and 4 overall
 dat <- data.frame(
@@ -465,6 +250,6 @@ cell("all")
 cell("column", include_na = TRUE) # A's missing response increases N to 3
 }
 \seealso{
-\code{\link{tbl_summary}}, \code{\link{tbl_ae}},
-  \code{\link{tbl_lab_shift}}
+\code{\link{tbl_summary}}, \code{\link{ard_ae}},
+  \code{\link{ard_lab_shift}}, \code{\link{ard_total_n}}
 }

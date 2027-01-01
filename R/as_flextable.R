@@ -14,7 +14,15 @@ as_flextable.tinyard <- function(x, ...) {
   display <- .tlg_display(x)
   body <- display$body
   columns <- names(body)
-  label <- match("label", columns)
+  if (is.null(display$stub) && !nrow(body)) {
+    body <- .tlg_empty_body(body, display$stub)
+  }
+  if (is.null(display$stub) && ".row_id" %in% columns) {
+    # flextable adds this column internally when rendering HTML.
+    at <- match(".row_id", columns)
+    names(body)[at] <- utils::tail(make.unique(c(columns[-at], ".tinyard_row_id")), 1L)
+  }
+  label <- match(display$stub, columns)
   labels <- which(display$row_type == "label")
   nested <- which(display$row_type %in% c("level", "missing"))
   align <- c(l = "left", c = "center", r = "right")[display$alignments]
@@ -22,7 +30,7 @@ as_flextable.tinyard <- function(x, ...) {
   out <- flextable::flextable(body)
   out <- flextable::set_header_labels(
     out,
-    values = stats::setNames(as.list(display$headers), columns)
+    values = stats::setNames(as.list(display$headers), names(body))
   )
   if (length(display$spanners)) {
     owner <- character(length(columns))

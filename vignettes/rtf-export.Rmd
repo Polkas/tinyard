@@ -107,3 +107,51 @@ unlink(path)
 
 Readers differ in how they paginate RTF, so open the file in your
 recipients' reader and check the print layout.
+
+## Raw-data listings
+
+Use `tbl_listing()` for individual records instead of summary statistics.
+Each `group_by` key column moves to the left and repeated values in
+consecutive rows are suppressed. Rows keep input
+order unless `sort = TRUE` sorts them by the key columns. Headers default
+to each column's `label` attribute, as on ADaM datasets, and `na_str`
+sets the text for missing values. The result uses the same header, title,
+footnote, and export functions as an analysis table, without building an
+ARD.
+
+Use `digits` to format selected numeric columns with fixed decimal places.
+An explicitly selected `tinyard.round_type` option also applies to these
+columns; when unset, listings retain base R formatting. Date-times show
+whole seconds. Preformat the column as character to show a different
+precision, such as hours and minutes only.
+RTF readers determine page breaks after export, so suppressed keys do not
+automatically reappear on continuation pages. Set `repeat_keys = TRUE` in
+`as_rtf()` to display every key on every row; review the paginated document.
+RTF listing widths are based on content by default and can be overridden
+with `col_widths`.
+
+Apple Pages may not repeat column headers or show page footnotes when
+importing RTF. In Pages, use `decimal = FALSE` to keep numbers together
+and `footnotes = "table"` to place notes after the last row.
+
+```{r}
+records <- data.frame(
+  Visit = c("Baseline", "Baseline", "Week 4"),
+  Score = c(12, 10, NA),
+  Subject = c("01", "02", "01")
+)
+attr(records$Subject, "label") <- "Subject ID"
+listing <- tbl_listing(records, group_by = "Subject", sort = TRUE,
+  na_str = "Missing", digits = c(Score = 1)) |>
+  add_title("Listing 16.2.1: Scores by visit") |>
+  add_footnote("Illustrative data.")
+
+path <- tempfile(fileext = ".rtf")
+as_rtf(listing, file = path, repeat_keys = TRUE, decimal = FALSE,
+  footnotes = "table")
+unlink(path)
+as_tinytable(listing)
+```
+
+With the optional flextable package, use `flextable::as_flextable(listing)`
+to build an editable Word table.

@@ -23,6 +23,53 @@ safety_shuffle <- function(ard) {
   ard[c(rev(i[i %% 2L == 0L]), i[i %% 2L == 1L]), ]
 }
 
+# The group universe comes from the full safety population, not each stratum.
+gap_pop <- data.frame(id = 1:4, arm = c("A", "A", "B", "B"),
+  site = c("X", "X", "Y", "Y"), region = c("E", "E", "W", "W"))
+gap_events <- data.frame(id = c(1L, 3L), soc = "Skin", pt = "Rash")
+for (as_factor in c(FALSE, TRUE)) {
+  population <- gap_pop
+  if (as_factor) population$arm <- factor(population$arm, levels = c("A", "B"))
+  for (by in list("arm", c("arm", "region"))) {
+    if (as_factor && length(by) > 1L) next
+    gap_ard <- ard_ae(gap_events, population, by = by, strata = "site",
+      subject = "id", soc = "soc", pt = "pt")
+    group_n <- subset(gap_ard, context == "design:group" & stat_name == "N")
+    expect_equal(group_n$stat_value, c(2, 0, 0, 2))
+    expect_identical(group_n$group1_level, rep(c("A", "B"), 2))
+    if (length(by) == 2L) {
+      expect_identical(group_n$group2_level, rep(c("E", "W"), 2))
+    }
+    gap_table <- tbl_ae(gap_ard)
+    any_rows <- grepl("Any adverse event", gap_table$table_body$label)
+    expect_identical(gap_table$table_body$stat_1[any_rows], c("1 (50.0%)", "0"))
+    expect_identical(gap_table$table_body$stat_2[any_rows], c("0", "1 (50.0%)"))
+    expect_identical(tbl_ae(gap_ard, min_pct = 1)$table_body,
+      gap_table$table_body)
+  }
+}
+
+# Mixed factor and character joint groups retain the global declared grid,
+# including groups absent from a stratum, and retain traceable differences.
+gap_factor <- gap_pop
+gap_factor$arm <- factor(gap_factor$arm, levels = c("B", "A"))
+joint_gap <- ard_ae(gap_events, gap_factor, by = c("arm", "region"),
+  strata = "site", subject = "id", soc = "soc", pt = "pt",
+  difference = TRUE, reference = c("A", "E"))
+joint_n <- subset(joint_gap, context == "design:group" & stat_name == "N")
+expect_identical(joint_n$group1_level, rep(c("B", "B", "A", "A"), 2))
+expect_identical(joint_n$group2_level, rep(c("E", "W", "E", "W"), 2))
+expect_equal(joint_n$stat_value, c(0, 0, 2, 0, 0, 2, 0, 0))
+joint_table <- tbl_ae(joint_gap)
+expect_true(all(c("stat_1", "stat_2", "stat_3", "stat_4") %in%
+  names(joint_table$table_body)))
+expect_true(all(trace_ard(joint_table)$strata1_level %in% c("X", "Y")))
+gap_path <- tempfile(fileext = ".csv")
+write_ard_csv(joint_gap, gap_path)
+expect_identical(tbl_ae(read_ard_csv(gap_path))$table_body,
+  joint_table$table_body)
+unlink(gap_path)
+
 # Graded adverse event tables nest maximum-grade rows under each term.
 pop <- data.frame(id = 1:4, arm = c("A", "A", "B", "B"))
 ev <- data.frame(

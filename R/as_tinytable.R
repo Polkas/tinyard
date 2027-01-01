@@ -25,6 +25,10 @@
 #'   digit of their first number; if \code{FALSE}, keep the column alignments.
 #' @param footnotes RTF footnote placement: \code{"page"} repeats them in the
 #'   page footer (the default); \code{"table"} places them after the table.
+#' @param repeat_keys For RTF listings, repeat grouping values on every row
+#'   when \code{TRUE}, so they remain visible after automatic page breaks.
+#'   The default \code{FALSE} retains duplicate suppression. Other table
+#'   types do not support \code{TRUE}.
 #' @details \code{as_tinytable()} maps the display to public \pkg{tinytable} styles:
 #' headers and spanning headers are bold, label rows are bold, and level and
 #' missing rows are indented. Leading spaces in labels, such as stratum blocks,
@@ -67,6 +71,9 @@
 #' last row is also kept with the footnotes. A right-aligned "Page X of Y" footer uses RTF
 #' page fields; readers that do not update fields show placeholder
 #' numbers.
+#' RTF readers decide page breaks, so suppressed listing keys are not
+#' automatically repeated on continuation pages. Use \code{repeat_keys = TRUE}
+#' to show all keys on every row and check the paginated document.
 #'
 #' With \code{decimal = TRUE}, body cells outside the label column that
 #' start with a number, optionally after \code{<} or \code{>} (for example
@@ -75,7 +82,8 @@
 #' following left-aligned tab for the remainder. The tab position is
 #' estimated from the font size so that the widest aligned text is centred
 #' within the cell where possible. Blank cells,
-#' dashes, and headers keep the column alignment. All text is escaped, and
+#' dashes, and headers keep the column alignment. For listings, only numeric
+#' columns use decimal alignment. All text is escaped, and
 #' non-ASCII characters are written as
 #' Unicode escapes. Text must be valid UTF-8.
 #' @returns \code{as_tinytable()} returns a native \pkg{tinytable} object.
@@ -127,17 +135,20 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
   body <- display$body
   columns <- names(body)
   row_type <- display$row_type
+  stub <- display$stub
   # tinytable requires a body row; an empty table shows one "No data" row.
   if (!nrow(body)) {
-    body[1L, ] <- ""
-    body$label <- .tlg_no_data
+    body <- .tlg_empty_body(body, stub)
     row_type <- "term"
   }
   # Builders indent stratum blocks and nested labels with leading spaces;
   # HTML, LaTeX, and Typst show them unevenly, so they become indent levels.
-  label <- match("label", columns)
-  depth <- .tlg_label_depth(body$label)
-  body$label <- sub("^[ \u00a0]+", "", body$label)
+  label <- match(stub, columns)
+  depth <- integer(nrow(body))
+  if (!is.null(stub)) {
+    depth <- .tlg_label_depth(body[[stub]])
+    body[[stub]] <- sub("^[ \u00a0]+", "", body[[stub]])
+  }
   depth <- depth + (row_type %in% c("level", "missing"))
   # Rows are indented one level below their nearest shallower row, so levels
   # directly under a stratum heading are not indented twice.
@@ -207,6 +218,9 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
   # Each `fn` formats the original cell text, so the indent call must escape.
   escape <- isTRUE(args[["escape"]])
   markdown <- function(text) {
+    if (is.null(stub)) {
+      text <- gsub("\r\n|[\r\n\t]", " ", text)
+    }
     if (escape) {
       text <- .tlg_escape_markdown(text)
     }
@@ -259,6 +273,14 @@ as_tinytable <- function(x, ..., multipage = TRUE) {
 #' Display text for a table with no body rows.
 #' @noRd
 .tlg_no_data <- "No data"
+
+#' Put an empty-table message in the stub or first listing column.
+#' @noRd
+.tlg_empty_body <- function(body, stub) {
+  body[1L, ] <- ""
+  body[[if (is.null(stub)) 1L else stub]] <- .tlg_no_data
+  body
+}
 
 #' Combine table footnotes and supplied notes for tinytable.
 #' @noRd

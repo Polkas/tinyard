@@ -67,6 +67,27 @@ expect_identical(
   c("NE", "NE", "0.0")
 )
 
+expect_equal(round5(c(2.25, -2.25, 2.675, -25), c(1, 1, 2, -1)),
+  c(2.3, -2.3, 2.68, -30))
+expect_identical(round5(c(NA_real_, NaN, Inf), 1), c(NA_real_, NaN, Inf))
+expect_identical(round5(1234567890123456), 1234567890123456)
+expect_error(round5(structure(15, class = "integer64")), "unclassed")
+expect_error(round5(2.25, 0.5), "`digits`")
+local({
+  old <- options(tinyard.round_type = "even")
+  on.exit(options(old))
+  ard <- ard_summary(data.frame(y = 2.25))
+  render_mean <- function() {
+    tbl_summary(ard, statistic = list(y = "{mean}"))$table_body$stat_1[[1L]]
+  }
+  expect_identical(render_mean(), "2.2")
+  options(tinyard.round_type = "round5")
+  expect_identical(render_mean(), "2.3")
+  expect_equal(ard$stat_value[ard$stat_name == "mean"], 2.25)
+  options(tinyard.round_type = NA_character_)
+  expect_error(render_mean(), "tinyard.round_type")
+})
+
 # options(tinyard.missing) relabels missing results in every builder and
 # output format; the ARD keeps numeric NA.
 arm_data <- data.frame(

@@ -3,8 +3,11 @@
 #' Build clinical trial summary tables from ADaM-style data while keeping
 #' every statistic, hypothesis test, and treatment difference as unrounded,
 #' flat numeric Analysis Results Data (ARD) for independent quality control.
+#' ARD values marked \code{fmt_fn = "percent"} are stored on the 0 to 100
+#' scale: use \code{25} for 25\%, not \code{0.25}. P-values are not
+#' percentages and remain on the 0 to 1 scale.
 #'
-#' Every table is two steps. An \code{ard_*()} function computes the ARD as a
+#' A summary table is built in two steps. An \code{ard_*()} function computes the ARD as a
 #' plain data frame, and the matching \code{tbl_*()} function formats it for
 #' display without recomputing anything:
 #' \itemize{
@@ -27,6 +30,10 @@
 #'     against an independent calculation.
 #' }
 #'
+#' Use \code{\link{tbl_listing}()} to display raw records without computing
+#' an ARD. Its \code{na_str} argument controls missing values in listings
+#' independently of the \code{tinyard.missing} option.
+#'
 #' The synthetic example datasets are documented in \code{\link{adam}}, and
 #' the table object in \code{\link{tinyard-class}}. Start with
 #' \code{vignette("clinical-tables", package = "tinyard")}; list all guides
@@ -39,6 +46,11 @@
 #'     with no observed values. Default \code{"NE"}. The option is read when
 #'     a table is built; the ARD always keeps numeric \code{NA}. For example,
 #'     \code{options(tinyard.missing = "n/a")}.}
+#'   \item{\code{tinyard.round_type}}{Rounding used for table cells and
+#'     listings with \code{digits}. Unset (default) keeps the legacy summary
+#'     calculation and base R listing formatting; \code{"round5"} uses
+#'     SAS-style round half away from zero (see \code{\link{round5}()});
+#'     \code{"even"} uses base \code{round()}. The ARD is never rounded.}
 #' }
 #'
 #' @keywords internal

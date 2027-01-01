@@ -129,11 +129,20 @@ class and method declarations in the installed UML. Locate it with
 
 ## README gallery
 
-To regenerate the README previews and GIF from the synthetic ADaM examples,
-install the current `tinyard` source, then run `Rscript data-raw/readme-figures.R`
-from the repository root. Generation uses Chrome or Chromium and FFmpeg;
-set `CHROME` to the browser executable if `google-chrome` is not on `PATH`.
-These tools are not package dependencies.
+The [gallery script](data-raw/readme-figures.R) separates the table examples
+and styling from image generation. Source it in R to inspect the tables
+without writing images. To replace the README previews and GIF in
+`man/figures/`, run from the repository root:
+
+```sh
+R CMD INSTALL .
+Rscript data-raw/readme-figures.R
+```
+
+Image generation needs Chrome or Chromium and `ffmpeg` on `PATH`. The
+script also checks the usual macOS app locations; set `CHROME` to the
+browser executable if it is not detected. These tools are not package
+dependencies.
 
 ## Building and checking
 

@@ -42,7 +42,8 @@ and choose which to show with \code{\link{tbl_summary}()}.
 }
 \details{
 The verbs work on any \code{tinyard} object and leave their
-  input unchanged.
+  input unchanged. In a \code{\link{tbl_listing}()}, display column IDs
+  are the input column names and population counts are not available.
 }
 \examples{
 tab <- ard_summary(adsl, by = "TRT01A", variables = c("AGE", "SEX"),

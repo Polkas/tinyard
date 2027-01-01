@@ -7,7 +7,7 @@
 
 #' Store display order for each observed stratum tuple in a wire ARD.
 #' @noRd
-.ard_wire_strata_order <- function(ard) {
+.ard_wire_strata_order <- function(ard, ranks = NULL) {
   strata <- .ard_wire_pairs(names(ard), "strata")
   m <- length(strata) %/% 2L
   if (!m || !nrow(ard)) return(ard)
@@ -25,7 +25,7 @@
   design$context <- "design:strata"
   design$stat_name <- "strata_order"
   design$stat_label <- "Stratum display order"
-  design$stat_value <- seq_len(nrow(design))
+  design$stat_value <- if (is.null(ranks)) seq_len(nrow(design)) else ranks
   design$fmt_fn <- "integer"
   out <- rbind(ard, design)[names(.ard_wire_schema(k, m))]
   rownames(out) <- NULL

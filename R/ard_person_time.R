@@ -85,9 +85,9 @@
 #'   follow_up = "exposure", follow_up_unit = "years")
 #'
 #' # Treatment-emergent adverse events per 100 person-years of exposure.
-#' exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+#' exposure <- subset(adex, SAFFL == "Y" & PARAMCD == "TRTDUR")
 #' exposure$YEARS <- exposure$AVAL / 365.25
-#' teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+#' teae <- subset(adae, TRTEMFL == "Y" & SAFFL == "Y")
 #' ard_person_time(teae, exposure, by = "TRT01A", subject = "USUBJID",
 #'   follow_up = "YEARS", follow_up_unit = "years") |>
 #'   tbl_person_time()

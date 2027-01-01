@@ -128,7 +128,7 @@ non-ASCII characters are written as
 Unicode escapes. Text must be valid UTF-8.
 }
 \examples{
-itt <- adsl[adsl$ITTFL == "Y", ]
+itt <- subset(adsl, ITTFL == "Y")
 tab <- ard_summary(itt,
   by = "TRT01A",
   variables = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),

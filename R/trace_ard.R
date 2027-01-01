@@ -40,7 +40,7 @@
 #' head(cells)
 #'
 #' # The results behind the first age cell, before rounding.
-#' first <- cells[cells$row == 1L & cells$column == "stat_1", ]
+#' first <- subset(cells, row == 1L & column == "stat_1")
 #' first[c("stat_name", "stat_value")]
 #' tab$table_body$stat_1[[1L]]
 #' @seealso \code{\link{compare_ard}} to reconcile the results themselves.

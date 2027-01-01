@@ -849,7 +849,7 @@
 #' @seealso \code{\link{tbl_summary}}, \code{\link{ard_ae}},
 #'   \code{\link{ard_lab_shift}}, \code{\link{ard_total_n}}
 #' @examples
-#' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
+#' saf <- subset(adsl, SAFFL == "Y") # ADSL safety population
 #' key <- c("group1_level", "context", "stat_name", "stat_value")
 #'
 #' head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])
@@ -1530,7 +1530,7 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
 #' @seealso \code{\link{tbl_ae}}, \code{\link{tbl_lab_shift}},
 #'   \code{\link{ard_continuous}}
 #' @examples
-#' saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
+#' saf <- subset(adsl, SAFFL == "Y") # ADSL safety population
 #' key <- c("group1_level", "context", "stat_name", "stat_value")
 #'
 #' # Safety N counts ADSL subjects, including those without ADAE records
@@ -1547,7 +1547,7 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
 #' tbl_ae(ae)
 #'
 #' # Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
-#' lb <- adlb[adlb$AVISITN > 0, ]
+#' lb <- subset(adlb, AVISITN > 0)
 #' shift <- ard_lab_shift(lb, saf,
 #'   by = "TRT01A", subject = "USUBJID",
 #'   parameter = "PARAMCD", baseline = "BNRIND",
@@ -1560,7 +1560,7 @@ ard_categorical <- function(data, by = NULL, strata = NULL, variables,
 #' tbl_lab_shift(shift)
 #'
 #' # Numeric mode: categorize BASE and AVAL with right-closed breaks
-#' uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
+#' uln <- ard_lab_shift(subset(lb, PARAMCD == "ALT"), saf,
 #'   by = "TRT01A",
 #'   subject = "USUBJID", parameter = "PARAMCD",
 #'   baseline = "BASE", post_baseline = "AVAL",

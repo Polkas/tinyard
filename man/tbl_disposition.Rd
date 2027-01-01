@@ -29,7 +29,7 @@ displays as \code{NE}. Missing statuses, reasons, and flags are shown
 explicitly. Strata form separate blocks.
 }
 \examples{
-randomized <- adsl[adsl$RANDFL == "Y", ]
+randomized <- subset(adsl, RANDFL == "Y")
 disposition <- ard_disposition(randomized, by = "TRT01P",
   subject = "USUBJID", status = "EOSSTT", reason = "DCSREAS",
   reason_for = "DISCONTINUED")

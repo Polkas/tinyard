@@ -19,7 +19,7 @@ against independent base-R recounts and also check selected display rows.
 ```{r}
 library(tinyard)
 
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 arm_n <- function(ids) as.vector(table(saf$TRT01A[saf$USUBJID %in% ids]))
 key_part <- function(x) {
   x <- enc2utf8(as.character(x))
@@ -43,7 +43,7 @@ with any record. Records with a missing SOC count only toward that row.
 Within a known SOC, a missing PT gets a distinct missing-term row.
 
 ```{r}
-teae <- adae[adae$TRTEMFL == "Y", ]
+teae <- subset(adae, TRTEMFL == "Y")
 ae_ard <- ard_ae(teae,
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"
@@ -161,7 +161,7 @@ highest) observed category, without using visits. The rule comes from the
 analysis plan.
 
 ```{r}
-lb <- adlb[adlb$AVISITN > 0, ]
+lb <- subset(adlb, AVISITN > 0)
 cats <- c("LOW", "NORMAL", "HIGH")
 shift <- ard_lab_shift(
   lb,
@@ -197,7 +197,7 @@ for (param in c("ALT", "AST")) {
       key_part(category(cells$from)), key_part(category(cells$to))),
     stat_name = "n", stat_value = cells$stat_value
   )
-  actual <- subset(shift$ard, variable == param & stat_name == "n")
+  actual <- shift$ard[shift$ard$variable == param & shift$ard$stat_name == "n", ]
   stopifnot(
     compare_ard(actual, expected)$ok,
     apply(counts, 3, sum) == table(saf$TRT01A)
@@ -229,7 +229,7 @@ in the lower category. ALT's upper limit of normal is 34 U/L, so pooling
 LOW and NORMAL reproduces the categorical shift:
 
 ```{r}
-alt <- lb[lb$PARAMCD == "ALT", ]
+alt <- subset(lb, PARAMCD == "ALT")
 uln <- ard_lab_shift(
   alt,
   population = saf, by = "TRT01A", subject = "USUBJID",

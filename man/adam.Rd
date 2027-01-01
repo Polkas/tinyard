@@ -125,7 +125,7 @@ submission. They describe no real subjects; \file{data-raw/adam.R} in the
 source repository regenerates them.
 }
 \examples{
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 ard_ae(adae, saf,
   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
   pt = "AEDECOD"

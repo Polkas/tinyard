@@ -77,13 +77,17 @@ provenance.
 ```{r}
 library(tinyard)
 
-itt <- adsl[adsl$ITTFL == "Y", ]
-ard <- ard_summary(itt,
+# Reuse the population and settings in the manifest below.
+population <- list(variable = "ITTFL", values = "Y")
+itt <- adsl[adsl[[population$variable]] %in% population$values, ]
+settings <- list(
   by = "TRT01A", variables = c("AGE", "SEX"),
   label = c(AGE = "Age (years)", SEX = "Sex"),
   overall = TRUE, p = TRUE, n = TRUE, difference = TRUE,
   reference = "Placebo", conf.level = 0.95
 )
+# Merge arguments; settings take precedence for matching names.
+ard <- do.call(ard_summary, utils::modifyList(list(data = itt), settings))
 path <- tempfile(fileext = ".rds")
 saveRDS(ard, path)
 saved <- readRDS(path)
@@ -106,6 +110,42 @@ csv <- read_ard_csv(path)
 unlink(path)
 identical(csv, ard)
 ```
+
+### Save results with a manifest
+
+The same approach works for any `ard_*()` result. Keep a separate manifest
+alongside the ARD so that its source and analysis choices can be reviewed.
+Here, the same `population` and `settings` used above are saved in an
+ordinary R list. The source and script are supplied by the analyst, not
+captured automatically; the script name is illustrative. For your own
+analysis, record the source data snapshot or version, all relevant filters
+and settings, resolved defaults where needed, and the actual script and
+revision. Check that the manifest describes the analysis actually run.
+
+```{r}
+manifest <- list(
+  analysis_id = "demographics",
+  source = "tinyard::adsl (synthetic data)",
+  population = population,
+  analysis = "ard_summary",
+  settings = settings,
+  program = "demographics.R (illustrative)",
+  ard_file = "demographics-ard.csv"
+)
+
+out <- tempfile("tinyard-qc-")
+if (!dir.create(out)) stop("Could not create the output directory.")
+write_ard_csv(ard, file.path(out, manifest$ard_file))
+saveRDS(manifest, file.path(out, "manifest.rds"))
+manifest
+```
+
+This example uses a temporary directory; choose a persistent location for
+your own work. RDS preserves the structured list for use in R; it is not an
+ARS export. Existing files at the same paths are overwritten. For batch
+analyses, record failures and their analysis IDs separately from successful
+ARDs, and review them before publishing. Warnings are not captured by this
+manifest. See the [batch model example](custom-analyses.html#handle-failed-models-in-a-batch).
 
 To save the results of several analyses together, combine them with
 `bind_ard()` first. It drops layout rows the analyses share and stops when
@@ -211,7 +251,7 @@ returns results only, so no subsetting is needed. The reference only needs the k
 the same units as production (here, percentages rather than proportions).
 
 ```{r}
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 result <- ard_categorical(saf, by = "TRT01A", variables = "AGEGR1")
 stopifnot(
   is.numeric(result$stat_value),
@@ -255,10 +295,10 @@ strata <- c("SEX", "AGEGR1")
 strat <- ard_categorical(saf, by = "TRT01A", variables = "RACE",
   strata = strata)
 # Design rows are layout metadata, not analysis cells.
-cells <- unique(strat[strat$variable != "design", c(
+cells <- unique(subset(strat, variable != "design", select = c(
   "group1", "group1_level", "strata1", "strata1_level",
   "strata2", "strata2_level", "variable"
-)])
+)))
 cells$N <- 100L # example only: these are record counts on the input scale
 strat_external <- ard_categorical(saf, by = "TRT01A", variables = "RACE",
   strata = strata, denominators = cells)
@@ -329,7 +369,7 @@ counts. Contexts encode each SOC and PT as its byte length and text, so an
 independent recount of ADAE can rebuild the key:
 
 ```{r}
-teae <- adae[adae$TRTEMFL == "Y", ]
+teae <- subset(adae, TRTEMFL == "Y")
 ae <- ard_ae(teae,
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"

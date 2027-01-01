@@ -59,15 +59,15 @@ stratum, in stored order, each under a \code{column: level} heading, as in
 \code{\link[=tbl_summary]{tbl_summary()}}; a footnote states that each stratum has its own model.
 }
 \examples{
-wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+wk8 <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISIT == "Week 8" & ANL02FL == "Y")
 ard_ancova(wk8, by = "TRT01P", response = "CHG", covariates = "BASE",
   reference = "Placebo") |>
   tbl_ancova()
 
 # Descriptive rows, and one fit per visit stratum.
-observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+observed <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISITN > 0 & ANL01FL == "Y")
 by_visit <- ard_ancova(observed, by = "TRT01P", strata = "AVISIT",
   response = "CHG", covariates = "BASE", reference = "Placebo",
   describe = c(Baseline = "BASE"))

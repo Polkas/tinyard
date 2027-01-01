@@ -138,8 +138,8 @@ Select one record per subject: efficacy population, ADAS-Cog, Week 8, LOCF
 analysis records.
 
 ```{r}
-pop <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+pop <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISIT == "Week 8" & ANL02FL == "Y")
 
 arms <- levels(pop$TRT01P)
 arms
@@ -367,8 +367,8 @@ tbl_responder <- function(ard, digits = 1L) {
 Observed ADAS-Cog records at Week 8 in the efficacy population:
 
 ```{r}
-week8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL01FL == "Y", ]
+week8 <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISIT == "Week 8" & ANL01FL == "Y")
 
 resp_ard <- ard_responder(week8, by = "TRT01P", variable = "CHG",
   threshold = -4)
@@ -452,7 +452,10 @@ batch <- lapply(batch_analyses, function(analysis) {
   )
 })
 failed <- vapply(batch, function(result) !is.null(result$error), logical(1))
-failures <- lapply(batch[failed], `[[`, "error")
+failures <- data.frame(
+  analysis_id = names(batch)[failed],
+  error = vapply(batch[failed], `[[`, character(1), "error")
+)
 successful_ards <- lapply(batch[!failed], `[[`, "ard")
 names(successful_ards)
 failures
@@ -460,6 +463,9 @@ failures
 
 Review the failure messages before publishing any tables from the batch;
 the successful ARDs do not represent the full set of planned analyses.
+Keep failures and their analysis IDs separately from successful ARDs.
+For an example of recording provenance alongside an ARD, see the
+[ARD quality control vignette](ard-qc.html#save-results-with-a-manifest).
 
 ## Common things to check
 

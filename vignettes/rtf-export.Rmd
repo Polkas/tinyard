@@ -15,7 +15,7 @@ Compute results with an `ard_*()` function, display them with the matching
 ```{r}
 library(tinyard)
 
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 tab <- ard_summary(saf,
   by = "TRT01A",
   variables = c("AGE", "SEX", "BMIBL"),
@@ -82,7 +82,7 @@ Tables longer than a page continue on the next one with the titles and
 column headers repeated, as in this adverse event summary:
 
 ```{r}
-teae <- adae[adae$TRTEMFL == "Y", ]
+teae <- subset(adae, TRTEMFL == "Y")
 ae <- ard_ae(teae,
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"

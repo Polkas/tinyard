@@ -46,9 +46,9 @@ the display column IDs, for example
 \code{modify_header(result_1 = "Placebo\\n(N = 86)")}.
 }
 \examples{
-exposure <- adex[adex$SAFFL == "Y" & adex$PARAMCD == "TRTDUR", ]
+exposure <- subset(adex, SAFFL == "Y" & PARAMCD == "TRTDUR")
 exposure$YEARS <- exposure$AVAL / 365.25
-teae <- adae[adae$TRTEMFL == "Y" & adae$SAFFL == "Y", ]
+teae <- subset(adae, TRTEMFL == "Y" & SAFFL == "Y")
 rates <- ard_person_time(teae, exposure, by = "TRT01A",
   subject = "USUBJID", follow_up = "YEARS", follow_up_unit = "years")
 tbl_person_time(rates)

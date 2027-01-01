@@ -68,7 +68,7 @@ reason meanings, treatment assignment, and population eligibility must be
 specified by the caller; no clinical rules are inferred.
 }
 \examples{
-randomized <- adsl[adsl$RANDFL == "Y", ]
+randomized <- subset(adsl, RANDFL == "Y")
 ard_disposition(randomized, by = "TRT01P", subject = "USUBJID",
   status = "EOSSTT", reason = "DCSREAS", reason_for = "DISCONTINUED",
   flags = c("Safety population" = "SAFFL"), overall = TRUE) |>

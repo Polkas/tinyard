@@ -24,7 +24,7 @@ arms). Row subsetting drops the `label` attributes, so they are passed back.
 
 ```{r}
 library(tinyard)
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 vars <- c("AGE", "BMIBL", "AGEGR1", "SEX")
 labels <- lapply(adsl[vars], attr, "label")
 tested3 <- ard_summary(saf, by = "TRT01A", variables = vars,
@@ -40,7 +40,7 @@ count as a group. Two-sample tests need exactly two arms, so the next examples
 use Placebo versus High Dose:
 
 ```{r}
-two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
+two <- droplevels(subset(saf, TRT01A != "Xanomeline Low Dose"))
 tested2 <- ard_summary(two, by = "TRT01A", variables = vars, label = labels,
   p = TRUE)
 tbl_summary(tested2)$meta$footnotes
@@ -122,7 +122,7 @@ ranks <- wilcox.test(AGE ~ TRT01A, two, exact = FALSE, correct = FALSE)
 pearson <- chisq.test(counts(two, "SEX"), correct = FALSE)
 fisher <- fisher.test(counts(two, "SEX"))
 mh <- mantelhaen.test(table(two$SEX, two$TRT01A, two$SITEID))
-empty <- saf[saf$TRT01A != "Xanomeline Low Dose", ] # Low Dose arm kept, empty
+empty <- subset(saf, TRT01A != "Xanomeline Low Dose") # Low Dose arm kept, empty
 kept <- ard_summary(empty, by = "TRT01A", variables = "AGE", p = TRUE)
 stopifnot(
   near(ard(tested3, "AGE", "p.value"), welch3$p.value),

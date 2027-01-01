@@ -296,13 +296,13 @@ ard |> tbl_summary()
 subset(ard, variable == "AGE" & stat_name == "mean")
 
 ## Within-stratum summaries: one block per parameter and visit
-vs <- advs[advs$SAFFL == "Y" & advs$PARAMCD \%in\% c("SYSBP", "DIABP"), ]
+vs <- subset(advs, SAFFL == "Y" & PARAMCD \%in\% c("SYSBP", "DIABP"))
 ard_summary(vs, by = "TRT01A", strata = c("PARAM", "AVISIT"),
   variables = "AVAL", label = c(AVAL = "Value")) |>
   tbl_summary()
 
 ## Defaults match base R: Welch one-way ANOVA and Fisher's exact test
-saf <- adsl[adsl$SAFFL == "Y", ] # safety population, three arms
+saf <- subset(adsl, SAFFL == "Y") # safety population, three arms
 tested <- ard_summary(saf, by = "TRT01A", variables = c("AGE", "SEX"),
   p = TRUE)
 p <- function(ard, v) {
@@ -316,7 +316,7 @@ stopifnot(
 )
 
 ## Two-sample and stratified tests need two arms
-two <- droplevels(saf[saf$TRT01A != "Xanomeline Low Dose", ])
+two <- droplevels(subset(saf, TRT01A != "Xanomeline Low Dose"))
 two_ard <- ard_summary(two, by = "TRT01A", variables = c("AGE", "SEX"),
   p = TRUE, test = list(AGE = "student",
     SEX = list(method = "mantelhaen.test", strata = "SITEID")))

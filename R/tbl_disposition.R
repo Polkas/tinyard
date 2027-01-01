@@ -12,7 +12,7 @@
 #'   explicitly. Strata form separate blocks.
 #' @returns A `tinyard` table with the displayed, unrounded ARD results.
 #' @examples
-#' randomized <- adsl[adsl$RANDFL == "Y", ]
+#' randomized <- subset(adsl, RANDFL == "Y")
 #' disposition <- ard_disposition(randomized, by = "TRT01P",
 #'   subject = "USUBJID", status = "EOSSTT", reason = "DCSREAS",
 #'   reason_for = "DISCONTINUED")

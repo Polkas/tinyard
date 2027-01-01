@@ -47,10 +47,10 @@ Each input is validated against the ARD schema. Shorter group
   so pass it the ARD of a single \code{\link{ard_summary}()} call.
 }
 \examples{
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 ae <- ard_ae(adae, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD", population = saf)
-lab <- ard_lab_shift(adlb[adlb$AVISITN > 0, ], saf, by = "TRT01A",
+lab <- ard_lab_shift(subset(adlb, AVISITN > 0), saf, by = "TRT01A",
   subject = "USUBJID", parameter = "PARAMCD", baseline = "BNRIND",
   post_baseline = "ANRIND", categories = c("LOW", "NORMAL", "HIGH"),
   post_rule = "max")

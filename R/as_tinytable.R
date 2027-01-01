@@ -91,7 +91,7 @@
 #' \code{as_rtf()} returns a character string if \code{file} is \code{NULL}, or
 #' the output path invisibly otherwise.
 #' @examples
-#' itt <- adsl[adsl$ITTFL == "Y", ]
+#' itt <- subset(adsl, ITTFL == "Y")
 #' tab <- ard_summary(itt,
 #'   by = "TRT01A",
 #'   variables = c("AGE", "AGEGR1", "SEX", "RACE", "BMIBL"),

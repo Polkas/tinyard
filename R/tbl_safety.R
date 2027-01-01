@@ -113,7 +113,7 @@
 #'   displayed results (and differences, when shown) without design rows.
 #' @examples
 #' # Denominators come from the ADSL safety population, not from ADAE
-#' saf <- adsl[adsl$SAFFL == "Y", ]
+#' saf <- subset(adsl, SAFFL == "Y")
 #' ae_ard <- ard_ae(adae, saf,
 #'   by = "TRT01A", subject = "USUBJID", soc = "AEBODSYS",
 #'   pt = "AEDECOD", grade = "AESEV"
@@ -138,7 +138,7 @@
 #'   tbl_ae()
 #'
 #' # Categorical shift from ADaM BNRIND to the highest post-baseline ANRIND
-#' lb <- adlb[adlb$AVISITN > 0, ]
+#' lb <- subset(adlb, AVISITN > 0)
 #' shift <- ard_lab_shift(lb,
 #'   population = saf, by = "TRT01A",
 #'   subject = "USUBJID", parameter = "PARAMCD",
@@ -150,7 +150,7 @@
 #' subset(shift$table_body, variable == "ALT" & grepl("NORMAL ->", label))
 #'
 #' # Numeric mode: categorize BASE and AVAL with breaks
-#' ard_lab_shift(lb[lb$PARAMCD == "ALT", ],
+#' ard_lab_shift(subset(lb, PARAMCD == "ALT"),
 #'   population = saf, by = "TRT01A",
 #'   subject = "USUBJID", parameter = "PARAMCD",
 #'   baseline = "BASE", post_baseline = "AVAL",

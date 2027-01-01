@@ -112,8 +112,8 @@ mapping to CDISC Analysis Results Standard (ARS) identifiers.
 }
 \examples{
 # Efficacy population, ADAS-Cog at Week 8, one LOCF record per subject.
-wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+wk8 <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISIT == "Week 8" & ANL02FL == "Y")
 results <- ard_ancova(wk8,
   by = "TRT01P", response = "CHG", covariates = "BASE",
   reference = "Placebo", describe = c("BASE", "CHG")
@@ -127,8 +127,8 @@ est <- subset(results, context == "ancova:difference" &
 stopifnot(isTRUE(all.equal(est, unname(stats::coef(fit)[2:3]))))
 
 # One fit per post-baseline visit, observed records only.
-observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+observed <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISITN > 0 & ANL01FL == "Y")
 by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
   covariates = "BASE", reference = "Placebo", strata = "AVISIT")
 subset(by_visit, context == "ancova:difference" & stat_name == "estimate",

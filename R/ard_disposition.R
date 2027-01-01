@@ -36,7 +36,7 @@
 #'   Each disposition row has `n`, `N`, and `p` statistics. Row identifiers
 #'   are opaque; their display labels are stored in the design rows.
 #' @examples
-#' randomized <- adsl[adsl$RANDFL == "Y", ]
+#' randomized <- subset(adsl, RANDFL == "Y")
 #' ard_disposition(randomized, by = "TRT01P", subject = "USUBJID",
 #'   status = "EOSSTT", reason = "DCSREAS", reason_for = "DISCONTINUED",
 #'   flags = c("Safety population" = "SAFFL"), overall = TRUE) |>

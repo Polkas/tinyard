@@ -223,7 +223,7 @@ subject population.
 }
 
 \examples{
-saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
+saf <- subset(adsl, SAFFL == "Y") # ADSL safety population
 key <- c("group1_level", "context", "stat_name", "stat_value")
 
 head(ard_continuous(saf, by = "TRT01A", variables = "AGE")[key])

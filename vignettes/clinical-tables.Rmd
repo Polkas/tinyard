@@ -18,7 +18,7 @@ The [safety tables guide](safety-tables.html) covers ADAE and ADLB.
 ```{r}
 library(tinyard)
 
-itt <- adsl[adsl$ITTFL == "Y", ]
+itt <- subset(adsl, ITTFL == "Y")
 demographics <- ard_summary(itt,
   by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
@@ -34,7 +34,8 @@ This is the demographics table in the README gallery. The example uses
 actual treatment, which matches planned treatment in this synthetic dataset,
 and explicitly selects the ITT population. You can set
 display labels with `label`; otherwise the builder uses each variable's
-`label` attribute when present.
+`label` attribute when present. `subset()` excludes rows where the filter
+is `NA`; include missing values explicitly when the analysis requires them.
 
 ## Subject disposition
 
@@ -46,7 +47,7 @@ with missing reasons. Keep the full ARD to inspect the denominator `N` for
 each row.
 
 ```{r}
-randomized <- adsl[adsl$RANDFL == "Y", ]
+randomized <- subset(adsl, RANDFL == "Y")
 disposition <- ard_disposition(randomized,
   by = "TRT01P", subject = "USUBJID", status = "EOSSTT",
   reason = "DCSREAS", reason_for = "DISCONTINUED",
@@ -140,8 +141,8 @@ all vital-sign measurements. Use the `BASE`, `AVAL`, and `CHG` already
 derived in ADVS.
 
 ```{r}
-sbp8 <- advs[advs$PARAMCD == "SYSBP" & advs$AVISIT == "Week 8" &
-  advs$SAFFL == "Y", ]
+sbp8 <- subset(advs, PARAMCD == "SYSBP" & AVISIT == "Week 8" &
+  SAFFL == "Y")
 vitals_ard <- ard_summary(sbp8,
   by = "TRT01A", variables = c("BASE", "AVAL", "CHG"),
   label = c(BASE = "Baseline", AVAL = "Week 8", CHG = "Change from baseline")
@@ -164,8 +165,8 @@ analysis below uses the week 8 LOCF records, grouped by **planned**
 treatment (`TRT01P`); the change estimates use Welch confidence intervals.
 
 ```{r}
-wk8 <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISIT == "Week 8" & adqs$ANL02FL == "Y", ]
+wk8 <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISIT == "Week 8" & ANL02FL == "Y")
 cognition_ard <- ard_summary(wk8,
   by = "TRT01P", variables = "CHG", label = c(CHG = "Change from baseline"),
   difference = TRUE, reference = "Placebo"
@@ -230,8 +231,8 @@ not a mixed model for repeated measures (MMRM). `tbl_ancova()` shows one
 block of rows per visit.
 
 ```{r}
-observed <- adqs[adqs$EFFFL == "Y" & adqs$PARAMCD == "ADASCOG" &
-  adqs$AVISITN > 0 & adqs$ANL01FL == "Y", ]
+observed <- subset(adqs, EFFFL == "Y" & PARAMCD == "ADASCOG" &
+  AVISITN > 0 & ANL01FL == "Y")
 by_visit <- ard_ancova(observed, by = "TRT01P", response = "CHG",
   covariates = "BASE", reference = "Placebo", strata = "AVISIT"
 )
@@ -253,7 +254,7 @@ the subject-level duration first. Treatment duration is not necessarily
 the follow-up time for an event-rate analysis.
 
 ```{r}
-duration <- adex[adex$PARAMCD == "TRTDUR" & adex$SAFFL == "Y", ]
+duration <- subset(adex, PARAMCD == "TRTDUR" & SAFFL == "Y")
 exposure_ard <- ard_summary(duration,
   by = "TRT01A", variables = "AVAL", label = c(AVAL = "Treatment duration (days)"),
   overall = TRUE, p = TRUE

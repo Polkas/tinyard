@@ -38,7 +38,7 @@ Start with `adsl`, the included synthetic subject-level dataset.
 ```r
 library(tinyard)
 
-itt <- adsl[adsl$ITTFL == "Y", ]
+itt <- subset(adsl, ITTFL == "Y")
 
 ard <- ard_summary(itt, by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
@@ -78,8 +78,8 @@ The examples below use the included synthetic datasets or small inline data.
 visit blocks, in one call.
 
 ```r
-saf <- adsl[adsl$SAFFL == "Y", ]
-bp <- advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ]
+saf <- subset(adsl, SAFFL == "Y")
+bp <- subset(advs, SAFFL == "Y" & PARAMCD %in% c("SYSBP", "DIABP"))
 vs <- merge(bp, saf[c("USUBJID", "SEX")], by = "USUBJID")
 vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
 
@@ -93,8 +93,8 @@ at least 25% incidence in any treatment arm. ARD percentages and incidence
 thresholds use the 0–100 scale: `25` means 25%, not `0.25`.
 
 ```r
-saf <- adsl[adsl$SAFFL == "Y", ]
-teae <- adae[adae$TRTEMFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
+teae <- subset(adae, TRTEMFL == "Y")
 
 ard_ae(teae, population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD", sort = "frequency") |>
@@ -108,7 +108,7 @@ on every row so continuation pages retain subject context. Check the
 paginated output in the intended RTF reader.
 
 ```r
-events <- adae[adae$TRTEMFL == "Y", c("USUBJID", "AEDECOD", "ASTDT")]
+events <- subset(adae, TRTEMFL == "Y", select = c(USUBJID, AEDECOD, ASTDT))
 tbl_listing(events, group_by = "USUBJID", sort = TRUE) |>
   add_title("Listing 16.2.7: Adverse events") |>
   as_rtf("ae-listing.rtf", repeat_keys = TRUE)
@@ -131,7 +131,7 @@ tbl_from_ard(custom, layout, by = "arm")
 their statistics:
 
 ```r
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 ard_stack(list(
   ard_continuous(saf, by = "TRT01A", variables = "AGE"),
   ard_total_n(saf, by = "TRT01A")

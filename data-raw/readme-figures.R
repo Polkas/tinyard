@@ -14,7 +14,7 @@
 library(tinyard)
 
 # Demographics for the intent-to-treat population, with an Overall column.
-demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
+demographics <- ard_summary(subset(adsl, ITTFL == "Y"),
   by = "TRT01A", variables = c("AGE", "SEX", "BMIBL"),
   label = c(AGE = "Age (years)", SEX = "Sex", BMIBL = "BMI"),
   overall = TRUE, p = TRUE
@@ -23,10 +23,10 @@ demographics <- ard_summary(adsl[adsl$ITTFL == "Y", ],
   add_title("Demographics") |>
   modify_header(label = "Characteristic")
 
-saf <- adsl[adsl$SAFFL == "Y", ]
+saf <- subset(adsl, SAFFL == "Y")
 
 # Joint treatment-by-sex groups, stratified by parameter and visit.
-vs <- merge(advs[advs$SAFFL == "Y" & advs$PARAMCD %in% c("SYSBP", "DIABP"), ],
+vs <- merge(subset(advs, SAFFL == "Y" & PARAMCD %in% c("SYSBP", "DIABP")),
   saf[c("USUBJID", "SEX")], by = "USUBJID")
 vs$SEX <- factor(vs$SEX, c("F", "M"), c("Female", "Male"))
 vitals <- ard_summary(vs,
@@ -40,7 +40,7 @@ vitals <- ard_summary(vs,
     "N = safety subjects per arm and sex."))
 
 # Treatment-emergent adverse event incidence in the safety population.
-adverse_events <- ard_ae(adae[adae$TRTEMFL == "Y", ],
+adverse_events <- ard_ae(subset(adae, TRTEMFL == "Y"),
   population = saf, by = "TRT01A", subject = "USUBJID",
   soc = "AEBODSYS", pt = "AEDECOD"
 ) |>
@@ -50,7 +50,7 @@ adverse_events <- ard_ae(adae[adae$TRTEMFL == "Y", ],
   add_footnote("n (%) of subjects in the safety population.")
 
 # ALT shift from baseline to the highest post-baseline category.
-lab_shifts <- ard_lab_shift(adlb[adlb$PARAMCD == "ALT" & adlb$AVISITN > 0, ],
+lab_shifts <- ard_lab_shift(subset(adlb, PARAMCD == "ALT" & AVISITN > 0),
   population = saf, by = "TRT01A", subject = "USUBJID", parameter = "PARAMCD",
   baseline = "BASE", post_baseline = "AVAL", breaks = c(-Inf, 34, Inf),
   categories = c("<= ULN", "> ULN"), post_rule = "max"

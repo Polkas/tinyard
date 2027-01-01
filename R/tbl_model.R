@@ -37,7 +37,7 @@
 #'   full precision.
 #' @examples
 #' fit <- stats::lm(BMIBL ~ TRT01P + AGE + SEX,
-#'   data = adsl[adsl$ITTFL == "Y", ])
+#'   data = subset(adsl, ITTFL == "Y"))
 #' ard_model(fit) |> tbl_model()
 #'
 #' adsl$OLDER <- adsl$AGE >= 75

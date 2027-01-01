@@ -269,7 +269,7 @@ and a missing category is distinct from any literal label.
 }
 
 \examples{
-saf <- adsl[adsl$SAFFL == "Y", ] # ADSL safety population
+saf <- subset(adsl, SAFFL == "Y") # ADSL safety population
 key <- c("group1_level", "context", "stat_name", "stat_value")
 
 # Safety N counts ADSL subjects, including those without ADAE records
@@ -286,7 +286,7 @@ stopifnot(any_ae$stat_value[any_ae$stat_name == "n"] ==
 tbl_ae(ae)
 
 # Lab shift from ADaM reference range indicators (BNRIND -> ANRIND)
-lb <- adlb[adlb$AVISITN > 0, ]
+lb <- subset(adlb, AVISITN > 0)
 shift <- ard_lab_shift(lb, saf,
   by = "TRT01A", subject = "USUBJID",
   parameter = "PARAMCD", baseline = "BNRIND",
@@ -299,7 +299,7 @@ subset(shift, context == "shift:3:ALT6:NORMAL4:HIGH" &
 tbl_lab_shift(shift)
 
 # Numeric mode: categorize BASE and AVAL with right-closed breaks
-uln <- ard_lab_shift(lb[lb$PARAMCD == "ALT", ], saf,
+uln <- ard_lab_shift(subset(lb, PARAMCD == "ALT"), saf,
   by = "TRT01A",
   subject = "USUBJID", parameter = "PARAMCD",
   baseline = "BASE", post_baseline = "AVAL",

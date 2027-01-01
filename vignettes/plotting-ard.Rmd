@@ -1,0 +1,101 @@
+---
+title: "Plots from numeric ARD"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Plots from numeric ARD}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+An Analysis Results Data (ARD) data frame can supply both a table and a
+plot. The table formats results for display; a plot can use the same
+unrounded numeric `stat_value` directly. These examples use synthetic data
+included in tinyard and base R graphics. They do not require ARS or a
+plotting package.
+
+## Mean age by treatment
+
+Compute age summaries once for the intent-to-treat population, including
+an Overall result, then display them as a table:
+
+```{r}
+library(tinyard)
+
+itt <- subset(adsl, ITTFL == "Y")
+age_ard <- ard_summary(itt, by = "TRT01A", variables = "AGE",
+  overall = TRUE)
+tbl_summary(age_ard)
+```
+
+Select the mean for each treatment arm by its result keys. The `group1`
+condition excludes the pooled Overall result, whose group selector is
+missing. Use `stat_value`, not the rounded text in the table.
+
+```{r}
+means <- subset(age_ard,
+  group1 %in% "TRT01A" & variable == "AGE" &
+    context == "variable" & stat_name == "mean"
+)
+means[c("group1_level", "stat_value")]
+```
+
+Plot the treatment means as points:
+
+```{r, fig.width=7, fig.height=4}
+op <- par(mar = c(5, 12, 3, 1))
+dotchart(means$stat_value, labels = means$group1_level,
+  xlab = "Mean age (years)", main = "Mean age by treatment")
+par(op)
+```
+
+## Adverse event incidence by treatment
+
+For treatment-emergent adverse events, calculate the ARD using the safety
+population as the denominator. The table and plot below both use these
+results; subjects with multiple events count once in the any-event row.
+
+```{r}
+saf <- subset(adsl, SAFFL == "Y")
+teae <- subset(adae, TRTEMFL == "Y")
+ae_ard <- ard_ae(teae, population = saf, by = "TRT01A",
+  subject = "USUBJID", soc = "AEBODSYS", pt = "AEDECOD")
+tbl_ae(ae_ard)
+```
+
+Select the any-event percentage in each arm. Tinyard percentages use the
+0 to 100 scale, not proportions.
+
+```{r}
+incidence <- subset(ae_ard,
+  group1 %in% "TRT01A" & context == "ae:any" & stat_name == "p"
+)
+incidence[c("group1_level", "stat_value")]
+```
+
+```{r, fig.width=7, fig.height=4}
+op <- par(mar = c(5, 12, 3, 1))
+barplot(
+  incidence$stat_value, 
+  names.arg = incidence$group1_level,
+  horiz = TRUE, las = 1, xlim = c(0, 100),
+  xlab = "Subjects with any adverse event (%)",
+  main = "Treatment-emergent adverse events")
+par(op)
+```
+
+## Choosing results
+
+Use the full result key when selecting or joining results: group and stratum
+selectors, `variable`, `context`, and `stat_name`. Table-level ARDs also
+contain design rows; do not treat them as analysis results. For stratified
+or multi-group results, select the intended strata and all grouping
+components too. Check missing or non-estimable results before plotting.
+See [Numeric ARD and quality control](ard-qc.html) for the key and design
+rows, and [Adverse events and laboratory shifts](safety-tables.html) for
+the safety denominator and result definitions.
+
+An ARD contains the computed results, not the complete plot specification
+or source records. Retain the analysis settings, provenance and plot code
+separately. A subject-level listing requires the original records and can
+be created independently with `tbl_listing()`; aggregate ARD cannot
+reconstruct those records.

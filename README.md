@@ -138,6 +138,9 @@ ard_stack(list(
 ))
 ```
 
+**Plots.** Use the same unrounded ARD for tables and base R graphics; see
+[Plots from numeric ARD](https://polkas.github.io/tinyard/articles/plotting-ard.html).
+
 **QC.** Independently check the unrounded mean age in each arm from the
 demographics example:
 
@@ -184,6 +187,7 @@ compare_ard(age_means, qc_ard)$ok  # TRUE
 - [Clinical tables](https://polkas.github.io/tinyard/articles/clinical-tables.html): ADSL, ADVS, ADQS and ADEX, counts and rounding
 - [Safety tables](https://polkas.github.io/tinyard/articles/safety-tables.html): adverse events and lab shifts
 - [Custom analyses](https://polkas.github.io/tinyard/articles/custom-analyses.html): your own results, `ard_stack()` and `ard_strata()`
+- [Plots from numeric ARD](https://polkas.github.io/tinyard/articles/plotting-ard.html): reuse results in tables and plots
 - [ARD quality control](https://polkas.github.io/tinyard/articles/ard-qc.html): compare results and trace displayed cells
 - [RTF export](https://polkas.github.io/tinyard/articles/rtf-export.html): RTF and listings
 - [Table gallery](https://polkas.github.io/tinyard/articles/table-gallery.html) and the [reference](https://polkas.github.io/tinyard/reference/)

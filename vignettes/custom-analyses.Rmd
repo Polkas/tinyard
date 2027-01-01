@@ -417,6 +417,50 @@ stacked <- ard_stack(pieces)
 unique(stacked[c("variable", "stat_name")])
 ```
 
+## Handle failed models in a batch
+
+A failed fit or test stops the analysis; it is not converted to missing
+ARD rows. For example, `ard_ancova()` stops if a stratum cannot be fitted,
+and `ard_model()` rejects non-converged or boundary logistic fits. In
+contrast, an aliased coefficient in an otherwise valid fit is retained as
+`NA` in the ARD and displays as `"NE"` by default.
+
+If independent analyses should continue after a failure, catch errors in
+the batch script and keep them separate from the successful ARDs. Give
+each analysis a name and specify what varies: the model formula, the
+dataset (or a subgroup), or both. Here, the first two analyses use
+different formulas on the same data; the third uses the first formula
+on a dataset with no usable response values. Warnings remain visible
+for review.
+
+```{r}
+batch_analyses <- list(
+  weight = list(formula = mpg ~ wt, data = datasets::mtcars),
+  weight_and_hp = list(formula = mpg ~ wt + hp, data = datasets::mtcars),
+  no_response = list(
+    formula = mpg ~ wt,
+    data = transform(datasets::mtcars, mpg = NA_real_)
+  )
+)
+batch <- lapply(batch_analyses, function(analysis) {
+  tryCatch(
+    {
+      fit <- stats::lm(analysis$formula, data = analysis$data)
+      list(ard = ard_model(fit), error = NULL)
+    },
+    error = function(e) list(ard = NULL, error = conditionMessage(e))
+  )
+})
+failed <- vapply(batch, function(result) !is.null(result$error), logical(1))
+failures <- lapply(batch[failed], `[[`, "error")
+successful_ards <- lapply(batch[!failed], `[[`, "ard")
+names(successful_ards)
+failures
+```
+
+Review the failure messages before publishing any tables from the batch;
+the successful ARDs do not represent the full set of planned analyses.
+
 ## Common things to check
 
 - **Order:** the values in `stat_value` must follow the same order as
